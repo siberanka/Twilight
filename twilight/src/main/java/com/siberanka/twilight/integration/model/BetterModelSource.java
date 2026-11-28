@@ -29,7 +29,7 @@ public final class BetterModelSource implements ModelSource {
     private static final int NO_TINT = 0xFFFFFF;
 
     private final Plugin plugin = Bukkit.getPluginManager().getPlugin("BetterModel");
-    private Method registryOrNull, subscribe, platform, eventBus;
+    private Method registryOrNull, platform, eventBus;
     private ClassLoader loader;
     /** Trackers announced by the create event; the registry learns them only after the event returns. */
     private final Map<UUID, Object> created = new java.util.concurrent.ConcurrentHashMap<>();

@@ -230,6 +230,21 @@ public final class EntityModelBridge implements AutoCloseable {
         for (var l : live) if (l.entry == entry) spawnListener.accept(l.entity.getSession());
     }
 
+    /**
+     * The model plugin sent its entity data again (BetterModel re-creates its trackers on a reload and hides the base entity
+     * again): clear the invisible flag of this model's Bedrock entities a few times, as at spawn.
+     */
+    public void reveal(UUID uuid) {
+        Entry entry = marked.get(uuid);
+        if (entry == null) return;
+        for (Live l : live) {
+            if (l.entry != entry) continue;
+            for (long delay : new long[]{50, 150, 400, 1000}) {
+                l.entity.getSession().scheduleInEventLoop(() -> unhide(l.entity), delay, TimeUnit.MILLISECONDS);
+            }
+        }
+    }
+
     /** Seat offset of the model's mount bone for riders (blocks, relative to the entity). */
     public void seat(UUID uuid, Vector3f offset) {
         Entry entry = marked.get(uuid);
@@ -339,6 +354,8 @@ public final class EntityModelBridge implements AutoCloseable {
                     if (entity instanceof org.geysermc.geyser.entity.type.Entity internal) internal.updateBedrockMetadata();
                 }
                 applyProperties(entity, entry.modelId, changed);
+                // Safety net: a model plugin that re-sends its entity data hides the base entity again.
+                if (full && entity instanceof org.geysermc.geyser.entity.type.Entity internal) internal.getSession().ensureInEventLoop(() -> unhide(internal));
             });
         }
     }

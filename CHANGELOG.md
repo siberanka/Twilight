@@ -17,7 +17,7 @@ All notable changes in Twilight are documented here.
   start hidden (ModelEngine ignores that flag). Runtime for ModelEngine models with Geyser on the same server: the model's hitbox entity becomes the Bedrock
   entity, its state (animations, bone visibility and tint, damage flash, scale, hitbox, head and body rotation) is sent as
   diffed property updates, its bone displays are hidden for those players, and models fall back to display mode (and back) when
-  they gain several models or a manual animator. `/twilight diagnose` lists them. Entity-mode models are marked before any Bedrock player is near and their bone displays are not created for Bedrock players, which removed the packet bursts that ViaVersion's limiter kicked Bedrock players for in scenes with ~90 models; a dead model plays its death animation until ModelEngine removes it. BetterModel models, proxies and mounts stay
+  they gain several models or a manual animator. `/twilight diagnose` lists them. Entity-mode models are marked before any Bedrock player is near and their bone displays are not created for Bedrock players, which removed the packet bursts that ViaVersion's limiter kicked Bedrock players for in scenes with ~90 models; a dead model plays its death animation until ModelEngine removes it. BetterModel 3.3.x and 3.4.x models work the same way (their base entity is the carrier, bone displays are linked by the ids the tracker reports); dummy trackers, proxies and mounts stay
   display models in this step. Tested on ModelEngine and BetterModel models of real servers: 304 of 374 convert fully.
 
 ## 1.0.2-pre.1 - 2026-11-28
@@ -283,7 +283,7 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
   için çalışma zamanı: modelin isabet kutusu varlığı Bedrock varlığı olur, durumu (animasyonlar, kemik görünürlüğü ve rengi, hasar
   parlaması, ölçek, isabet kutusu, kafa ve gövde dönüşü) farkları alınmış özellik güncellemeleri olarak gönderilir, kemik görüntüleri o
   oyuncular için gizlenir; birden çok model ya da elle animatör olunca model görüntü moduna (ve geri) geçer. `/twilight diagnose`
-  bunları listeler. Varlık kipindeki modeller, yakında hiçbir Bedrock oyuncusu yokken işaretlenir ve kemik görüntüleri Bedrock oyuncuları için oluşturulmaz; bu, yaklaşık 90 modelli sahnelerde ViaVersion sınırlayıcısının Bedrock oyuncularını attığı paket patlamalarını ortadan kaldırdı; ölen model, ModelEngine kaldırana kadar ölüm animasyonunu oynar. Bu adımda BetterModel modelleri, vekil sunucular ve binekler görüntü modeli olarak kalır. Gerçek sunucuların
+  bunları listeler. Varlık kipindeki modeller, yakında hiçbir Bedrock oyuncusu yokken işaretlenir ve kemik görüntüleri Bedrock oyuncuları için oluşturulmaz; bu, yaklaşık 90 modelli sahnelerde ViaVersion sınırlayıcısının Bedrock oyuncularını attığı paket patlamalarını ortadan kaldırdı; ölen model, ModelEngine kaldırana kadar ölüm animasyonunu oynar. BetterModel 3.3.x ve 3.4.x modelleri aynı şekilde çalışır (temel varlıkları taşıyıcıdır, kemik görüntüleri izleyicinin bildirdiği kimliklerle bağlanır); sahte izleyiciler, vekil sunucular ve binekler bu adımda görüntü modeli olarak kalır. Gerçek sunucuların
   ModelEngine ve BetterModel modelleriyle denendi: 374 modelin 304'ü tam dönüşür.
 
 #### 1.0.2-pre.1 - 2026-11-28

@@ -173,7 +173,11 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     private void consider(Entity entity, ModelSource source) {
         if (!entity.isValid() || tracked.containsKey(entity.getUniqueId())) {
             Tracked existing = tracked.get(entity.getUniqueId());
-            if (existing != null) refresh(existing);
+            if (existing != null) {
+                refresh(existing);
+                // The plugin announced the model again (reload): its entity data was sent again too.
+                if (existing.carrier != null) bridge.reveal(existing.carrier);
+            }
             return;
         }
         if (entity instanceof Player) return;
