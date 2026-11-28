@@ -1,0 +1,269 @@
+/* Copyright (c) 2026 siberanka. Twilight License (PolyForm Noncommercial 1.0.0 + terms), see LICENSE. */
+package com.siberanka.twilight.integration.model;
+
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitTask;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+
+/**
+ * Entity render mode, server side: finds the entities that carry a ModelEngine or BetterModel model, reads each
+ * model's state every other tick while a Bedrock player is near, and hands the frame to the {@link EntityModelBridge}
+ * (diffed there). A model that cannot be shown as an entity (not converted, state the renderer lacks, several models)
+ * stays in display mode; it moves back and forth as its state changes, one log line per reason.
+ */
+public final class EntityModelRuntime implements AutoCloseable {
+    /** Ticks between state reads, between rescans for models, and between full resends. */
+    static final int READ_TICKS = 2, SCAN_TICKS = 100, FULL_TICKS = 100;
+    /** Bedrock players farther than this (blocks) do not get updates (Bedrock's own entity range is smaller). */
+    static final double RANGE = 160;
+
+    private static final class Tracked {
+        final Entity entity;
+        final ModelSource source;
+        EntityModelCatalog.Model definition;
+        boolean entityMode;
+        String reason;
+        ModelFrame last;
+        long tick;
+
+        Tracked(Entity entity, ModelSource source) {
+            this.entity = entity;
+            this.source = source;
+        }
+    }
+
+    private final Plugin plugin;
+    private final EntityModelBridge bridge;
+    private final List<ModelSource> sources;
+    private final boolean strict;
+    private final Map<UUID, Tracked> tracked = new ConcurrentHashMap<>();
+    private final Set<String> reported = ConcurrentHashMap.newKeySet();
+    private final Map<String, Integer> reasons = new ConcurrentHashMap<>();
+    private BukkitTask task;
+    private long tick;
+    private List<Player> bedrock = List.of();
+
+    /** @param strict {@code models.render: entity}: fallbacks are warnings instead of notes */
+    public EntityModelRuntime(Plugin plugin, EntityModelBridge bridge, List<ModelSource> sources, boolean strict) {
+        this.plugin = plugin;
+        this.bridge = bridge;
+        this.sources = sources;
+        this.strict = strict;
+    }
+
+    public void start() {
+        for (ModelSource source : sources) {
+            if (!source.available()) continue;
+            source.listen(plugin, entity -> Bukkit.getScheduler().runTask(plugin, () -> consider(entity, source)), entity -> {
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    // The model plugin may swap models on one entity: look again.
+                    Tracked t = tracked.get(entity.getUniqueId());
+                    if (t != null) refresh(t);
+                });
+            });
+        }
+        task = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 20L, READ_TICKS);
+    }
+
+    private void run() {
+        tick += READ_TICKS;
+        try {
+            if (tick % 10 == 0) refreshBedrock();
+            if (tick % SCAN_TICKS == 0) rescan();
+            for (Tracked t : tracked.values().toArray(new Tracked[0])) {
+                if (!t.entity.isValid()) {
+                    drop(t);
+                    continue;
+                }
+                if (!nearBedrock(t.entity.getLocation())) continue;
+                refresh(t);
+            }
+        } catch (RuntimeException failure) {
+            plugin.getLogger().log(Level.WARNING, "Entity model update failed; models keep their last frame", failure);
+        }
+    }
+
+    private void refreshBedrock() {
+        List<Player> found = new ArrayList<>();
+        try {
+            for (var connection : org.geysermc.geyser.api.GeyserApi.api().onlineConnections()) {
+                Player player = Bukkit.getPlayer(connection.javaUuid());
+                if (player != null) found.add(player);
+            }
+        } catch (RuntimeException | LinkageError unavailable) {
+            // Geyser is stopping.
+        }
+        bedrock = found;
+    }
+
+    private boolean nearBedrock(Location at) {
+        for (Player p : bedrock) {
+            Location l = p.getLocation();
+            if (l.getWorld() == at.getWorld() && l.distanceSquared(at) < RANGE * RANGE) return true;
+        }
+        return false;
+    }
+
+    /** Safety net for models whose add event was missed (restored with their chunk, plugins that skip events). */
+    private void rescan() {
+        for (Player p : bedrock) {
+            for (Entity e : p.getNearbyEntities(RANGE, RANGE, RANGE)) {
+                if (tracked.containsKey(e.getUniqueId()) || e instanceof Player) continue;
+                for (ModelSource source : sources) {
+                    if (source.available() && source.snapshot(e) != null) {
+                        consider(e, source);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private void consider(Entity entity, ModelSource source) {
+        if (!entity.isValid() || tracked.containsKey(entity.getUniqueId())) {
+            Tracked existing = tracked.get(entity.getUniqueId());
+            if (existing != null) refresh(existing);
+            return;
+        }
+        if (entity instanceof Player) return;
+        tracked.put(entity.getUniqueId(), new Tracked(entity, source));
+        Tracked t = tracked.get(entity.getUniqueId());
+        refresh(t);
+    }
+
+    /** Reads the model once and applies the result: frame to the bridge, or a switch of mode. */
+    private void refresh(Tracked t) {
+        ModelSnapshot snapshot;
+        try {
+            snapshot = t.source.snapshot(t.entity);
+        } catch (RuntimeException failure) {
+            snapshot = null;
+        }
+        if (snapshot == null) {
+            fallback(t, "model-removed");
+            return;
+        }
+        EntityModelCatalog.Model definition = pick(t, snapshot);
+        if (definition == null) {
+            fallback(t, bridge.catalog().byKey(snapshot.key()).isEmpty() ? "not-converted" : "no-bedrock-definition");
+            return;
+        }
+        if (snapshot.unsupported() != null) {
+            t.definition = definition;
+            fallback(t, snapshot.unsupported());
+            return;
+        }
+        ModelFrame frame = ModelFrames.map(definition, snapshot);
+        boolean fresh = !t.entityMode || t.definition != definition;
+        t.definition = definition;
+        if (fresh) {
+            t.entityMode = true;
+            t.reason = null;
+            bridge.mark(t.entity.getUniqueId(), definition.id(), snapshot.provider(), snapshot.key(), frame);
+            respawn(t);
+        }
+        bridge.update(t.entity.getEntityId(), t.entity.getUniqueId(), frame, fresh || (t.tick++ % (FULL_TICKS / READ_TICKS)) == 0);
+        t.last = frame;
+    }
+
+    private EntityModelCatalog.Model pick(Tracked t, ModelSnapshot snapshot) {
+        for (EntityModelCatalog.Model m : bridge.catalog().byKey(snapshot.key())) {
+            if (bridge.has(m.id())) return m;
+        }
+        return null;
+    }
+
+    private void fallback(Tracked t, String reason) {
+        boolean was = t.entityMode;
+        t.entityMode = false;
+        if (!reason.equals(t.reason)) {
+            t.reason = reason;
+            String key = (t.definition != null ? t.definition.key() : t.entity.getType().name()) + ": " + reason;
+            reasons.merge(reason, 1, Integer::sum);
+            if (reported.add(key)) {
+                String text = "Model " + key + ": shown in display mode.";
+                if (strict) plugin.getLogger().warning(text);
+                else plugin.getLogger().info(text);
+            }
+        }
+        if (was) {
+            bridge.unmark(t.entity.getUniqueId());
+            respawn(t);
+        }
+    }
+
+    private void drop(Tracked t) {
+        tracked.remove(t.entity.getUniqueId());
+        bridge.unmark(t.entity.getUniqueId());
+    }
+
+    /** Sends the entity to its Bedrock viewers again, so Geyser applies (or no longer applies) the model definition. */
+    private void respawn(Tracked t) {
+        List<Player> viewers = new ArrayList<>();
+        try {
+            for (Player p : t.entity.getTrackedBy()) {
+                if (org.geysermc.geyser.api.GeyserApi.api().connectionByUuid(p.getUniqueId()) != null) viewers.add(p);
+            }
+        } catch (RuntimeException | LinkageError ignored) {
+            return;
+        }
+        if (viewers.isEmpty()) return;
+        for (Player p : viewers) p.hideEntity(plugin, t.entity);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            for (Player p : viewers) if (p.isOnline()) p.showEntity(plugin, t.entity);
+        }, 2L);
+    }
+
+    // ---- diagnostics ----
+
+    /** Lines for {@code /twilight diagnose}. */
+    public List<String> report() {
+        int entity = 0, display = 0;
+        Map<String, Integer> now = new TreeMap<>();
+        Map<String, Integer> models = new TreeMap<>();
+        for (Tracked t : tracked.values()) {
+            if (t.entityMode) {
+                entity++;
+                models.merge(t.definition.key(), 1, Integer::sum);
+            } else {
+                display++;
+                now.merge(t.reason == null ? "pending" : t.reason, 1, Integer::sum);
+            }
+        }
+        List<String> lines = new ArrayList<>();
+        lines.add("Entity models: " + entity + " shown as Bedrock entities, " + display + " in display mode"
+                + (now.isEmpty() ? "" : " " + now) + "; " + bridge.liveEntities() + " alive for Bedrock viewers, "
+                + bridge.spawns() + " spawned since start");
+        if (!models.isEmpty()) lines.add("  entity models: " + models);
+        if (!reasons.isEmpty()) lines.add("  fallbacks since start: " + new TreeMap<>(reasons));
+        return lines;
+    }
+
+    public int entityCount() {
+        int n = 0;
+        for (Tracked t : tracked.values()) if (t.entityMode) n++;
+        return n;
+    }
+
+    public int trackedCount() { return tracked.size(); }
+
+    @Override public void close() {
+        if (task != null) task.cancel();
+        for (Tracked t : tracked.values()) bridge.unmark(t.entity.getUniqueId());
+        tracked.clear();
+    }
+}

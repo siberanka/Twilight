@@ -1,0 +1,143 @@
+/* Copyright (c) 2026 siberanka. Twilight License (PolyForm Noncommercial 1.0.0 + terms), see LICENSE. */
+package com.siberanka.twilight.integration.model;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ModelFramesTest {
+    /** A converted model as the manifest lists it: root (bit 0), arm below it (bit 1), hidden fish (bit 2, hidden at rest), seat. */
+    static final String MANIFEST = "{\"version\":1,\"models\":[{\"id\":\"twilight:m_abc\",\"source\":\"modelengine/Bear_Black.bbmodel\",\"name\":\"bear\","
+            + "\"mode\":\"entity\",\"properties\":["
+            + "{\"name\":\"twilight:a0\",\"type\":\"int\",\"min\":0,\"max\":16777215,\"default\":0},"
+            + "{\"name\":\"twilight:b0\",\"type\":\"int\",\"min\":0,\"max\":16777215,\"default\":3},"
+            + "{\"name\":\"twilight:t0\",\"type\":\"int\",\"min\":0,\"max\":16777215,\"default\":0},"
+            + "{\"name\":\"twilight:tint\",\"type\":\"int\",\"min\":0,\"max\":16777215,\"default\":0},"
+            + "{\"name\":\"twilight:hx\",\"type\":\"float\",\"min\":-180,\"max\":180,\"default\":0},"
+            + "{\"name\":\"twilight:hy\",\"type\":\"float\",\"min\":-180,\"max\":180,\"default\":0}],"
+            + "\"animations\":[{\"name\":\"idle\",\"index\":0,\"property\":\"twilight:a0\",\"bit\":0,\"loop\":true,\"length\":2},"
+            + "{\"name\":\"walk\",\"index\":1,\"property\":\"twilight:a0\",\"bit\":1,\"loop\":true,\"length\":1},"
+            + "{\"name\":\"bad\",\"dropped\":\"expression\"}],"
+            + "\"bones\":["
+            + "{\"name\":\"root\",\"bone\":\"root\",\"parent\":-1,\"kind\":\"normal\",\"bit\":0,\"visible\":true,\"bits\":[0,1,2]},"
+            + "{\"name\":\"h_head\",\"bone\":\"h_head\",\"parent\":0,\"kind\":\"head\",\"bit\":1,\"visible\":true,\"bits\":[1]},"
+            + "{\"name\":\"fish\",\"bone\":\"fish\",\"parent\":0,\"kind\":\"normal\",\"bit\":2,\"visible\":false,\"bits\":[2]},"
+            + "{\"name\":\"p_seat\",\"bone\":\"p_seat\",\"parent\":0,\"kind\":\"mount\",\"bit\":-1,\"visible\":true,\"bits\":[],\"pivot\":[0,10,0]}]}]}";
+
+    private static EntityModelCatalog.Model model() throws IOException {
+        return EntityModelCatalog.parse(MANIFEST).byId("twilight:m_abc");
+    }
+
+    private record Fake(List<String> animations, Map<String, Boolean> visible, Map<String, Integer> tint, boolean hurt, float headYaw,
+                        float headPitch, float scale) implements ModelSnapshot {
+        @Override public String provider() { return "modelengine"; }
+        @Override public String key() { return "bear_black"; }
+        @Override public float hitboxWidth() { return 1.5f; }
+        @Override public float hitboxHeight() { return 2f; }
+        @Override public Boolean visible(String id) { return visible.get(id); }
+        @Override public int tint(String id) { return tint.getOrDefault(id, -1); }
+        @Override public String unsupported() { return null; }
+    }
+
+    private static Fake fake() {
+        return new Fake(List.of(), Map.of(), Map.of(), false, 0f, 0f, 1f);
+    }
+
+    @Test
+    void catalogKeysByFileNameAndStripsTags() throws IOException {
+        var catalog = EntityModelCatalog.parse(MANIFEST);
+        assertEquals(1, catalog.byKey("Bear_Black").size());
+        assertEquals("head", catalog.byId("twilight:m_abc").bones().get(1).id());
+        assertEquals("seat", EntityModelCatalog.boneId("p_seat"));
+        assertEquals("arm", EntityModelCatalog.boneId("h[yaw=1]_arm"));
+        assertEquals(2, catalog.byId("twilight:m_abc").animations().size(), "dropped animations are not listed");
+    }
+
+    @Test
+    void manifestWithoutEntityModelsOrWithBadIdsIsIgnored() throws IOException {
+        assertTrue(EntityModelCatalog.parse("{\"models\":[{\"id\":\"x\",\"mode\":\"display\"}]}").isEmpty());
+        assertTrue(EntityModelCatalog.parse(MANIFEST.replace("twilight:m_abc", "BAD ID")).isEmpty());
+        assertThrows(IOException.class, () -> EntityModelCatalog.parse("{"));
+    }
+
+    @Test
+    void restFrameUsesTheBlueprintDefaultsIncludingBonesHiddenAtRest() throws IOException {
+        var v = ModelFrames.rest(model()).values();
+        assertEquals(3, v.get("twilight:b0"), "root and head shown, fish hidden");
+        assertEquals(0.0f, v.get("twilight:hx"));
+    }
+
+    @Test
+    void animationsSetTheirBits() throws IOException {
+        var frame = ModelFrames.map(model(), new Fake(List.of("Walk", "unknown"), Map.of(), Map.of(), false, 0, 0, 1));
+        assertEquals(2, frame.values().get("twilight:a0"));
+        frame = ModelFrames.map(model(), new Fake(List.of("idle", "walk"), Map.of(), Map.of(), false, 0, 0, 1));
+        assertEquals(3, frame.values().get("twilight:a0"));
+    }
+
+    @Test
+    void runtimeVisibilityOverridesTheBlueprintAndHidingAParentHidesItsChildren() throws IOException {
+        var frame = ModelFrames.map(model(), new Fake(List.of(), Map.of("fish", true, "head", false), Map.of(), false, 0, 0, 1));
+        assertEquals(0b101, frame.values().get("twilight:b0"));
+        frame = ModelFrames.map(model(), new Fake(List.of(), Map.of("root", false), Map.of(), false, 0, 0, 1));
+        assertEquals(0, frame.values().get("twilight:b0"));
+    }
+
+    @Test
+    void tintUsesTheMostCommonBoneColourAndHurtFlashesRed() throws IOException {
+        var frame = ModelFrames.map(model(), new Fake(List.of(), Map.of(), Map.of("head", 0x00FF00, "root", 0x00FF00, "fish", 0x0000FF), false, 0, 0, 1));
+        assertEquals(0b011, frame.values().get("twilight:t0"));
+        int tint = frame.values().get("twilight:tint").intValue();
+        assertEquals(0, (tint >> 18) & 63);
+        assertEquals(63, (tint >> 12) & 63);
+        assertEquals(ModelFrames.TINT_ALPHA, tint & 63);
+        frame = ModelFrames.map(model(), new Fake(List.of(), Map.of(), Map.of("head", 0x00FF00), true, 0, 0, 1));
+        assertEquals(0b111, frame.values().get("twilight:t0"), "damage flash covers every drawn bone");
+        assertEquals(63, (frame.values().get("twilight:tint").intValue() >> 18) & 63);
+        assertEquals(0, ModelFrames.map(model(), fake()).values().get("twilight:tint"), "no tint without bone colours");
+    }
+
+    @Test
+    void headAnglesAreRelativeAndClamped() throws IOException {
+        var frame = ModelFrames.map(model(), new Fake(List.of(), Map.of(), Map.of(), false, 400f, -30f, 2f));
+        assertEquals(180f, frame.values().get("twilight:hy"));
+        assertEquals(-30f, frame.values().get("twilight:hx"));
+        assertEquals(2f, frame.scale());
+        assertEquals(1.5f, frame.width());
+        assertEquals(-170f, ModelFrames.wrap(190f));
+        assertEquals(170f, ModelFrames.wrap(-190f));
+    }
+
+    @Test
+    void framesDiffToTheChangedPropertiesOnly() throws IOException {
+        ModelFrame a = ModelFrames.map(model(), fake());
+        ModelFrame b = ModelFrames.map(model(), new Fake(List.of("idle"), Map.of(), Map.of(), false, 10f, 0, 1));
+        var diff = b.changes(a);
+        assertEquals(Map.of("twilight:a0", 1, "twilight:hy", 10f), diff);
+        assertTrue(a.changes(a).isEmpty());
+        assertEquals(a.values().size(), a.changes(null).size(), "first frame sends everything");
+        assertTrue(a.sameBody(b));
+        assertFalse(a.sameBody(ModelFrames.map(model(), new Fake(List.of(), Map.of(), Map.of(), false, 0, 0, 3))));
+    }
+
+    /** A public interface implemented by a hidden class, like the model plugins' internals. */
+    public interface Api { String name(); boolean ready(); }
+
+    private static final class Impl implements Api {
+        @Override public String name() { return "x"; }
+        @Override public boolean ready() { return true; }
+    }
+
+    @Test
+    void reflectionFindsMethodsOnPublicTypesAndSurvivesMissingOnes() {
+        assertEquals("x", Reflect.call(new Impl(), "name"));
+        assertTrue(Reflect.bool(Reflect.call(new Impl(), "ready")));
+        assertNull(Reflect.call(new Impl(), "missing"));
+        assertNull(Reflect.call(null, "name"));
+        assertEquals(2.5f, Reflect.number(2.5, 0f));
+    }
+}

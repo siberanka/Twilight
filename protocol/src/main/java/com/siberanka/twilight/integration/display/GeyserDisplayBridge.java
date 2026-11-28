@@ -89,6 +89,29 @@ public final class GeyserDisplayBridge implements AutoCloseable {
 
     boolean modelBones() { return modelBones; }
 
+    private volatile com.siberanka.twilight.integration.model.EntityModelBridge entityModels;
+    /** Model bone displays seen, so they can be hidden when their model turns out to be shown as an entity. */
+    private final java.util.Set<TwilightItemDisplay> boneDisplays = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** Hides the bone displays of models that {@code models} shows as Bedrock entities (no doubles). */
+    public GeyserDisplayBridge entityModels(com.siberanka.twilight.integration.model.EntityModelBridge models) {
+        entityModels = models;
+        if (models != null) models.onSpawn(session -> {
+            for (TwilightItemDisplay display : boneDisplays) {
+                if (!display.isValid()) boneDisplays.remove(display);
+                else if (display.getSession() == session) display.recheck();
+            }
+        });
+        return this;
+    }
+
+    boolean entityModelHides(org.geysermc.geyser.session.GeyserSession session, String itemModel, org.cloudburstmc.math.vector.Vector3f position) {
+        var models = entityModels;
+        return models != null && models.hides(session, itemModel, position);
+    }
+
+    void boneDisplay(TwilightItemDisplay display) { boneDisplays.add(display); }
+
     public GeyserDisplayBridge(Object owner, Variants variants, Logger logger, boolean register) {
         this.variants = variants;
         registrar = EventRegistrar.of(owner);

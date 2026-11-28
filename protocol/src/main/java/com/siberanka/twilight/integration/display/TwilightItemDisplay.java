@@ -93,9 +93,27 @@ final class TwilightItemDisplay extends Entity {
         return billboard | (dropped ? 4 : 0) | (light + 1) << 3;
     }
 
+    private ItemStack boneStack;
+
+    /** The item again: a model bone is hidden or shown as its model starts or stops being an entity. */
+    void recheck() {
+        if (boneStack != null) item(boneStack);
+    }
+
     void item(ItemStack stack) {
         DisplayIndex.Variant selected = null;
+        boneStack = null;
         if (stack != null && stack.getAmount() > 0) {
+            String boneModel = DisplayItems.itemModel(stack);
+            if (DisplayItems.modelBone(boneModel)) {
+                boneStack = stack;
+                bridge.boneDisplay(this);
+                if (bridge.entityModelHides(session, boneModel, getPosition())) {
+                    // The model shows as a Bedrock entity: this bone would draw it twice.
+                    show(null);
+                    return;
+                }
+            }
             if (!bridge.modelBones() && DisplayItems.modelBone(DisplayItems.itemModel(stack))) {
                 // Another extension (GeyserModelEngine) draws this model: its bones stay invisible here.
                 show(null);

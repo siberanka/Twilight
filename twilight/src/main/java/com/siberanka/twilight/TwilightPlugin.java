@@ -64,6 +64,8 @@ public final class TwilightPlugin extends JavaPlugin {
     private GeyserDeploymentService deployment;
     private ProviderHookManager providerHooks;
     private AutoCloseable displayBridge;
+    private com.siberanka.twilight.integration.model.EntityModelBridge entityModelBridge;
+    private com.siberanka.twilight.integration.model.EntityModelRuntime entityModels;
     /** Sends Bedrock players the pack deployed when they join; null when Geyser's start-up pack is all there is. */
     private com.siberanka.twilight.integration.pack.LivePacks livePacks;
     private com.siberanka.twilight.integration.text.GeyserTextLayoutBridge textBridge;
@@ -211,6 +213,8 @@ public final class TwilightPlugin extends JavaPlugin {
         var lines = com.siberanka.twilight.conflicts.Diagnostics.render("Twilight " + getPluginMeta().getVersion() + " diagnostics",
                 environment, assessment, layers(environment), extra, conflictSettings);
         for (String line : lines) send(sender, line);
+        if (entityModels != null) for (String line : entityModels.report()) send(sender, line);
+        else if (!config.modelsRender().equals("display")) send(sender, "Entity models: not active (" + (entityModelBridge == null ? "no entity models in the served pack or Geyser is absent" : "waiting for Geyser or no definitions at its start; restart after a model change") + ")");
         try {
             Path report = getDataFolder().toPath().resolve("reports/diagnostics.txt");
             java.nio.file.Files.createDirectories(report.getParent());
@@ -218,6 +222,40 @@ public final class TwilightPlugin extends JavaPlugin {
             send(sender, "Saved to plugins/Twilight/reports/diagnostics.txt");
         } catch (java.io.IOException failure) {
             send(sender, "The report could not be saved: " + failure.getMessage());
+        }
+    }
+
+    /**
+     * Entity render mode (experimental, models.render auto or entity): ModelEngine and BetterModel models of the served pack
+     * that converted fully are shown to Bedrock players as one animated entity. The bridge subscribes now (Geyser defines
+     * its entities when it starts); the state reader starts once Geyser is up.
+     */
+    private void startEntityModels() {
+        if (config.modelsRender().equals("display")) return;
+        try {
+            var catalog = com.siberanka.twilight.integration.model.EntityModelCatalog.read(servedPack());
+            if (catalog.isEmpty()) {
+                getLogger().info("Entity models: the served pack has none yet (build with models.render auto or entity, then restart once).");
+                return;
+            }
+            entityModelBridge = new com.siberanka.twilight.integration.model.EntityModelBridge(this, catalog, getLogger());
+            if (displayBridge instanceof com.siberanka.twilight.integration.display.GeyserDisplayBridge display) display.entityModels(entityModelBridge);
+            boolean strict = config.modelsRender().equals("entity");
+            getServer().getScheduler().runTaskLater(this, () -> {
+                if (entityModelBridge == null) return;
+                if (!entityModelBridge.defined()) {
+                    getLogger().warning("Entity models: Geyser started without the model entities of this pack; models stay in display mode "
+                            + "until the server restarts (a changed model set needs a restart, like items).");
+                    return;
+                }
+                var sources = new java.util.ArrayList<com.siberanka.twilight.integration.model.ModelSource>();
+                sources.add(new com.siberanka.twilight.integration.model.ModelEngineSource());
+                entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, entityModelBridge, sources, strict);
+                entityModels.start();
+                getLogger().info("Entity models (experimental): active for ModelEngine models; BetterModel models stay in display mode.");
+            }, 100L);
+        } catch (Exception | LinkageError failure) {
+            getLogger().log(Level.WARNING, "Entity models are unavailable; models stay in display mode.", failure);
         }
     }
 
@@ -391,6 +429,7 @@ public final class TwilightPlugin extends JavaPlugin {
             } catch (Exception | LinkageError failure) {
                 getLogger().log(Level.SEVERE, "Live item-display bridge is unavailable; model animation parity is not supported.", failure);
             }
+            startEntityModels();
             if (config.javaTranslations()) {
                 try {
                     languageBridge = com.siberanka.twilight.integration.text.GeyserLanguageBridge.create(this,
@@ -557,6 +596,8 @@ public final class TwilightPlugin extends JavaPlugin {
     @Override
     public void onDisable() {
         if (updates != null) updates.close();
+        if (entityModels != null) entityModels.close();
+        if (entityModelBridge != null) entityModelBridge.close();
         if (languageBridge != null) {
             try { languageBridge.close(); }
             catch (Exception failure) { getLogger().log(Level.WARNING, "Could not close translations", failure); }
