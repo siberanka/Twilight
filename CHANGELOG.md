@@ -13,8 +13,8 @@ All notable changes in Twilight are documented here.
   their property layout in `twilight/entity-models.json`. Models with item bones (`i_`), player limbs (`p_`), ghost bones
   (`g_`), sub-hitboxes (`b_`, `ob_`) or IK/segment bones, or beyond Bedrock's limits (32 properties, 4096 px atlas), stay
   display models with one reason each. Bone tags follow ModelEngine R4 and BetterModel: `p_` is a passenger seat (metadata, not a
-  fallback), item bones are `ih_`/`ir_`/`il_`, player limbs `phead_`/`prarm_`/..., segments `seg_`/`tl_`. Bones hidden in the blueprint
-  start hidden. Runtime for ModelEngine models with Geyser on the same server: the model's hitbox entity becomes the Bedrock
+  fallback), item bones are `ih_`/`ir_`/`il_`, player limbs `phead_`/`prarm_`/..., segments `seg_`/`tl_`. BetterModel bones hidden in the blueprint
+  start hidden (ModelEngine ignores that flag). Runtime for ModelEngine models with Geyser on the same server: the model's hitbox entity becomes the Bedrock
   entity, its state (animations, bone visibility and tint, damage flash, scale, hitbox, head and body rotation) is sent as
   diffed property updates, its bone displays are hidden for those players, and models fall back to display mode (and back) when
   they gain several models or a manual animator. `/twilight diagnose` lists them. BetterModel models, proxies and mounts stay
@@ -279,7 +279,7 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
   özellik düzeniyle birlikte `twilight/entity-models.json` içinde listeler. Eşya kemiği (`ih_`/`ir_`/`il_`), oyuncu uzvu (`phead_`...),
   parça kemiği (`seg_`), alt isabet kutusu (`b_`, `ob_`) veya IK/parça kemiği olan ya da Bedrock sınırlarını aşan modeller (32 özellik,
   4096 piksel atlas) birer nedenle görüntü modeli olarak kalır. Kemik etiketleri ModelEngine R4 ve BetterModel'i izler: `p_` yolcu
-  koltuğudur (üst veri, geri dönüş nedeni değil). Planda gizli kemikler gizli başlar. Geyser ile aynı sunucudaki ModelEngine modelleri
+  koltuğudur (üst veri, geri dönüş nedeni değil). Planda gizli BetterModel kemikleri gizli başlar (ModelEngine bu bayrağı yok sayar). Geyser ile aynı sunucudaki ModelEngine modelleri
   için çalışma zamanı: modelin isabet kutusu varlığı Bedrock varlığı olur, durumu (animasyonlar, kemik görünürlüğü ve rengi, hasar
   parlaması, ölçek, isabet kutusu, kafa ve gövde dönüşü) farkları alınmış özellik güncellemeleri olarak gönderilir, kemik görüntüleri o
   oyuncular için gizlenir; birden çok model ya da elle animatör olunca model görüntü moduna (ve geri) geçer. `/twilight diagnose`

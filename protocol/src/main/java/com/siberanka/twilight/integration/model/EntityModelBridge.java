@@ -42,6 +42,7 @@ public final class EntityModelBridge implements AutoCloseable {
     private static final class Entry {
         final String modelId, provider, key;
         volatile ModelFrame frame, sent;
+        volatile java.util.Set<Integer> bones = java.util.Set.of();
         volatile boolean mount;
         volatile Vector3f seat;
 
@@ -70,6 +71,7 @@ public final class EntityModelBridge implements AutoCloseable {
     private final Map<String, Map<String, GeyserEntityProperty<?>>> properties = new ConcurrentHashMap<>();
     private final Map<UUID, Entry> marked = new ConcurrentHashMap<>();
     private final Set<Live> live = ConcurrentHashMap.newKeySet();
+    private final Set<Integer> hiddenDisplays = ConcurrentHashMap.newKeySet();
     private volatile boolean defined;
     private volatile int spawned, events, matched;
     /** Told on a session's thread when a model entity spawned: its bone displays are checked again. */
@@ -181,6 +183,14 @@ public final class EntityModelBridge implements AutoCloseable {
 
     public boolean isMarked(UUID uuid) { return marked.containsKey(uuid); }
     public int marked() { return marked.size(); }
+
+    /** The Java entity ids of the model's bone displays (they are hidden for sessions that show the model as an entity). */
+    public void bones(UUID uuid, java.util.Set<Integer> ids) {
+        Entry entry = marked.get(uuid);
+        if (entry == null || entry.bones.equals(ids)) return;
+        entry.bones = ids;
+        for (var l : live) if (l.entry == entry) spawnListener.accept(l.entity.getSession());
+    }
 
     /** Seat offset of the model's mount bone for riders (blocks, relative to the entity). */
     public void seat(UUID uuid, Vector3f offset) {
@@ -323,42 +333,26 @@ public final class EntityModelBridge implements AutoCloseable {
     // ---- display suppression (Geyser thread) ----
 
     /**
-     * Whether a model bone display (item model {@code modelengine:<blueprint>/<bone>} or any {@code bettermodel:}
-     * item) belongs to a model this session sees as an entity: such displays stay hidden, so the model shows once.
-     * A display belongs to a model when it sits at the model's position (bone displays are placed at the base).
+     * Whether a Java entity is a bone display of a model this session sees as an entity: such displays stay hidden, so the
+     * model shows once. The link is exact (the display ids the model plugin reports for that model), never a distance.
      */
-    public boolean hides(org.geysermc.geyser.session.GeyserSession session, String itemModel, Vector3f position) {
-        if (live.isEmpty() || itemModel == null) return false;
-        boolean engine = itemModel.startsWith("modelengine:");
-        String blueprint = null;
-        if (engine) {
-            String path = itemModel.substring("modelengine:".length());
-            int slash = path.indexOf('/');
-            blueprint = (slash < 0 ? path : path.substring(0, slash)).toLowerCase(java.util.Locale.ROOT);
-        } else if (!itemModel.startsWith("bettermodel:")) {
-            return false;
-        }
-        List<Live> dead = new ArrayList<>(0);
-        boolean hidden = false;
+    public boolean hides(org.geysermc.geyser.session.GeyserSession session, int displayJavaId) {
+        if (live.isEmpty()) return false;
+        java.util.List<Set<Integer>> sets = new ArrayList<>(2);
         for (Live l : live) {
             if (!l.entity.isValid()) {
-                dead.add(l);
+                live.remove(l);
                 continue;
             }
-            if (l.entity.getSession() != session) continue;
-            if (engine != l.entry.provider.equals("modelengine")) continue;
-            if (engine && !blueprint.equals(l.entry.key)) continue;
-            Vector3f p = l.entity.getPosition();
-            float dx = p.getX() - position.getX(), dz = p.getZ() - position.getZ(), dy = p.getY() - position.getY();
-            // Bone displays are placed at the base's position (its feet on Java, the eye height on Bedrock).
-            if (dx * dx + dz * dz < 4f && dy > -3f && dy < 3f) {
-                hidden = true;
-                break;
-            }
+            if (l.entity.getSession() == session) sets.add(l.entry.bones);
         }
-        if (!dead.isEmpty()) live.removeAll(dead);
+        boolean hidden = BoneLinks.linked(sets, displayJavaId);
+        if (hidden && hiddenDisplays.size() < 100_000) hiddenDisplays.add(displayJavaId);
         return hidden;
     }
+
+    /** Bone displays hidden so far (diagnostics). */
+    public int hiddenDisplays() { return hiddenDisplays.size(); }
 
     /** The Bedrock model entities currently alive across sessions (diagnostics). */
     public int liveEntities() {

@@ -101,9 +101,14 @@ public final class ModelEngineSource implements ModelSource {
             carrier = uuid;
             carrierId = (int) Reflect.number(Reflect.call(hitbox, "getHitboxId"), -1);
         }
+        java.util.Set<Integer> boneIds = new java.util.HashSet<>();
+        Object pivot = Reflect.call(Reflect.call(model, "getModelRenderer"), "getPivot");
+        if (Reflect.call(pivot, "getPassengers") instanceof java.util.Collection<?> riders) {
+            for (Object id : riders) if (id instanceof Integer i) boneIds.add(i);
+        }
         return new Snapshot(name.toLowerCase(Locale.ROOT), scale, width, height, visible, tint,
                 Reflect.bool(Reflect.call(model, "isMarkedHurt")), List.copyOf(playing), ModelFrames.wrap(head - body), pitch, body,
-                carrier, carrierId, unsupported);
+                carrier, carrierId, java.util.Set.copyOf(boneIds), unsupported);
     }
 
     /**
@@ -162,7 +167,7 @@ public final class ModelEngineSource implements ModelSource {
 
     private record Snapshot(String key, float scale, float width, float height, Map<String, Boolean> visible, Map<String, Integer> tint,
                             boolean hurt, List<String> animations, float headYaw, float headPitch, float bodyYaw,
-                            UUID carrierUuid, int carrierId, String unsupported) implements ModelSnapshot {
+                            UUID carrierUuid, int carrierId, java.util.Set<Integer> boneIds, String unsupported) implements ModelSnapshot {
         @Override public String provider() { return "modelengine"; }
         @Override public float hitboxWidth() { return width; }
         @Override public float hitboxHeight() { return height; }

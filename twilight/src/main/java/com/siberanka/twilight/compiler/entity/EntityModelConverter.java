@@ -131,6 +131,7 @@ public final class EntityModelConverter {
         BbModel model;
         try {
             model = BbModel.parse(bbmodel);
+            model.honorVisibility(!source.startsWith("modelengine/"));
         } catch (RuntimeException | StackOverflowError broken) {
             return fallback(id, source, "parse-error", notices);
         }

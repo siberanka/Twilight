@@ -773,11 +773,11 @@ build notices; this never fails a build. Animations written with Molang expressi
 The runtime (Paper plugin with Geyser on the same server; the proxy transport follows) shows a converted ModelEngine model to Bedrock
 players as one entity. ModelEngine sends no base entity to clients, only a hitbox entity and bone displays; Twilight gives that hitbox
 entity the model's Bedrock entity, so attacks and arrows reach ModelEngine as before, and the model's bone displays are hidden for
-those players. The server reads the model's state every other tick while a Bedrock player is within 160 blocks (playing animations after
+those players (the link is exact: the display ids ModelEngine reports for that model, never a distance, so furniture, holograms and other models next to it stay visible). The server reads the model's state every other tick while a Bedrock player is within 160 blocks (playing animations after
 override and state-machine resolution, bone visibility, bone tints, damage flash, scale, hitbox size, head and body rotation) and sends
 only what changed. A model with several active models, a manual animator, or no converted entity stays a display model, and moves
 back and forth when that changes; every reason is logged once and `/twilight diagnose` lists the models in entity mode and the fallback
-reasons. Entities are defined when Geyser starts, so a changed model set needs a server restart (as for items). BetterModel models, models
+reasons. Entities are defined when Geyser starts, so a changed model set needs a server restart (as for items). With MythicMobs use `meg:model{mid=<model>}` (plain `model{}` and the `Model:` block did not attach a model with MythicMobs 5.13.1 and ModelEngine R4.1.0). ModelEngine ignores Blockbench's eye icon (hidden groups and cubes are drawn), so Twilight draws them too. BetterModel models, models
 on players, nametags and mount seats for entity-mode models and a separate colour for Bedrock's own damage flash are not part of this
 step: they stay display models. `models.render` stays `display` by default while this is experimental.
 
@@ -1278,12 +1278,12 @@ derlemeyi başarısız yapmaz. Molang ifadeleriyle yazılmış animasyonlar dı�
 Çalışma zamanı (Geyser ile aynı sunucudaki Paper eklentisi; vekil sunucu aktarımı sonra gelir) dönüştürülmüş bir ModelEngine modelini
 Bedrock oyuncularına tek bir varlık olarak gösterir. ModelEngine istemcilere temel varlık göndermez, yalnızca bir isabet kutusu varlığı ve
 kemik görüntüleri gönderir; Twilight modelin Bedrock varlığını bu isabet kutusu varlığına verir, böylece saldırılar ve oklar ModelEngine'e
-eskisi gibi ulaşır ve o oyuncular için modelin kemik görüntüleri gizlenir. Sunucu, 160 blok içinde bir Bedrock oyuncusu varken modelin
+eskisi gibi ulaşır ve o oyuncular için modelin kemik görüntüleri gizlenir (bağ kesindir: ModelEngine'in o model için bildirdiği görüntü kimlikleri, mesafe asla değil; yanındaki mobilya, hologram ve başka modeller görünür kalır). Sunucu, 160 blok içinde bir Bedrock oyuncusu varken modelin
 durumunu iki tikte bir okur (geçersiz kılma ve durum makinesi çözümünden sonra oynayan animasyonlar, kemik görünürlüğü, kemik renkleri,
 hasar parlaması, ölçek, isabet kutusu boyutu, kafa ve gövde dönüşü) ve yalnızca değişeni gönderir. Birden çok etkin modeli, elle
 animatörü olan ya da dönüştürülmüş varlığı olmayan model görüntü modeli olarak kalır ve bu değiştikçe ileri geri geçer; her neden bir kez
 kaydedilir ve `/twilight diagnose` varlık kipindeki modelleri ve geri dönüş nedenlerini listeler. Varlıklar Geyser başlarken tanımlanır;
-model kümesi değişince sunucu yeniden başlatılmalıdır (eşyalardaki gibi). BetterModel modelleri, oyuncular üzerindeki modeller, varlık
+model kümesi değişince sunucu yeniden başlatılmalıdır (eşyalardaki gibi). MythicMobs ile `meg:model{mid=<model>}` kullanın (düz `model{}` ve `Model:` bloğu MythicMobs 5.13.1 ve ModelEngine R4.1.0 ile model eklemedi). ModelEngine Blockbench'in göz simgesini yok sayar (gizli gruplar ve küpler çizilir), Twilight da çizer. BetterModel modelleri, oyuncular üzerindeki modeller, varlık
 kipindeki modeller için isim etiketi ve binme koltukları ile Bedrock'un kendi hasar parlaması için ayrı bir renk bu adımın parçası
 değildir: görüntü modeli olarak kalırlar. Deneysel olduğu sürece `models.render` varsayılan olarak `display` kalır.
 

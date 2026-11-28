@@ -58,7 +58,7 @@ public final class EntityModelRuntime implements AutoCloseable {
     private BukkitTask task;
     private long tick;
     private List<Player> bedrock = List.of();
-    private int scanned, events, respawns;
+    private int scanned, events, respawns, hurtFrames;
 
     /** @param strict {@code models.render: entity}: fallbacks are warnings instead of notes */
     public EntityModelRuntime(Plugin plugin, EntityModelBridge bridge, List<ModelSource> sources, boolean strict) {
@@ -182,6 +182,7 @@ public final class EntityModelRuntime implements AutoCloseable {
             return;
         }
         ModelFrame frame = ModelFrames.map(definition, snapshot);
+        if (snapshot.hurt()) hurtFrames++;
         boolean fresh = !t.entityMode || t.definition != definition || !snapshot.carrierUuid().equals(t.carrier);
         t.definition = definition;
         if (fresh) {
@@ -192,6 +193,7 @@ public final class EntityModelRuntime implements AutoCloseable {
             t.carrierId = snapshot.carrierId();
             bridge.mark(t.carrier, definition.id(), snapshot.provider(), snapshot.key(), frame);
         }
+        bridge.bones(t.carrier, snapshot.boneIds());
         bridge.update(t.carrierId, t.carrier, frame, fresh || (t.tick++ % (FULL_TICKS / READ_TICKS)) == 0);
         t.last = frame;
     }
@@ -262,10 +264,10 @@ public final class EntityModelRuntime implements AutoCloseable {
             }
         }
         List<String> lines = new ArrayList<>();
-        lines.add("Entity models: " + bedrock.size() + " Bedrock player(s) in reach, " + events + " model event(s), " + scanned + " entities scanned, " + respawns + " viewer respawn(s)");
+        lines.add("Entity models: " + bedrock.size() + " Bedrock player(s) in reach, " + events + " model event(s), " + scanned + " entities scanned, " + respawns + " viewer respawn(s), " + hurtFrames + " damage-flash frame(s)");
         lines.add("Entity models: " + entity + " shown as Bedrock entities, " + display + " in display mode"
                 + (now.isEmpty() ? "" : " " + now) + "; " + bridge.liveEntities() + " alive for Bedrock viewers, "
-                + bridge.spawns() + " spawned since start (" + bridge.spawnStats() + ")");
+                + bridge.spawns() + " spawned since start (" + bridge.spawnStats() + "), " + bridge.hiddenDisplays() + " bone displays hidden");
         if (!models.isEmpty()) lines.add("  entity models: " + models);
         if (!bedrock.isEmpty()) {
             Map<String, Integer> near = new TreeMap<>();

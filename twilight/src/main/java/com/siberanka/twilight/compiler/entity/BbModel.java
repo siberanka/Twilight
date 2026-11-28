@@ -28,7 +28,7 @@ public final class BbModel {
         public String uuid, name;
         public double[] from = new double[3], to = new double[3], origin = new double[3], rotation = new double[3];
         public double inflate;
-        public boolean boxUv, mirrorUv, export = true;
+        public boolean boxUv, mirrorUv, export = true, hidden;
         public double[] uvOffset = new double[2];
         public final Map<String, Face> faces = new LinkedHashMap<>();
         /** The group that holds it (null: model root). */
@@ -70,6 +70,22 @@ public final class BbModel {
     /** What was read but cannot be converted (mesh elements, ...): reasons, in order of appearance. */
     public final List<String> unsupported = new ArrayList<>();
     public boolean boxUvDefault;
+
+    /**
+     * Blockbench's eye icon (cube and group "visibility"). BetterModel starts those bones hidden; ModelEngine ignores it (verified on a
+     * Java client: a bear's honeycomb and fish bones, hidden in the .bbmodel, show), so for ModelEngine every bone and cube counts.
+     */
+    public void honorVisibility(boolean honor) {
+        List<Group> stack = new ArrayList<>(roots);
+        List<Cube> cubes = new ArrayList<>(rootCubes);
+        while (!stack.isEmpty()) {
+            Group g = stack.remove(stack.size() - 1);
+            if (!honor) g.visible = true;
+            cubes.addAll(g.cubes);
+            stack.addAll(g.groups);
+        }
+        if (honor) for (Cube c : cubes) if (c.hidden) c.export = false;
+    }
 
     public static BbModel parse(byte[] bytes) {
         JsonObject root = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
@@ -117,7 +133,7 @@ public final class BbModel {
             cube.mirrorUv = e.has("mirror_uv") && e.get("mirror_uv").getAsBoolean();
             cube.uvOffset = vec(e, "uv_offset", 2, 0);
             cube.export = !e.has("export") || e.get("export").getAsBoolean();
-            if (e.has("visibility") && !e.get("visibility").getAsBoolean()) cube.export = false;
+            cube.hidden = e.has("visibility") && !e.get("visibility").getAsBoolean();
             if (e.has("faces") && e.get("faces").isJsonObject()) {
                 for (Map.Entry<String, JsonElement> face : e.getAsJsonObject("faces").entrySet()) {
                     JsonObject f = face.getValue().getAsJsonObject();

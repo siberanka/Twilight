@@ -41,6 +41,7 @@ class ModelFramesTest {
         @Override public Boolean visible(String id) { return visible.get(id); }
         @Override public int tint(String id) { return tint.getOrDefault(id, -1); }
         @Override public float bodyYaw() { return 0f; }
+        @Override public java.util.Set<Integer> boneIds() { return java.util.Set.of(); }
         @Override public java.util.UUID carrierUuid() { return java.util.UUID.nameUUIDFromBytes(new byte[]{1}); }
         @Override public int carrierId() { return 7; }
         @Override public String unsupported() { return null; }

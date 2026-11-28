@@ -47,12 +47,17 @@ class EntityModelConverterTest {
                 .replace("\"children\"", "\"visibility\":false,\"children\"");
         f.group(BbFixture.group("g-root", "root", new double[]{0, 10, 0}, BbFixture.quoted(c1) + "," + hidden + ","
                 + BbFixture.group("g-seat", "p_seat", new double[]{0, 20, 0}, "")));
-        EntityModelConverter.Result r = convert(f);
+        EntityModelConverter.Result me = convert(f);
+        assertTrue(me.entity(), me.reason());
+        for (var p : me.manifest().getAsJsonArray("properties")) {
+            if (p.getAsJsonObject().get("name").getAsString().equals("twilight:b0")) assertEquals(3, p.getAsJsonObject().get("default").getAsInt(), "ModelEngine ignores the Blockbench eye icon");
+        }
+        EntityModelConverter.Result r = EntityModelConverter.convert("", "bettermodel/test.bbmodel", f.bytes());
         assertTrue(r.entity(), r.reason());
         var props = r.manifest().getAsJsonArray("properties");
         int def = -1;
         for (var p : props) if (p.getAsJsonObject().get("name").getAsString().equals("twilight:b0")) def = p.getAsJsonObject().get("default").getAsInt();
-        assertEquals(1, def, "only the root bit is set; h_fish starts hidden");
+        assertEquals(1, def, "BetterModel: only the root bit is set; h_fish starts hidden");
         for (var b : r.manifest().getAsJsonArray("bones")) {
             String name = b.getAsJsonObject().get("name").getAsString();
             if (name.equals("h_fish")) assertFalse(b.getAsJsonObject().get("visible").getAsBoolean());

@@ -50,6 +50,9 @@ public interface ModelSnapshot {
 
     int carrierId();
 
+    /** Java entity ids of the model's bone displays (exact link for hiding them); empty when unknown. */
+    java.util.Set<Integer> boneIds();
+
     /** Why this model cannot be shown as an entity right now (changepart, manual animator, several models...), or null. */
     String unsupported();
 }

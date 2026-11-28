@@ -108,7 +108,7 @@ final class TwilightItemDisplay extends Entity {
             if (DisplayItems.modelBone(boneModel)) {
                 boneStack = stack;
                 bridge.boneDisplay(this);
-                if (bridge.entityModelHides(session, boneModel, getPosition())) {
+                if (bridge.entityModelHides(session, javaId())) {
                     // The model shows as a Bedrock entity: this bone would draw it twice.
                     show(null);
                     return;

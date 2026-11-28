@@ -105,9 +105,9 @@ public final class GeyserDisplayBridge implements AutoCloseable {
         return this;
     }
 
-    boolean entityModelHides(org.geysermc.geyser.session.GeyserSession session, String itemModel, org.cloudburstmc.math.vector.Vector3f position) {
+    boolean entityModelHides(org.geysermc.geyser.session.GeyserSession session, int displayJavaId) {
         var models = entityModels;
-        return models != null && models.hides(session, itemModel, position);
+        return models != null && models.hides(session, displayJavaId);
     }
 
     void boneDisplay(TwilightItemDisplay display) { boneDisplays.add(display); }
