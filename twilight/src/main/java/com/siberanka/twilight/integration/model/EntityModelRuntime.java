@@ -232,10 +232,14 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     }
 
     private EntityModelCatalog.Model pick(Tracked t, ModelSnapshot snapshot) {
+        // Both providers can have a model of the same name: prefer the one converted from this provider's own files.
+        EntityModelCatalog.Model other = null;
         for (EntityModelCatalog.Model m : bridge.catalog().byKey(snapshot.key())) {
-            if (bridge.has(m.id())) return m;
+            if (!bridge.has(m.id())) continue;
+            if (m.source() != null && m.source().startsWith(snapshot.provider() + "/")) return m;
+            if (other == null) other = m;
         }
-        return null;
+        return other;
     }
 
     private void fallback(Tracked t, String reason) {
@@ -327,7 +331,11 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
                 }
                 if (key == null) {
                     others++;
-                    for (ModelSource source : sources) if (source instanceof ModelEngineSource me && others <= 3) lines.add("  probe " + e.getType() + ": " + me.probe(e));
+                    for (ModelSource source : sources) {
+                        if (others > 3) break;
+                        if (source instanceof ModelEngineSource me) lines.add("  probe " + e.getType() + ": " + me.probe(e));
+                        else if (source instanceof BetterModelSource bm) lines.add("  probe " + e.getType() + ": bettermodel " + bm.probe(e));
+                    }
                 }
                 else near.merge(key, 1, Integer::sum);
             }

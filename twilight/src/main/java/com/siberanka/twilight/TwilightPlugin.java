@@ -250,9 +250,10 @@ public final class TwilightPlugin extends JavaPlugin {
                 }
                 var sources = new java.util.ArrayList<com.siberanka.twilight.integration.model.ModelSource>();
                 sources.add(new com.siberanka.twilight.integration.model.ModelEngineSource());
+                sources.add(new com.siberanka.twilight.integration.model.BetterModelSource());
                 entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, entityModelBridge, sources, strict);
                 entityModels.start();
-                getLogger().info("Entity models (experimental): active for ModelEngine models; BetterModel models stay in display mode.");
+                getLogger().info("Entity models (experimental): active for ModelEngine and BetterModel models.");
             }, 100L);
         } catch (Exception | LinkageError failure) {
             getLogger().log(Level.WARNING, "Entity models are unavailable; models stay in display mode.", failure);

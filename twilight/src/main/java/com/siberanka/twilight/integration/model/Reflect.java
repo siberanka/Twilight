@@ -18,12 +18,31 @@ final class Reflect {
     static Object call(Object target, String name, Object... args) {
         if (target == null) return null;
         Method m = find(target.getClass(), name, args.length);
+        if (m != null && !accepts(m, args)) m = overload(target.getClass(), name, args);
         if (m == null) return null;
         try {
             return m.invoke(target, args);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             return null;
         }
+    }
+
+    private static boolean accepts(Method m, Object[] args) {
+        Class<?>[] types = m.getParameterTypes();
+        for (int i = 0; i < types.length; i++) {
+            if (args[i] == null) {
+                if (types[i].isPrimitive()) return false;
+            } else if (!types[i].isPrimitive() && !types[i].isInstance(args[i])) return false;
+        }
+        return true;
+    }
+
+    /** The public method of that name whose parameters take these arguments (overloads with the same argument count). */
+    private static Method overload(Class<?> type, String name, Object[] args) {
+        for (Method m : type.getMethods()) {
+            if (m.getName().equals(name) && m.getParameterCount() == args.length && Modifier.isPublic(m.getDeclaringClass().getModifiers()) && accepts(m, args)) return m;
+        }
+        return null;
     }
 
     static Method find(Class<?> type, String name, int argc) {
