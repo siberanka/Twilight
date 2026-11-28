@@ -185,6 +185,12 @@ flow mappings are only read and checked, never changed.
 | `download-vanilla-assets` | `true` | Download the version's client assets from Mojang (hash-verified) when a build needs them |
 | `animated-textures` | `full` | How `.mcmeta` animated textures are exported (see [Animated textures](#animated-textures)): `full` the authored frames, times and interpolation within the limits; `simple` cheaper (blocks as in full; items and displays get at most 8 evenly sampled states and no pre-rendered interpolation); `off` the first frame only, the pack is as without animation support. A build after changing it is never skipped as a duplicate; a rebuild is needed |
 
+### `models` (experimental)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `render` | `display` | How ModelEngine and BetterModel models reach Bedrock players: `display` (today's display entities), `entity` (every model Twilight can convert becomes one Bedrock custom entity) or `auto` (like `entity`, for models that convert fully). Until the entity runtime ships (a later release) the pack only carries the converted resources and nothing is shown differently. A rebuild is needed after changing it |
+
 ### `sources`
 
 | Key | Default | Meaning |
@@ -744,6 +750,26 @@ CraftEngine's blocks are note block, mushroom block or tripwire states whose mod
 The build report counts them (`custom_blocks`, `block_items`); the server or proxy log says
 "Registered N custom block(s) for Bedrock players" and "N custom item(s) show their block in 3D".
 
+## Entity models (experimental)
+
+`models.render: entity` (or `auto`) converts ModelEngine blueprints (`plugins/ModelEngine/blueprints`) and BetterModel models
+(`plugins/BetterModel/models`), read-only, into Bedrock custom entities: one geometry (all textures in one atlas), one animation
+per source animation (`linear` and `catmullrom` as Bedrock plays them, `step` as held values, `bezier` resampled every 0.05 s),
+once and hold animations through animation controllers, bone visibility and tint (an overlay colour, because Bedrock's `color`
+does nothing on these models) by entity properties, and head bones that follow the look direction. Every model's property
+layout (at most 32 properties, 24 bits per integer) is listed in `twilight/entity-models.json` inside the pack.
+
+| Bone name | Handling |
+|---|---|
+| `hitbox`, `shadow`, `mount`/`seat`, `tag_*` | kept as metadata (position, size), not drawn |
+| `h_*`, `hi_*` | head: rotates with the look direction |
+| `i_*` (item), `p_*` (player limb), `g_*` (ghost), `b_*`/`ob_*` (sub-hitbox), `ik_*`/`sg_*` (IK, segments) | the model stays a display model |
+
+Models that cannot be entity models (those bones, mesh elements, texture or geometry limits, a rotation that is not a multiple of
+90 degrees on a face, an unknown interpolation, more than 32 properties) stay display models with one reason in the manifest and the
+build notices; this never fails a build. Animations written with Molang expressions are left out. The Bedrock runtime that spawns
+these entities is not part of this release.
+
 ## Animated textures
 
 A texture with a `.png.mcmeta` file that has an `animation` object animates on Java. Twilight reads it like
@@ -1218,6 +1244,26 @@ money; selling it is not allowed, and copied or adapted parts must credit Twilig
 
 ## Türkçe
 
+### Varlık modelleri (deneysel)
+
+`models.render: entity` (veya `auto`) ModelEngine planlarını (`plugins/ModelEngine/blueprints`) ve BetterModel modellerini
+(`plugins/BetterModel/models`) salt okunur olarak Bedrock özel varlıklarına çevirir: tek geometri (tüm dokular tek atlasta), kaynak
+animasyon başına bir animasyon (`linear` ve `catmullrom` Bedrock'un oynattığı gibi, `step` tutulan değerler, `bezier` her 0,05 sn'de
+yeniden örneklenir), bir kez ve tut animasyonları animasyon denetleyicileriyle, kemik görünürlüğü ve renk (bir kaplama rengi; Bedrock'un
+`color` alanı bu modellerde etkisizdir) varlık özellikleriyle ve bakış yönünü izleyen kafa kemikleri. Her modelin özellik düzeni
+(en çok 32 özellik, tamsayı başına 24 bit) paketin içindeki `twilight/entity-models.json` dosyasında listelenir.
+
+| Kemik adı | İşlem |
+|---|---|
+| `hitbox`, `shadow`, `mount`/`seat`, `tag_*` | üst veri olarak tutulur (konum, boyut), çizilmez |
+| `h_*`, `hi_*` | kafa: bakış yönüyle döner |
+| `i_*` (eşya), `p_*` (oyuncu uzvu), `g_*` (hayalet), `b_*`/`ob_*` (alt isabet kutusu), `ik_*`/`sg_*` (IK, parçalar) | model görüntü modeli olarak kalır |
+
+Varlık modeli olamayan modeller (bu kemikler, mesh öğeleri, doku veya geometri sınırları, bir yüzde 90'ın katı olmayan dönüş, bilinmeyen
+ara geçiş, 32'den fazla özellik) manifestte ve derleme bildirimlerinde tek bir nedenle görüntü modeli olarak kalır; bu hiçbir
+derlemeyi başarısız yapmaz. Molang ifadeleriyle yazılmış animasyonlar dışarıda bırakılır. Bu varlıkları üreten Bedrock çalışma zamanı bu
+sürümün parçası değildir.
+
 ### Twilight wiki
 
 Twilight bir Java sunucusunun özel içeriğini (ItemsAdder, Nexo, CraftEngine, Oraxen, BetterModel,
@@ -1404,6 +1450,12 @@ yalnızca okunur ve denetlenir, asla değiştirilmez.
 | `maximum-archive-entries` | `100000` | Kaynak arşivi başına girdi üst sınırı |
 | `download-vanilla-assets` | `true` | Bir derleme gerektirdiğinde sürümün istemci varlıklarını Mojang'dan indirir (karma doğrulamalı) |
 | `animated-textures` | `full` | `.mcmeta` animasyonlu dokuların nasıl dışa aktarılacağı ([Animasyonlu dokular](#animasyonlu-dokular)): `full` yazarın kareleri, süreleri ve ara geçişi sınırlar içinde; `simple` daha ucuz (bloklar full gibi; eşyalar ve görüntüler en çok 8 eşit aralıklı durum alır, önceden çizilmiş ara geçiş yok); `off` yalnızca ilk kare, paket animasyon desteği olmayan gibidir. Değiştirdikten sonra yapılan derleme yinelenen sayılıp atlanmaz; yeniden derleme gerekir |
+
+##### `models` (deneysel)
+
+| Anahtar | Varsayılan | Anlamı |
+|---|---|---|
+| `render` | `display` | ModelEngine ve BetterModel modellerinin Bedrock oyuncularına nasıl ulaştığı: `display` (bugünkü görüntü varlıkları), `entity` (Twilight'ın dönüştürebildiği her model tek bir Bedrock özel varlığı olur) veya `auto` (`entity` gibi, tam dönüşen modeller için). Varlık çalışma zamanı gelene kadar (sonraki bir sürüm) paket yalnızca dönüştürülmüş kaynakları taşır ve hiçbir şey farklı gösterilmez. Değiştirdikten sonra yeniden derleme gerekir |
 
 ##### `sources`
 

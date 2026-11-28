@@ -167,3 +167,19 @@ tasks.register<JavaExec>("auditServerSounds") {
         args = listOf(output.get()) + parsed
     }
 }
+
+tasks.register<JavaExec>("auditEntityModels") {
+    group = "verification"
+    description = "Measures the entity model converter on real bbmodel folders, read-only."
+    dependsOn(tasks.testClasses)
+    mainClass = "com.siberanka.twilight.compiler.entity.EntityModelAuditMain"
+    classpath = sourceSets.test.get().runtimeClasspath
+    val output = providers.gradleProperty("twilight.audit.output")
+        .orElse(layout.buildDirectory.file("reports/entity-models-audit.txt").map { it.asFile.absolutePath })
+    val roots = providers.gradleProperty("twilight.audit.roots")
+    doFirst {
+        val parsed = roots.orNull?.split(',')?.filter { it.isNotBlank() }
+            ?: throw GradleException("Pass -Ptwilight.audit.roots=<folder>,<folder>")
+        args = listOf(output.get()) + parsed
+    }
+}

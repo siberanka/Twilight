@@ -23,6 +23,16 @@ generation:
   # Changing it needs a rebuild.
   animated-textures: full
 
+models:
+  # (Experimental) How ModelEngine and BetterModel models reach Bedrock players.
+  #   display: every bone is a display entity (the default, works everywhere).
+  #   entity:  every model Twilight can convert is built as one Bedrock custom entity (animations run on the
+  #            player's device); the rest stay display models.
+  #   auto:    like entity, for models that convert fully.
+  # Entity models need the runtime that comes in a later release: until then the pack only carries their resources
+  # and nothing is shown differently. Changing it needs a rebuild.
+  render: display
+
 sources:
   # Find the content Java players receive without any setup: every installed
   # provider below is read from its own folders, and its own settings decide

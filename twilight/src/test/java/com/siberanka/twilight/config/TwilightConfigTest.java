@@ -47,4 +47,19 @@ class TwilightConfigTest {
         assertFalse(relaxed.strict());
         assertEquals(strict, relaxed.withStrict(true));
     }
+
+    @Test
+    void modelsRenderDefaultsToDisplayAndRejectsUnknownModes() {
+        TwilightConfig shortForm = new TwilightConfig(false, true, true, true, 40, 100, 1_073_741_824L, 100_000, true,
+                true, List.of(), "auto", true, true, 3);
+        assertEquals("display", shortForm.modelsRender());
+        for (String mode : TwilightConfig.MODELS_RENDER) assertEquals(mode, shortForm.withModelsRender(mode).modelsRender());
+        assertThrows(IllegalArgumentException.class, () -> shortForm.withModelsRender("sometimes"));
+        org.bukkit.configuration.file.YamlConfiguration yaml = new org.bukkit.configuration.file.YamlConfiguration();
+        assertEquals("display", TwilightConfig.read(yaml, java.nio.file.Path.of(".")).modelsRender());
+        yaml.set("models.render", " Entity ");
+        assertEquals("entity", TwilightConfig.read(yaml, java.nio.file.Path.of(".")).modelsRender());
+        assertEquals("entity", shortForm.withModelsRender("entity").withStrict(false).modelsRender(), "other copies keep it");
+        assertEquals("entity", shortForm.withModelsRender("entity").withAnimatedTextures("off").modelsRender());
+    }
 }

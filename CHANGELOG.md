@@ -4,6 +4,18 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.2 (unreleased)
+
+- Experimental, off by default: entity models. New setting `models.render` (`display` default, `entity`, `auto`). With
+  `entity` or `auto` the build converts every ModelEngine blueprint and BetterModel model it can into the resources of one
+  Bedrock custom entity (geometry in one atlas, one animation per source animation, once/hold animations through animation
+  controllers, bone visibility and tint by entity properties, head bones following the look direction) and lists them with
+  their property layout in `twilight/entity-models.json`. Models with item bones (`i_`), player limbs (`p_`), ghost bones
+  (`g_`), sub-hitboxes (`b_`, `ob_`) or IK/segment bones, or beyond Bedrock's limits (32 properties, 4096 px atlas), stay
+  display models with one reason each. Nothing is shown differently yet: the runtime that spawns these entities follows in a
+  later release, so existing servers behave exactly as before. Tested on ModelEngine and BetterModel models of real servers:
+  336 of 374 convert.
+
 ## 1.0.2-pre.1 - 2026-11-28
 
 - New setting `generation.animated-textures`: `full` (default) exports animated textures as described below,
@@ -253,6 +265,18 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.2 (yayınlanmadı)
+
+- Deneysel, varsayılan olarak kapalı: varlık modelleri. Yeni ayar `models.render` (`display` varsayılan, `entity`, `auto`).
+  `entity` veya `auto` ile derleme, dönüştürebildiği her ModelEngine planını ve BetterModel modelini tek bir Bedrock özel
+  varlığının kaynaklarına çevirir (tek atlasta geometri, kaynak animasyon başına bir animasyon, bir kez/tut animasyonları
+  animasyon denetleyicileriyle, kemik görünürlüğü ve renk varlık özellikleriyle, bakış yönünü izleyen kafa kemikleri) ve
+  özellik düzeniyle birlikte `twilight/entity-models.json` içinde listeler. Eşya kemiği (`i_`), oyuncu uzvu (`p_`), hayalet
+  kemik (`g_`), alt isabet kutusu (`b_`, `ob_`) veya IK/parça kemiği olan ya da Bedrock sınırlarını aşan modeller (32 özellik,
+  4096 piksel atlas) birer nedenle görüntü modeli olarak kalır. Henüz hiçbir şey farklı gösterilmez: bu varlıkları üreten
+  çalışma zamanı sonraki bir sürümde gelir, bu yüzden mevcut sunucular aynen eskisi gibi çalışır. Gerçek sunucuların
+  ModelEngine ve BetterModel modelleriyle denendi: 374 modelin 336'sı dönüşür.
 
 #### 1.0.2-pre.1 - 2026-11-28
 

@@ -38,10 +38,31 @@ public record TwilightConfig(
         Map<String, String> providerSources,
         boolean datapackSources,
         boolean sendPackToBedrock,
-        String animatedTextures
+        String animatedTextures,
+        String modelsRender
 ) {
     /** How animated {@code .mcmeta} textures are exported: everything within limits, a cheaper subset, or not at all. */
     public static final Set<String> ANIMATED_TEXTURES = Set.of("full", "simple", "off");
+    /** {@code models.render}: how ModelEngine and BetterModel models are shown to Bedrock players (experimental). */
+    public static final Set<String> MODELS_RENDER = Set.of("auto", "entity", "display");
+
+
+    public TwilightConfig(boolean vanillaOverride, boolean strict, boolean autoBuildOnStartup,
+                          boolean syncProviderChanges, long startupDelayTicks, long providerCommandDelayTicks,
+                          long maximumSourceBytes, int maximumArchiveEntries, boolean downloadVanillaAssets,
+                          boolean autoDiscoverSources, List<Path> additionalSources, String geyserDirectory,
+                          boolean deployAfterBuild, boolean reloadAfterDeploy, int backupsToKeep,
+                          boolean javaContainerLayout, boolean javaTextLayout, boolean javaTextSurfaces,
+                          boolean bedrockBiomeMatching, boolean javaGlyphTint, boolean javaTranslations,
+                          boolean javaTextLayers, String nametagBackground, Map<String, String> providerSources,
+                          boolean datapackSources, boolean sendPackToBedrock, String animatedTextures) {
+        this(vanillaOverride, strict, autoBuildOnStartup, syncProviderChanges, startupDelayTicks,
+                providerCommandDelayTicks, maximumSourceBytes, maximumArchiveEntries, downloadVanillaAssets,
+                autoDiscoverSources, additionalSources, geyserDirectory, deployAfterBuild, reloadAfterDeploy,
+                backupsToKeep, javaContainerLayout, javaTextLayout, javaTextSurfaces, bedrockBiomeMatching,
+                javaGlyphTint, javaTranslations, javaTextLayers, nametagBackground, providerSources, datapackSources,
+                sendPackToBedrock, animatedTextures, "display");
+    }
 
     public TwilightConfig(boolean vanillaOverride, boolean strict, boolean autoBuildOnStartup,
                           boolean syncProviderChanges, long startupDelayTicks, long providerCommandDelayTicks,
@@ -57,7 +78,7 @@ public record TwilightConfig(
                 autoDiscoverSources, additionalSources, geyserDirectory, deployAfterBuild, reloadAfterDeploy,
                 backupsToKeep, javaContainerLayout, javaTextLayout, javaTextSurfaces, bedrockBiomeMatching,
                 javaGlyphTint, javaTranslations, javaTextLayers, nametagBackground, providerSources, datapackSources,
-                sendPackToBedrock, "full");
+                sendPackToBedrock, "full", "display");
     }
 
     /** How a provider's content is read: as the provider sends it, only its generated pack, only its folders, or not. */
@@ -71,6 +92,9 @@ public record TwilightConfig(
     public TwilightConfig {
         if (!NAMETAG_BACKGROUNDS.contains(nametagBackground)) {
             throw new IllegalArgumentException("ui.nametag-background must be auto, bedrock or hidden");
+        }
+        if (!MODELS_RENDER.contains(modelsRender)) {
+            throw new IllegalArgumentException("models.render must be auto, entity or display");
         }
         if (!ANIMATED_TEXTURES.contains(animatedTextures)) {
             throw new IllegalArgumentException("generation.animated-textures must be full, simple or off");
@@ -142,7 +166,7 @@ public record TwilightConfig(
                 autoDiscoverSources, additionalSources, geyserDirectory, deployAfterBuild, reloadAfterDeploy, backupsToKeep,
                 javaContainerLayout, javaTextLayout, javaTextSurfaces, bedrockBiomeMatching, javaGlyphTint,
                 javaTranslations, javaTextLayers, nametagBackground, providerSources, datapackSources, sendPackToBedrock,
-                animatedTextures);
+                animatedTextures, modelsRender);
     }
 
     /** The same configuration with another animated texture mode. */
@@ -152,7 +176,17 @@ public record TwilightConfig(
                 autoDiscoverSources, additionalSources, geyserDirectory, deployAfterBuild, reloadAfterDeploy, backupsToKeep,
                 javaContainerLayout, javaTextLayout, javaTextSurfaces, bedrockBiomeMatching, javaGlyphTint,
                 javaTranslations, javaTextLayers, nametagBackground, providerSources, datapackSources, sendPackToBedrock,
-                value);
+                value, modelsRender);
+    }
+
+    /** The same configuration with another model render mode. */
+    public TwilightConfig withModelsRender(String value) {
+        return new TwilightConfig(vanillaOverride, strict, autoBuildOnStartup, syncProviderChanges, startupDelayTicks,
+                providerCommandDelayTicks, maximumSourceBytes, maximumArchiveEntries, downloadVanillaAssets,
+                autoDiscoverSources, additionalSources, geyserDirectory, deployAfterBuild, reloadAfterDeploy, backupsToKeep,
+                javaContainerLayout, javaTextLayout, javaTextSurfaces, bedrockBiomeMatching, javaGlyphTint,
+                javaTranslations, javaTextLayers, nametagBackground, providerSources, datapackSources, sendPackToBedrock,
+                animatedTextures, value);
     }
 
     public static TwilightConfig read(FileConfiguration source, Path serverRoot) {
@@ -194,7 +228,8 @@ public record TwilightConfig(
                 providerSources(source),
                 source.getBoolean("sources.datapacks", true),
                 source.getBoolean("geyser.send-pack-to-bedrock", true),
-                animatedTextures(source)
+                animatedTextures(source),
+                source.getString("models.render", "display").trim().toLowerCase(java.util.Locale.ROOT)
         );
     }
 

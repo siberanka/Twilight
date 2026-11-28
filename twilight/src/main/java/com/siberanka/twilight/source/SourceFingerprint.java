@@ -35,6 +35,7 @@ public final class SourceFingerprint {
         }
         runtimeItems.stream().map(SourceFingerprint::itemToken).sorted().forEach(value -> token(digest, value));
         // The animation mode changes the pack: a build after switching it is never a duplicate (full adds nothing).
+        if (!config.modelsRender().equals("display")) token(digest, "models-render=" + config.modelsRender());
         if (!config.animatedTextures().equals("full")) token(digest, "animated-textures=" + config.animatedTextures());
         return HexFormat.of().withUpperCase().formatHex(digest.digest());
     }
