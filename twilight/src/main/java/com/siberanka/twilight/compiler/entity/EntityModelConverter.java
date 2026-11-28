@@ -602,6 +602,8 @@ public final class EntityModelConverter {
         rc.add("part_visibility", parts);
         if (tinted) {
             String t = "q.property('twilight:tint')";
+            // An overlay, not a multiply: tried on Bedrock 1.21.x, `color` with the material entity_alphatest_change_color had no
+            // effect on these models (W6 P2c), so a Java multiply tint reads brighter here (documented limit).
             JsonObject overlay = new JsonObject();
             overlay.addProperty("r", "math.mod(math.floor(" + t + "/262144),64)/63");
             overlay.addProperty("g", "math.mod(math.floor(" + t + "/4096),64)/63");

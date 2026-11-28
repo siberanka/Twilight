@@ -15,6 +15,12 @@ public interface ModelSource {
     /** The model on this entity right now (a copy of its state), or null when it has none. */
     ModelSnapshot snapshot(Entity entity);
 
+    /**
+     * Sends the model's entities to one viewer again (its bone displays are not created for viewers that see the model as one
+     * entity, so a model that falls back to display mode needs them). A source that cannot do it does nothing.
+     */
+    default void resend(Entity entity, java.util.UUID viewer) {}
+
     /** Reports entities that gain or lose a model, on the server thread. */
     void listen(org.bukkit.plugin.Plugin owner, Consumer<Entity> added, Consumer<Entity> removed);
 }

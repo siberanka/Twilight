@@ -25,7 +25,7 @@ import java.util.logging.Level;
  * (diffed there). A model that cannot be shown as an entity (not converted, state the renderer lacks, several models)
  * stays in display mode; it moves back and forth as its state changes, one log line per reason.
  */
-public final class EntityModelRuntime implements AutoCloseable {
+public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event.Listener {
     /** Ticks between state reads, between rescans for models, and between full resends. */
     static final int READ_TICKS = 2, SCAN_TICKS = 100, FULL_TICKS = 100;
     /** Bedrock players farther than this (blocks) do not get updates (Bedrock's own entity range is smaller). */
@@ -83,7 +83,32 @@ public final class EntityModelRuntime implements AutoCloseable {
                 });
             });
         }
+        // Models are marked before any Bedrock player is near (a viewer that joins later gets the entity at its first spawn, and
+        // the bone displays are never created): everything already loaded now, and chunks that load later.
+        scanLoaded();
+        Bukkit.getPluginManager().registerEvents(this, plugin);
         task = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 20L, READ_TICKS);
+    }
+
+    private void scanLoaded() {
+        for (org.bukkit.World world : Bukkit.getWorlds()) {
+            for (Entity e : world.getEntities()) probe(e);
+        }
+    }
+
+    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
+    public void onEntitiesLoad(org.bukkit.event.world.EntitiesLoadEvent event) {
+        for (Entity e : event.getEntities()) probe(e);
+    }
+
+    private void probe(Entity e) {
+        if (e instanceof Player || tracked.containsKey(e.getUniqueId())) return;
+        for (ModelSource source : sources) {
+            if (source.available() && source.snapshot(e) != null) {
+                consider(e, source);
+                return;
+            }
+        }
     }
 
     private void run() {
@@ -92,11 +117,15 @@ public final class EntityModelRuntime implements AutoCloseable {
             if (tick % 10 == 0) refreshBedrock();
             if (tick % SCAN_TICKS == 0) rescan();
             for (Tracked t : tracked.values().toArray(new Tracked[0])) {
-                if (!t.entity.isValid()) {
+                if (!t.entity.isValid() && !modelOutlivesEntity(t)) {
                     drop(t);
                     continue;
                 }
-                if (!nearBedrock(t.entity.getLocation())) continue;
+                if (!nearBedrock(t.entity.getLocation())) {
+                    // Far from every Bedrock player: keep the mark and the bone ids current, but slowly.
+                    if (tick % 20 == 0) refresh(t);
+                    continue;
+                }
                 refresh(t);
             }
         } catch (RuntimeException failure) {
@@ -162,6 +191,10 @@ public final class EntityModelRuntime implements AutoCloseable {
             snapshot = null;
         }
         if (snapshot == null) {
+            // The model plugin destroyed the model (after its death animation, or by a command): its own entities go with it,
+            // so there is nothing to respawn as display; only the mark is dropped.
+            if (t.carrier != null) bridge.forget(t.carrier);
+            t.carrier = null;
             fallback(t, "model-removed");
             return;
         }
@@ -221,12 +254,26 @@ public final class EntityModelRuntime implements AutoCloseable {
         if (was && t.carrier != null) {
             bridge.unmark(t.carrier, t.carrierId);
             t.carrier = null;
+            // The bone displays were never created for these viewers: have the model plugin send them.
+            for (Player viewer : bedrock) t.source.resend(t.entity, viewer.getUniqueId());
+        }
+    }
+
+    /**
+     * A dead base entity keeps its model while the model plugin plays the death animation: the Bedrock entity stays and
+     * keeps animating until the plugin destroys the model (follow the model's lifecycle, not the base entity's).
+     */
+    private boolean modelOutlivesEntity(Tracked t) {
+        try {
+            return t.entityMode && t.source.snapshot(t.entity) != null;
+        } catch (RuntimeException failure) {
+            return false;
         }
     }
 
     private void drop(Tracked t) {
         tracked.remove(t.entity.getUniqueId());
-        if (t.carrier != null) bridge.unmark(t.carrier, t.carrierId);
+        if (t.carrier != null) bridge.forget(t.carrier);
     }
 
     /** Sends the entity to its Bedrock viewers again, so Geyser applies (or no longer applies) the model definition. */

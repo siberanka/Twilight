@@ -72,6 +72,9 @@ public final class EntityModelBridge implements AutoCloseable {
     private final Map<UUID, Entry> marked = new ConcurrentHashMap<>();
     private final Set<Live> live = ConcurrentHashMap.newKeySet();
     private final Set<Integer> hiddenDisplays = ConcurrentHashMap.newKeySet();
+    /** Ids of the bone displays of every marked model: Geyser never creates those entities (see {@link #swap}). */
+    private final Set<Integer> boneUnion = ConcurrentHashMap.newKeySet();
+    private final java.util.concurrent.atomic.AtomicInteger cancelled = new java.util.concurrent.atomic.AtomicInteger();
     private volatile boolean defined;
     private volatile int spawned, events, matched;
     /** Told on a session's thread when a model entity spawned: its bone displays are checked again. */
@@ -137,7 +140,7 @@ public final class EntityModelBridge implements AutoCloseable {
     public int spawns() { return spawned; }
 
     /** Spawn events Geyser reported, and how many of them were marked entities (diagnostics). */
-    public String spawnStats() { return events + " spawn events, " + matched + " marked"; }
+    public String spawnStats() { return events + " spawn events, " + matched + " marked, " + cancelled.get() + " bone displays not created"; }
 
     // ---- marking (any thread) ----
 
@@ -152,6 +155,7 @@ public final class EntityModelBridge implements AutoCloseable {
     /** Back to the normal translation (display mode): for entities Geyser spawns from now on, and respawned as such for viewers who have it. */
     public void unmark(UUID uuid, int javaId) {
         Entry entry = marked.remove(uuid);
+        if (entry != null) boneUnion.removeAll(entry.bones);
         if (entry == null || javaId < 0) return;
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
             connection.entities().entityByJavaId(javaId).thenAccept(entity -> {
@@ -181,6 +185,12 @@ public final class EntityModelBridge implements AutoCloseable {
         });
     }
 
+    /** The model is gone together with its entities: drop the mark without respawning anything. */
+    public void forget(UUID uuid) {
+        Entry entry = marked.remove(uuid);
+        if (entry != null) boneUnion.removeAll(entry.bones);
+    }
+
     public boolean isMarked(UUID uuid) { return marked.containsKey(uuid); }
     public int marked() { return marked.size(); }
 
@@ -188,7 +198,9 @@ public final class EntityModelBridge implements AutoCloseable {
     public void bones(UUID uuid, java.util.Set<Integer> ids) {
         Entry entry = marked.get(uuid);
         if (entry == null || entry.bones.equals(ids)) return;
+        boneUnion.removeAll(entry.bones);
         entry.bones = ids;
+        boneUnion.addAll(ids);
         for (var l : live) if (l.entry == entry) spawnListener.accept(l.entity.getSession());
     }
 
@@ -202,6 +214,13 @@ public final class EntityModelBridge implements AutoCloseable {
 
     private void swap(ServerSpawnEntityEvent event) {
         events++;
+        if (boneUnion.contains(event.entityId())) {
+            // A bone display of a model shown as one entity: nothing to draw, so Geyser does not even create it (a model has
+            // ~25 of them; every one costs the session thread time, and a stalled session thread is what floods the server).
+            event.setCancelled(true);
+            cancelled.incrementAndGet();
+            return;
+        }
         Entry entry = marked.get(event.uuid());
         if (entry == null) return;
         matched++;
@@ -279,8 +298,7 @@ public final class EntityModelBridge implements AutoCloseable {
         boolean body = !frame.sameBody(previous);
         entry.sent = frame;
         if (changed.isEmpty() && !body && !full) {
-            // Nothing new for the model; only keep the base visible.
-            if (!live.isEmpty()) guard(javaId);
+            // Nothing new for the model: no work on the sessions' threads.
             return;
         }
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
@@ -295,7 +313,6 @@ public final class EntityModelBridge implements AutoCloseable {
                     if (entity instanceof org.geysermc.geyser.entity.type.Entity internal) internal.updateBedrockMetadata();
                 }
                 applyProperties(entity, entry.modelId, changed);
-                if (entity instanceof org.geysermc.geyser.entity.type.Entity internal) unhide(internal);
             });
         }
     }
@@ -320,14 +337,6 @@ public final class EntityModelBridge implements AutoCloseable {
                 }, delay, TimeUnit.MILLISECONDS);
             }
         });
-    }
-
-    private void guard(int javaId) {
-        for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
-            connection.entities().entityByJavaId(javaId).thenAccept(entity -> {
-                if (entity instanceof org.geysermc.geyser.entity.type.Entity internal && entity.definition().identifier().toString().startsWith("twilight:m_")) unhide(internal);
-            });
-        }
     }
 
     // ---- display suppression (Geyser thread) ----

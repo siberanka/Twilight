@@ -144,6 +144,17 @@ public final class ModelEngineSource implements ModelSource {
         return rgb == 0xFFFFFF ? -1 : rgb;
     }
 
+    @Override public void resend(Entity entity, UUID viewer) {
+        if (!available()) return;
+        try {
+            Object modeled = modeledEntity.invoke(null, entity);
+            if (!(Reflect.call(modeled, "getModels") instanceof Map<?, ?> models)) return;
+            for (Object model : models.values()) Reflect.call(Reflect.call(model, "getModelRenderer"), "pushFullUpdate", viewer);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // The model went away meanwhile.
+        }
+    }
+
     @Override public void listen(Plugin owner, Consumer<Entity> added, Consumer<Entity> removed) {
         if (!available()) return;
         Listener marker = new Listener() {};
