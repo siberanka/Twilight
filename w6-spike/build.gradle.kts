@@ -15,6 +15,7 @@ dependencies {
     compileOnly("org.geysermc.api:base-api:1.0.3") { isTransitive = false }
     compileOnly("org.geysermc.event:events:1.1-SNAPSHOT") { isTransitive = false }
     compileOnly("com.google.guava:guava:33.3.1-jre") { isTransitive = false }
+    compileOnly("com.google.code.gson:gson:2.11.0") { isTransitive = false }
 }
 
 java {

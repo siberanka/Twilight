@@ -119,11 +119,27 @@ public final class W6Spike extends JavaPlugin implements Listener {
 
     // ---- definition ----
 
+    /** P1 converter output: {@code plugins/Twilight/p1-models.json} (entity-models.json entries): ids and property layouts. */
+    private final java.util.List<com.google.gson.JsonObject> p1 = new java.util.ArrayList<>();
+
+    private void readP1() {
+        p1.clear();
+        try {
+            com.google.gson.JsonObject root = com.google.gson.JsonParser.parseString(
+                    Files.readString(Path.of(getDataFolder().getPath(), "p1-models.json"))).getAsJsonObject();
+            for (var m : root.getAsJsonArray("models")) if (m.getAsJsonObject().get("mode").getAsString().equals("entity")) p1.add(m.getAsJsonObject());
+        } catch (Exception missing) {
+            // no P1 models: the classic spike only
+        }
+    }
+
     private void define(GeyserDefineEntitiesEvent event) {
+        readP1();
         definitions.clear();
         int count = 0;
         List<String> ids = new ArrayList<>(List.of(TEST, BIG, "twilight:m_plain", "twilight:m_rcprop", "twilight:m_van", "twilight:m_mat", "twilight:m_nb", "twilight:m_pv", "twilight:m_col", "twilight:m_ov", "twilight:m_hurt"));
         for (int i = 0; i < clones; i++) ids.add("twilight:m_c" + i);
+        for (var m : p1) ids.add(m.get("id").getAsString());
         if (fillers > 0) {
             ids.add("twilight:m_many");
             ids.add("twilight:m_noclient");
@@ -161,6 +177,27 @@ public final class W6Spike extends JavaPlugin implements Listener {
                 getLogger().info("W6 registered properties on " + id + ": " + event.properties(entity).size() + " listed");
             } catch (RuntimeException failure) {
                 getLogger().severe("W6 property registration failed for " + id + ": " + failure);
+            }
+        }
+        for (var m : p1) {
+            String id = m.get("id").getAsString();
+            Identifier entity = Identifier.of(id);
+            try {
+                for (var element : m.getAsJsonArray("properties")) {
+                    var o = element.getAsJsonObject();
+                    String name = o.get("name").getAsString();
+                    String shortName = name.substring("twilight:".length());
+                    if (o.get("type").getAsString().equals("float")) {
+                        put(id, shortName, event.registerFloatProperty(entity, Identifier.of(name), (float) o.get("min").getAsDouble(),
+                                (float) o.get("max").getAsDouble(), (float) o.get("default").getAsDouble()));
+                    } else {
+                        put(id, shortName, event.registerIntegerProperty(entity, Identifier.of(name), (int) o.get("min").getAsDouble(),
+                                (int) o.get("max").getAsDouble(), (int) o.get("default").getAsDouble()));
+                    }
+                }
+                getLogger().info("W6 P1 model " + id + " registered with " + event.properties(entity).size() + " properties");
+            } catch (RuntimeException failure) {
+                getLogger().severe("W6 P1 model " + id + " properties failed: " + failure);
             }
         }
         if (fillers > 0) {
