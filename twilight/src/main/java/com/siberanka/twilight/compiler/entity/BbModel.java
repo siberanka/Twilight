@@ -38,7 +38,7 @@ public final class BbModel {
     public static final class Group {
         public String uuid, name;
         public double[] origin = new double[3], rotation = new double[3];
-        public boolean export = true, mirrorUv;
+        public boolean export = true, mirrorUv, visible = true;
         public final List<Group> groups = new ArrayList<>();
         public final List<Cube> cubes = new ArrayList<>();
         public Group parent;
@@ -169,6 +169,7 @@ public final class BbModel {
         group.origin = vec(source, "origin", 3, 0);
         group.rotation = vec(source, "rotation", 3, 0);
         group.export = !source.has("export") || source.get("export").getAsBoolean();
+        group.visible = !source.has("visibility") || source.get("visibility").getAsBoolean();
         group.mirrorUv = source.has("mirror_uv") && source.get("mirror_uv").getAsBoolean();
         group.parent = parent;
         groupsByUuid.put(group.uuid, group);

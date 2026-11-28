@@ -191,18 +191,18 @@ class EntityAnimationTest {
     @Test
     void plannerCountsAndPacksTwentyFourBitsPerInteger() {
         PropertyPlanner.Plan small = PropertyPlanner.plan(3, 5);
-        assertEquals(1 + 1 + 1 + 1 + 6 + 1, small.properties().size());
+        assertEquals(1 + 1 + 1 + 1 + 6 + 2 + 1, small.properties().size());
         assertTrue(small.fits());
         PropertyPlanner.Plan edge = PropertyPlanner.plan(24, 24);
         assertEquals(1, edge.animationInts());
         assertEquals(1, edge.boneInts());
         assertEquals(2, PropertyPlanner.plan(25, 24).animationInts());
-        // 8 fixed + a + 2b: one animation int and 264 bones (b = 11) is 31 properties, 265 bones (b = 12) is 33
-        PropertyPlanner.Plan full = PropertyPlanner.plan(1, 11 * 24);
+        // 10 fixed + a + 2b: one animation int and 240 bones (b = 10) is 31 properties, 241 bones (b = 11) is 33
+        PropertyPlanner.Plan full = PropertyPlanner.plan(1, 10 * 24);
         assertEquals(31, full.properties().size());
         assertTrue(full.fits());
-        assertFalse(PropertyPlanner.plan(1, 11 * 24 + 1).fits());
-        assertTrue(PropertyPlanner.plan(25, 11 * 24).fits() && PropertyPlanner.plan(25, 11 * 24).properties().size() == 32);
+        assertFalse(PropertyPlanner.plan(1, 10 * 24 + 1).fits());
+        assertTrue(PropertyPlanner.plan(25, 10 * 24).fits() && PropertyPlanner.plan(25, 10 * 24).properties().size() == 32);
         // default of the bone mask: all bits of a partial last integer are set
         assertEquals((1 << 5) - 1, PropertyPlanner.plan(1, 29).properties().stream().filter(p -> p.name().equals("twilight:b1")).findFirst().orElseThrow().def());
         assertEquals((1 << 24) - 1, PropertyPlanner.plan(1, 29).properties().stream().filter(p -> p.name().equals("twilight:b0")).findFirst().orElseThrow().max());
@@ -218,12 +218,13 @@ class EntityAnimationTest {
         assertEquals(BoneKind.HEAD, BoneKind.of("h_head"));
         assertEquals(BoneKind.HEAD, BoneKind.of("hi_head"));
         assertEquals(BoneKind.NORMAL, BoneKind.of("head"));
-        assertEquals(BoneKind.ITEM, BoneKind.of("i_sword"));
-        assertEquals(BoneKind.PLAYER_LIMB, BoneKind.of("p_right_arm"));
+        assertEquals(BoneKind.ITEM, BoneKind.of("ir_sword"));
+        assertEquals(BoneKind.PLAYER_LIMB, BoneKind.of("prarm_arm"));
+        assertEquals(BoneKind.MOUNT, BoneKind.of("p_seat2"));
         assertEquals(BoneKind.GHOST, BoneKind.of("g_x"));
         assertEquals(BoneKind.SUBHITBOX, BoneKind.of("b_leg"));
         assertEquals(BoneKind.SUBHITBOX, BoneKind.of("ob_leg"));
-        assertEquals(BoneKind.SEGMENT, BoneKind.of("ik_arm"));
+        assertEquals(BoneKind.SEGMENT, BoneKind.of("seg_arm"));
         assertEquals(BoneKind.Handling.DROP, BoneKind.NAMETAG.handling);
         assertEquals(BoneKind.Handling.FALLBACK, BoneKind.ITEM.handling);
         assertEquals(BoneKind.Handling.RENDER, BoneKind.HEAD.handling);

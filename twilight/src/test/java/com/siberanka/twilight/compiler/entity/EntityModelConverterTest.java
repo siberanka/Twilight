@@ -39,6 +39,28 @@ class EntityModelConverterTest {
     }
 
     @Test
+    void bonesHiddenInTheBlueprintStartHiddenAndSeatsAreMetadata() {
+        BbFixture f = new BbFixture(16).texture(16, 16, 16);
+        String c1 = f.cube(new double[]{-1, 0, -2}, new double[]{3, 8, 2}, 0, "");
+        String c2 = f.cube(new double[]{4, 8, -1}, new double[]{6, 14, 1}, 0, "");
+        String hidden = BbFixture.group("g-fish", "h_fish", new double[]{4, 12, 0}, BbFixture.quoted(c2))
+                .replace("\"children\"", "\"visibility\":false,\"children\"");
+        f.group(BbFixture.group("g-root", "root", new double[]{0, 10, 0}, BbFixture.quoted(c1) + "," + hidden + ","
+                + BbFixture.group("g-seat", "p_seat", new double[]{0, 20, 0}, "")));
+        EntityModelConverter.Result r = convert(f);
+        assertTrue(r.entity(), r.reason());
+        var props = r.manifest().getAsJsonArray("properties");
+        int def = -1;
+        for (var p : props) if (p.getAsJsonObject().get("name").getAsString().equals("twilight:b0")) def = p.getAsJsonObject().get("default").getAsInt();
+        assertEquals(1, def, "only the root bit is set; h_fish starts hidden");
+        for (var b : r.manifest().getAsJsonArray("bones")) {
+            String name = b.getAsJsonObject().get("name").getAsString();
+            if (name.equals("h_fish")) assertFalse(b.getAsJsonObject().get("visible").getAsBoolean());
+            if (name.equals("p_seat")) assertEquals("mount", b.getAsJsonObject().get("kind").getAsString());
+        }
+    }
+
+    @Test
     void hierarchyPivotsAndCubesFollowBlockbenchsBedrockExport() {
         EntityModelConverter.Result r = convert(simple());
         assertTrue(r.entity(), r.reason());
@@ -140,8 +162,8 @@ class EntityModelConverterTest {
 
     @Test
     void bonesWithBehavioursThatNeedTheDisplayBridgeForceFallback() {
-        for (String[] c : new String[][]{{"i_hand", "bone-item"}, {"p_head", "bone-player-limb"}, {"g_ghost", "bone-ghost"},
-                {"b_hit", "bone-subhitbox"}, {"ob_hit", "bone-subhitbox"}, {"ik_leg", "bone-ik-segment"}, {"sg_tail", "bone-ik-segment"}}) {
+        for (String[] c : new String[][]{{"ir_hand", "bone-item"}, {"prarm_head", "bone-player-limb"}, {"tl_ghost", "bone-ik-segment"},
+                {"b_hit", "bone-subhitbox"}, {"ob_hit", "bone-subhitbox"}, {"ik[x]_leg", "bone-ik-segment"}, {"seg_tail", "bone-ik-segment"}}) {
             BbFixture f = new BbFixture(16).texture(16, 16, 16);
             String cube = f.cube(new double[]{0, 0, 0}, new double[]{2, 2, 2}, 0, "");
             f.group(BbFixture.group("g", c[0], new double[]{0, 0, 0}, BbFixture.quoted(cube)));
@@ -185,7 +207,7 @@ class EntityModelConverterTest {
         EntityModelConverter.Result r = convert(f);
         JsonObject animations = file(r, ".animation.json").getAsJsonObject("animations");
         String head = animations.keySet().stream().filter(k -> k.endsWith(".head")).findFirst().orElseThrow();
-        assertEquals("math.clamp(q.target_x_rotation,-80,80)", animations.getAsJsonObject(head).getAsJsonObject("bones").getAsJsonObject("h_head")
+        assertEquals("q.property('twilight:hx')", animations.getAsJsonObject(head).getAsJsonObject("bones").getAsJsonObject("h_head")
                 .getAsJsonArray("rotation").get(0).getAsString());
         JsonObject entity = file(r, ".entity.json").getAsJsonObject("minecraft:client_entity").getAsJsonObject("description");
         assertTrue(entity.getAsJsonObject("animations").has("head"));
@@ -286,7 +308,7 @@ class EntityModelConverterTest {
     void batchBuildCountsModelsAndWritesTheManifest() {
         BbFixture bad = new BbFixture(16).texture(16, 16, 16);
         String c = bad.cube(new double[]{0, 0, 0}, new double[]{2, 2, 2}, 0, "");
-        bad.group(BbFixture.group("g", "i_item", new double[]{0, 0, 0}, BbFixture.quoted(c)));
+        bad.group(BbFixture.group("g", "ir_item", new double[]{0, 0, 0}, BbFixture.quoted(c)));
         EntityModels.Output out = EntityModels.build("", Map.of("modelengine/a.bbmodel", simple().bytes(), "bettermodel/b.bbmodel", bad.bytes(),
                 "bettermodel/c.bbmodel", "{".getBytes(StandardCharsets.UTF_8)));
         assertEquals(3, out.summary().models());

@@ -273,7 +273,12 @@ public final class EntityModelConverter {
             }
         }
 
-        PropertyPlanner.Plan plan = PropertyPlanner.plan(kept.size(), visible);
+        int[] shown = new int[PropertyPlanner.ints(visible)];
+        for (int i = 0; i < nodes.size(); i++) {
+            Node n = nodes.get(i);
+            if (n.visibleBit >= 0 && restVisible(nodes, i)) shown[n.visibleBit / PropertyPlanner.BITS] |= 1 << (n.visibleBit % PropertyPlanner.BITS);
+        }
+        PropertyPlanner.Plan plan = PropertyPlanner.plan(kept.size(), visible, shown);
         String stem = "tw_m_" + hash;
         JsonObject animationFile = new JsonObject();
         animationFile.addProperty("format_version", "1.10.0");
@@ -320,12 +325,12 @@ public final class EntityModelConverter {
             manifestEntry.addProperty("length", kept.get(i).get("animation_length").getAsDouble());
             animationManifest.add(manifestEntry);
         }
-        // Head bones follow the look direction; the root bones take the manual animator's rotation and offset.
+        // Head bones follow the modelled entity's head (yaw and pitch relative to its body, sent as properties: exact on any base, living or not); the root bones take the manual animator's rotation and offset.
         JsonObject head = new JsonObject(), headBones = new JsonObject();
         for (Node n : nodes) {
             if (n.kind != BoneKind.HEAD) continue;
             JsonObject r = new JsonObject();
-            r.add("rotation", strings("math.clamp(q.target_x_rotation,-80,80)", "math.clamp(q.target_y_rotation,-80,80)", "0"));
+            r.add("rotation", strings("q.property('twilight:hx')", "q.property('twilight:hy')", "0"));
             headBones.add(n.name, r);
         }
         if (!headBones.isEmpty()) {
@@ -411,6 +416,7 @@ public final class EntityModelConverter {
             b.addProperty("parent", n.parent);
             b.addProperty("kind", n.kind.name().toLowerCase(Locale.ROOT));
             b.addProperty("bit", n.visibleBit);
+            b.addProperty("visible", restVisible(nodes, i));
             JsonArray below = new JsonArray();
             for (int bit : descendantBits(nodes, i)) below.add(bit);
             b.add("bits", below);
@@ -431,6 +437,15 @@ public final class EntityModelConverter {
     }
 
     // ---- bones ----
+
+    /** Whether the blueprint shows the bone at rest: the bone and every ancestor have Blockbench visibility on. */
+    private static boolean restVisible(List<Node> nodes, int index) {
+        for (int i = index; i >= 0; i = nodes.get(i).parent) {
+            Node n = nodes.get(i);
+            if (n.group != null && !n.group.visible) return false;
+        }
+        return true;
+    }
 
     private static String walk(BbModel.Group g, int parent, List<Node> nodes, Set<String> used, List<String> notices) {
         if (!g.export) {
