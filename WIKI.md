@@ -756,19 +756,30 @@ The build report counts them (`custom_blocks`, `block_items`); the server or pro
 (`plugins/BetterModel/models`), read-only, into Bedrock custom entities: one geometry (all textures in one atlas), one animation
 per source animation (`linear` and `catmullrom` as Bedrock plays them, `step` as held values, `bezier` resampled every 0.05 s),
 once and hold animations through animation controllers, bone visibility and tint (an overlay colour, because Bedrock's `color`
-does nothing on these models) by entity properties, and head bones that follow the look direction. Every model's property
-layout (at most 32 properties, 24 bits per integer) is listed in `twilight/entity-models.json` inside the pack.
+does nothing on these models) by entity properties, and head bones that follow the modelled entity's head (yaw and pitch relative to its
+body, sent as properties). Every model's property layout (at most 32 properties, 24 bits per integer) is listed in
+`twilight/entity-models.json` inside the pack.
 
 | Bone name | Handling |
 |---|---|
-| `hitbox`, `shadow`, `mount`/`seat`, `tag_*` | kept as metadata (position, size), not drawn |
-| `h_*`, `hi_*` | head: rotates with the look direction |
-| `i_*` (item), `p_*` (player limb), `g_*` (ghost), `b_*`/`ob_*` (sub-hitbox), `ik_*`/`sg_*` (IK, segments) | the model stays a display model |
+| `hitbox`, `shadow`, `mount`, `p_*` (passenger seat, ModelEngine and BetterModel), `sp_*`, `tag_*`/`mtag_*`/`ptag_*`, `g_*`, `l_*` | kept as metadata (position, size), not drawn; a seat is not a reason to fall back |
+| `h_*`, `hi_*`, `h[..]_*` | head: follows the model's head rotation relative to its body |
+| `ih_*`/`ir_*`/`il_*` (item), `phead_*`/`prarm_*`/`plarm_*`/`pbody_*`/`prleg_*`/`plleg_*`/`limb[..]` (player limbs), `b_*`/`ob_*` (sub-hitbox), `seg_*`/`segf_*`/`tl_*`/`tlf_*` (segments, tails), `ik[..]_*`, `jig_*` (IK, physics) | the model stays a display model |
 
 Models that cannot be entity models (those bones, mesh elements, texture or geometry limits, a rotation that is not a multiple of
 90 degrees on a face, an unknown interpolation, more than 32 properties) stay display models with one reason in the manifest and the
-build notices; this never fails a build. Animations written with Molang expressions are left out. The Bedrock runtime that spawns
-these entities is not part of this release.
+build notices; this never fails a build. Animations written with Molang expressions are left out.
+
+The runtime (Paper plugin with Geyser on the same server; the proxy transport follows) shows a converted ModelEngine model to Bedrock
+players as one entity. ModelEngine sends no base entity to clients, only a hitbox entity and bone displays; Twilight gives that hitbox
+entity the model's Bedrock entity, so attacks and arrows reach ModelEngine as before, and the model's bone displays are hidden for
+those players. The server reads the model's state every other tick while a Bedrock player is within 160 blocks (playing animations after
+override and state-machine resolution, bone visibility, bone tints, damage flash, scale, hitbox size, head and body rotation) and sends
+only what changed. A model with several active models, a manual animator, or no converted entity stays a display model, and moves
+back and forth when that changes; every reason is logged once and `/twilight diagnose` lists the models in entity mode and the fallback
+reasons. Entities are defined when Geyser starts, so a changed model set needs a server restart (as for items). BetterModel models, models
+on players, nametags and mount seats for entity-mode models and a separate colour for Bedrock's own damage flash are not part of this
+step: they stay display models. `models.render` stays `display` by default while this is experimental.
 
 ## Animated textures
 
@@ -1250,19 +1261,31 @@ money; selling it is not allowed, and copied or adapted parts must credit Twilig
 (`plugins/BetterModel/models`) salt okunur olarak Bedrock özel varlıklarına çevirir: tek geometri (tüm dokular tek atlasta), kaynak
 animasyon başına bir animasyon (`linear` ve `catmullrom` Bedrock'un oynattığı gibi, `step` tutulan değerler, `bezier` her 0,05 sn'de
 yeniden örneklenir), bir kez ve tut animasyonları animasyon denetleyicileriyle, kemik görünürlüğü ve renk (bir kaplama rengi; Bedrock'un
-`color` alanı bu modellerde etkisizdir) varlık özellikleriyle ve bakış yönünü izleyen kafa kemikleri. Her modelin özellik düzeni
-(en çok 32 özellik, tamsayı başına 24 bit) paketin içindeki `twilight/entity-models.json` dosyasında listelenir.
+`color` alanı bu modellerde etkisizdir) varlık özellikleriyle ve modellenen varlığın kafasını izleyen kafa kemikleri (gövdeye göre yaw ve
+pitch, özellik olarak gönderilir). Her modelin özellik düzeni (en çok 32 özellik, tamsayı başına 24 bit) paketin içindeki
+`twilight/entity-models.json` dosyasında listelenir.
 
 | Kemik adı | İşlem |
 |---|---|
-| `hitbox`, `shadow`, `mount`/`seat`, `tag_*` | üst veri olarak tutulur (konum, boyut), çizilmez |
-| `h_*`, `hi_*` | kafa: bakış yönüyle döner |
-| `i_*` (eşya), `p_*` (oyuncu uzvu), `g_*` (hayalet), `b_*`/`ob_*` (alt isabet kutusu), `ik_*`/`sg_*` (IK, parçalar) | model görüntü modeli olarak kalır |
+| `hitbox`, `shadow`, `mount`, `p_*` (yolcu koltuğu, ModelEngine ve BetterModel), `sp_*`, `tag_*`/`mtag_*`/`ptag_*`, `g_*`, `l_*` | üst veri olarak tutulur (konum, boyut), çizilmez; koltuk geri dönüş nedeni değildir |
+| `h_*`, `hi_*`, `h[..]_*` | kafa: modelin gövdeye göre kafa dönüşünü izler |
+| `ih_*`/`ir_*`/`il_*` (eşya), `phead_*`/`prarm_*`/`plarm_*`/`pbody_*`/`prleg_*`/`plleg_*`/`limb[..]` (oyuncu uzuvları), `b_*`/`ob_*` (alt isabet kutusu), `seg_*`/`segf_*`/`tl_*`/`tlf_*` (parçalar, kuyruklar), `ik[..]_*`, `jig_*` (IK, fizik) | model görüntü modeli olarak kalır |
 
 Varlık modeli olamayan modeller (bu kemikler, mesh öğeleri, doku veya geometri sınırları, bir yüzde 90'ın katı olmayan dönüş, bilinmeyen
 ara geçiş, 32'den fazla özellik) manifestte ve derleme bildirimlerinde tek bir nedenle görüntü modeli olarak kalır; bu hiçbir
-derlemeyi başarısız yapmaz. Molang ifadeleriyle yazılmış animasyonlar dışarıda bırakılır. Bu varlıkları üreten Bedrock çalışma zamanı bu
-sürümün parçası değildir.
+derlemeyi başarısız yapmaz. Molang ifadeleriyle yazılmış animasyonlar dışarıda bırakılır.
+
+Çalışma zamanı (Geyser ile aynı sunucudaki Paper eklentisi; vekil sunucu aktarımı sonra gelir) dönüştürülmüş bir ModelEngine modelini
+Bedrock oyuncularına tek bir varlık olarak gösterir. ModelEngine istemcilere temel varlık göndermez, yalnızca bir isabet kutusu varlığı ve
+kemik görüntüleri gönderir; Twilight modelin Bedrock varlığını bu isabet kutusu varlığına verir, böylece saldırılar ve oklar ModelEngine'e
+eskisi gibi ulaşır ve o oyuncular için modelin kemik görüntüleri gizlenir. Sunucu, 160 blok içinde bir Bedrock oyuncusu varken modelin
+durumunu iki tikte bir okur (geçersiz kılma ve durum makinesi çözümünden sonra oynayan animasyonlar, kemik görünürlüğü, kemik renkleri,
+hasar parlaması, ölçek, isabet kutusu boyutu, kafa ve gövde dönüşü) ve yalnızca değişeni gönderir. Birden çok etkin modeli, elle
+animatörü olan ya da dönüştürülmüş varlığı olmayan model görüntü modeli olarak kalır ve bu değiştikçe ileri geri geçer; her neden bir kez
+kaydedilir ve `/twilight diagnose` varlık kipindeki modelleri ve geri dönüş nedenlerini listeler. Varlıklar Geyser başlarken tanımlanır;
+model kümesi değişince sunucu yeniden başlatılmalıdır (eşyalardaki gibi). BetterModel modelleri, oyuncular üzerindeki modeller, varlık
+kipindeki modeller için isim etiketi ve binme koltukları ile Bedrock'un kendi hasar parlaması için ayrı bir renk bu adımın parçası
+değildir: görüntü modeli olarak kalırlar. Deneysel olduğu sürece `models.render` varsayılan olarak `display` kalır.
 
 ### Twilight wiki
 

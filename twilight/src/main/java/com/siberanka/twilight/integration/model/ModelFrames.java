@@ -75,6 +75,8 @@ public final class ModelFrames {
         v.put("twilight:tint", color < 0 ? 0 : (((color >> 16) & 255) >> 2) << 18 | (((color >> 8) & 255) >> 2) << 12 | ((color & 255) >> 2) << 6 | alpha);
         v.put("twilight:hx", clamp(s.headPitch(), -180, 180));
         v.put("twilight:hy", clamp(s.headYaw(), -180, 180));
+        // The carrier entity never rotates on Java: the model turns with its root bones.
+        if (v.containsKey("twilight:mry")) v.put("twilight:mry", clamp(ModelFrames.wrap(s.bodyYaw()), -3600, 3600));
         float scale = s.scale() > 0 ? s.scale() : 1f;
         return new ModelFrame(v, scale, s.hitboxWidth(), s.hitboxHeight());
     }

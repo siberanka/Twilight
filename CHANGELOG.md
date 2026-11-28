@@ -12,9 +12,13 @@ All notable changes in Twilight are documented here.
   controllers, bone visibility and tint by entity properties, head bones following the look direction) and lists them with
   their property layout in `twilight/entity-models.json`. Models with item bones (`i_`), player limbs (`p_`), ghost bones
   (`g_`), sub-hitboxes (`b_`, `ob_`) or IK/segment bones, or beyond Bedrock's limits (32 properties, 4096 px atlas), stay
-  display models with one reason each. Nothing is shown differently yet: the runtime that spawns these entities follows in a
-  later release, so existing servers behave exactly as before. Tested on ModelEngine and BetterModel models of real servers:
-  336 of 374 convert.
+  display models with one reason each. Bone tags follow ModelEngine R4 and BetterModel: `p_` is a passenger seat (metadata, not a
+  fallback), item bones are `ih_`/`ir_`/`il_`, player limbs `phead_`/`prarm_`/..., segments `seg_`/`tl_`. Bones hidden in the blueprint
+  start hidden. Runtime for ModelEngine models with Geyser on the same server: the model's hitbox entity becomes the Bedrock
+  entity, its state (animations, bone visibility and tint, damage flash, scale, hitbox, head and body rotation) is sent as
+  diffed property updates, its bone displays are hidden for those players, and models fall back to display mode (and back) when
+  they gain several models or a manual animator. `/twilight diagnose` lists them. BetterModel models, proxies and mounts stay
+  display models in this step. Tested on ModelEngine and BetterModel models of real servers: 304 of 374 convert fully.
 
 ## 1.0.2-pre.1 - 2026-11-28
 
@@ -272,11 +276,15 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
   `entity` veya `auto` ile derleme, dönüştürebildiği her ModelEngine planını ve BetterModel modelini tek bir Bedrock özel
   varlığının kaynaklarına çevirir (tek atlasta geometri, kaynak animasyon başına bir animasyon, bir kez/tut animasyonları
   animasyon denetleyicileriyle, kemik görünürlüğü ve renk varlık özellikleriyle, bakış yönünü izleyen kafa kemikleri) ve
-  özellik düzeniyle birlikte `twilight/entity-models.json` içinde listeler. Eşya kemiği (`i_`), oyuncu uzvu (`p_`), hayalet
-  kemik (`g_`), alt isabet kutusu (`b_`, `ob_`) veya IK/parça kemiği olan ya da Bedrock sınırlarını aşan modeller (32 özellik,
-  4096 piksel atlas) birer nedenle görüntü modeli olarak kalır. Henüz hiçbir şey farklı gösterilmez: bu varlıkları üreten
-  çalışma zamanı sonraki bir sürümde gelir, bu yüzden mevcut sunucular aynen eskisi gibi çalışır. Gerçek sunucuların
-  ModelEngine ve BetterModel modelleriyle denendi: 374 modelin 336'sı dönüşür.
+  özellik düzeniyle birlikte `twilight/entity-models.json` içinde listeler. Eşya kemiği (`ih_`/`ir_`/`il_`), oyuncu uzvu (`phead_`...),
+  parça kemiği (`seg_`), alt isabet kutusu (`b_`, `ob_`) veya IK/parça kemiği olan ya da Bedrock sınırlarını aşan modeller (32 özellik,
+  4096 piksel atlas) birer nedenle görüntü modeli olarak kalır. Kemik etiketleri ModelEngine R4 ve BetterModel'i izler: `p_` yolcu
+  koltuğudur (üst veri, geri dönüş nedeni değil). Planda gizli kemikler gizli başlar. Geyser ile aynı sunucudaki ModelEngine modelleri
+  için çalışma zamanı: modelin isabet kutusu varlığı Bedrock varlığı olur, durumu (animasyonlar, kemik görünürlüğü ve rengi, hasar
+  parlaması, ölçek, isabet kutusu, kafa ve gövde dönüşü) farkları alınmış özellik güncellemeleri olarak gönderilir, kemik görüntüleri o
+  oyuncular için gizlenir; birden çok model ya da elle animatör olunca model görüntü moduna (ve geri) geçer. `/twilight diagnose`
+  bunları listeler. Bu adımda BetterModel modelleri, vekil sunucular ve binekler görüntü modeli olarak kalır. Gerçek sunucuların
+  ModelEngine ve BetterModel modelleriyle denendi: 374 modelin 304'ü tam dönüşür.
 
 #### 1.0.2-pre.1 - 2026-11-28
 

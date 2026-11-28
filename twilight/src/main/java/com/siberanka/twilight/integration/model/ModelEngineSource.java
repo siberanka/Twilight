@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -38,6 +39,19 @@ public final class ModelEngineSource implements ModelSource {
 
     @Override public boolean available() { return engine != null && modeledEntity != null && engine.isEnabled(); }
 
+    /** What the API says about an entity (diagnostics). */
+    public String probe(Entity entity) {
+        if (!available()) return "unavailable";
+        try {
+            Object modeled = modeledEntity.invoke(null, entity);
+            if (modeled == null) return "no modeled entity";
+            Object models = Reflect.call(modeled, "getModels");
+            return "modeled " + modeled.getClass().getSimpleName() + " models=" + (models instanceof Map<?, ?> m ? m.keySet() : String.valueOf(models));
+        } catch (ReflectiveOperationException | RuntimeException failure) {
+            return "error " + failure;
+        }
+    }
+
     @Override public ModelSnapshot snapshot(Entity entity) {
         if (!available()) return null;
         Object modeled;
@@ -47,6 +61,8 @@ public final class ModelEngineSource implements ModelSource {
             return null;
         }
         if (modeled == null || Reflect.bool(Reflect.call(modeled, "isDestroyed"))) return null;
+        // The hitbox and bone entities of a model answer with the same modeled entity: only the base entity itself is swapped.
+        if (!(Reflect.call(Reflect.call(modeled, "getBase"), "getOriginal") instanceof Entity base) || !base.getUniqueId().equals(entity.getUniqueId())) return null;
         if (!(Reflect.call(modeled, "getModels") instanceof Map<?, ?> models) || models.isEmpty()) return null;
         String unsupported = models.size() > 1 ? "multiple-models" : null;
         Object model = models.values().iterator().next();
@@ -65,21 +81,56 @@ public final class ModelEngineSource implements ModelSource {
                 if (unsupported == null && Reflect.call(bone, "getManualAnimator") != null) unsupported = "manual-animator";
             }
         }
-        List<String> playing = new ArrayList<>();
-        Object handler = Reflect.call(model, "getAnimationHandler");
-        if (Reflect.call(handler, "getAnimations") instanceof Map<?, ?> animations) {
-            for (Object property : animations.values()) {
-                if (Reflect.bool(Reflect.call(property, "isEnded"))) continue;
-                if (Reflect.call(property, "getName") instanceof String animation) playing.add(animation);
-            }
-        }
+        List<String> playing = resolveAnimations(model, blueprint);
         float body = Reflect.number(Reflect.call(modeled, "getYBodyRot"), 0f), head = Reflect.number(Reflect.call(modeled, "getYHeadRot"), body);
         float pitch = Reflect.number(Reflect.call(modeled, "getXHeadRot"), 0f);
         float scale = 1f;
         if (Reflect.call(model, "getScale") != null) scale = Reflect.number(Reflect.call(Reflect.call(model, "getScale"), "x"), 1f);
         var box = entity.getBoundingBox();
-        return new Snapshot(name.toLowerCase(Locale.ROOT), scale, (float) box.getWidthX(), (float) box.getHeight(), visible, tint,
-                Reflect.bool(Reflect.call(model, "isMarkedHurt")), List.copyOf(playing), ModelFrames.wrap(head - body), pitch, unsupported);
+        float width = (float) box.getWidthX(), height = (float) box.getHeight();
+        Object main = Reflect.call(blueprint, "getMainHitbox");
+        if (main != null) {
+            float hitboxScale = Reflect.number(Reflect.call(Reflect.call(model, "getHitboxScale"), "x"), 1f);
+            width = Reflect.number(Reflect.call(main, "getWidth"), width / Math.max(scale, 0.01f)) * hitboxScale;
+            height = Reflect.number(Reflect.call(main, "getHeight"), height / Math.max(scale, 0.01f)) * hitboxScale;
+        }
+        UUID carrier = null;
+        int carrierId = -1;
+        Object hitbox = Reflect.call(Reflect.call(model, "getModelRenderer"), "getHitbox");
+        if (hitbox != null && Reflect.call(hitbox, "getHitboxUuid") instanceof UUID uuid) {
+            carrier = uuid;
+            carrierId = (int) Reflect.number(Reflect.call(hitbox, "getHitboxId"), -1);
+        }
+        return new Snapshot(name.toLowerCase(Locale.ROOT), scale, width, height, visible, tint,
+                Reflect.bool(Reflect.call(model, "isMarkedHurt")), List.copyOf(playing), ModelFrames.wrap(head - body), pitch, body,
+                carrier, carrierId, unsupported);
+    }
+
+    /**
+     * The animations a Bedrock entity should play: every running animation (state-machine layers and manual plays, ended
+     * ones not), highest blueprint priority first, and an animation that overrides (ModelEngine's override mode) hides all
+     * of lower priority, since Bedrock would blend them instead of replacing them.
+     */
+    static List<String> resolveAnimations(Object model, Object blueprint) {
+        Map<String, Object> running = new java.util.LinkedHashMap<>();
+        Object handler = Reflect.call(model, "getAnimationHandler");
+        if (Reflect.call(handler, "getAnimations") instanceof Map<?, ?> animations) {
+            for (Object property : animations.values()) {
+                if (Reflect.bool(Reflect.call(property, "isEnded"))) continue;
+                if (Reflect.call(property, "getName") instanceof String animation) running.put(animation, property);
+            }
+        }
+        List<String> order = new ArrayList<>();
+        if (Reflect.call(blueprint, "getAnimationDescendingPriority") instanceof java.util.Collection<?> priority) {
+            for (Object name : priority) if (name instanceof String n && running.containsKey(n)) order.add(n);
+        }
+        for (String name : running.keySet()) if (!order.contains(name)) order.add(name);
+        List<String> result = new ArrayList<>();
+        for (String name : order) {
+            result.add(name);
+            if (Reflect.bool(Reflect.call(running.get(name), "isOverride"))) break;
+        }
+        return result;
     }
 
     /** 0xRRGGBB of a Bukkit colour, -1 for none and for white. */
@@ -110,7 +161,8 @@ public final class ModelEngineSource implements ModelSource {
     }
 
     private record Snapshot(String key, float scale, float width, float height, Map<String, Boolean> visible, Map<String, Integer> tint,
-                            boolean hurt, List<String> animations, float headYaw, float headPitch, String unsupported) implements ModelSnapshot {
+                            boolean hurt, List<String> animations, float headYaw, float headPitch, float bodyYaw,
+                            UUID carrierUuid, int carrierId, String unsupported) implements ModelSnapshot {
         @Override public String provider() { return "modelengine"; }
         @Override public float hitboxWidth() { return width; }
         @Override public float hitboxHeight() { return height; }

@@ -71,7 +71,7 @@ public final class EntityModelBridge implements AutoCloseable {
     private final Map<UUID, Entry> marked = new ConcurrentHashMap<>();
     private final Set<Live> live = ConcurrentHashMap.newKeySet();
     private volatile boolean defined;
-    private volatile int spawned;
+    private volatile int spawned, events, matched;
     /** Told on a session's thread when a model entity spawned: its bone displays are checked again. */
     private volatile java.util.function.Consumer<org.geysermc.geyser.session.GeyserSession> spawnListener = session -> { };
 
@@ -134,6 +134,9 @@ public final class EntityModelBridge implements AutoCloseable {
 
     public int spawns() { return spawned; }
 
+    /** Spawn events Geyser reported, and how many of them were marked entities (diagnostics). */
+    public String spawnStats() { return events + " spawn events, " + matched + " marked"; }
+
     // ---- marking (any thread) ----
 
     /**
@@ -144,9 +147,36 @@ public final class EntityModelBridge implements AutoCloseable {
         marked.put(uuid, new Entry(modelId, provider, key, frame));
     }
 
-    /** Back to the normal translation (display mode) for entities Geyser spawns from now on. */
-    public void unmark(UUID uuid) {
-        marked.remove(uuid);
+    /** Back to the normal translation (display mode): for entities Geyser spawns from now on, and respawned as such for viewers who have it. */
+    public void unmark(UUID uuid, int javaId) {
+        Entry entry = marked.remove(uuid);
+        if (entry == null || javaId < 0) return;
+        for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
+            connection.entities().entityByJavaId(javaId).thenAccept(entity -> {
+                if (!(entity instanceof org.geysermc.geyser.entity.type.Entity internal)) return;
+                if (!entity.definition().identifier().toString().equals(entry.modelId)) return;
+                var original = internal.getJavaDefinition().defaultBedrockDefinition();
+                retarget(internal, original, () -> {
+                    entity.override(GeyserEntityDataTypes.SCALE, null);
+                    entity.override(GeyserEntityDataTypes.WIDTH, null);
+                    entity.override(GeyserEntityDataTypes.HEIGHT, null);
+                    entity.override(GeyserEntityDataTypes.SEAT_OFFSET, null);
+                });
+                live.removeIf(l -> l.entity == internal);
+                internal.getSession().scheduleInEventLoop(() -> spawnListener.accept(internal.getSession()), 100, TimeUnit.MILLISECONDS);
+            });
+        }
+    }
+
+    /** Despawns an entity from its Bedrock viewer and spawns it again with another Bedrock definition (Geyser internal route). */
+    private static void retarget(org.geysermc.geyser.entity.type.Entity entity, org.geysermc.geyser.entity.BedrockEntityDefinition target, Runnable beforeSpawn) {
+        entity.getSession().ensureInEventLoop(() -> {
+            if (!entity.isValid()) return;
+            entity.despawnEntity();
+            entity.bedrockDefinition(target);
+            beforeSpawn.run();
+            entity.spawnEntity();
+        });
     }
 
     public boolean isMarked(UUID uuid) { return marked.containsKey(uuid); }
@@ -161,8 +191,10 @@ public final class EntityModelBridge implements AutoCloseable {
     // ---- spawn (Geyser thread) ----
 
     private void swap(ServerSpawnEntityEvent event) {
+        events++;
         Entry entry = marked.get(event.uuid());
         if (entry == null) return;
+        matched++;
         CustomEntityDefinition definition = definitions.get(entry.modelId);
         if (definition == null || !properties.containsKey(entry.modelId)) return;
         event.definition(definition);
@@ -243,7 +275,11 @@ public final class EntityModelBridge implements AutoCloseable {
         }
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
             connection.entities().entityByJavaId(javaId).thenAccept(entity -> {
-                if (entity == null || !entity.definition().identifier().toString().equals(entry.modelId)) return;
+                if (entity == null) return;
+                if (!entity.definition().identifier().toString().equals(entry.modelId)) {
+                    promote(entity, entry, frame);
+                    return;
+                }
                 if (body) {
                     applyBody(entity, frame, entry);
                     if (entity instanceof org.geysermc.geyser.entity.type.Entity internal) internal.updateBedrockMetadata();
@@ -252,6 +288,28 @@ public final class EntityModelBridge implements AutoCloseable {
                 if (entity instanceof org.geysermc.geyser.entity.type.Entity internal) unhide(internal);
             });
         }
+    }
+
+    /**
+     * The model was marked after Geyser spawned the entity (restored models, state changes at run time): respawn it for this
+     * viewer as the model entity.
+     */
+    private void promote(GeyserEntity entity, Entry entry, ModelFrame frame) {
+        CustomEntityDefinition definition = definitions.get(entry.modelId);
+        if (definition == null || !properties.containsKey(entry.modelId)) return;
+        if (!(entity instanceof org.geysermc.geyser.entity.type.Entity internal)) return;
+        if (!(definition instanceof org.geysermc.geyser.entity.BedrockEntityDefinition target)) return;
+        retarget(internal, target, () -> {
+            applyBody(entity, frame, entry);
+            applyProperties(entity, entry.modelId, frame.values());
+            live.add(new Live(internal, entry));
+            for (long delay : new long[]{50, 150, 400, 1000, 2500}) {
+                internal.getSession().scheduleInEventLoop(() -> {
+                    unhide(internal);
+                    spawnListener.accept(internal.getSession());
+                }, delay, TimeUnit.MILLISECONDS);
+            }
+        });
     }
 
     private void guard(int javaId) {

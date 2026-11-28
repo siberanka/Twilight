@@ -39,6 +39,17 @@ public interface ModelSnapshot {
 
     float headPitch();
 
+    /** Body yaw in degrees (the way the model faces). */
+    float bodyYaw();
+
+    /**
+     * The entity Geyser sees for this model on the Java side (ModelEngine sends no base entity; its hitbox entity stands for
+     * the model), or null while it does not exist yet.
+     */
+    java.util.UUID carrierUuid();
+
+    int carrierId();
+
     /** Why this model cannot be shown as an entity right now (changepart, manual animator, several models...), or null. */
     String unsupported();
 }

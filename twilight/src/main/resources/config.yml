@@ -29,8 +29,8 @@ models:
   #   entity:  every model Twilight can convert is built as one Bedrock custom entity (animations run on the
   #            player's device); the rest stay display models.
   #   auto:    like entity, for models that convert fully.
-  # Entity models need the runtime that comes in a later release: until then the pack only carries their resources
-  # and nothing is shown differently. Changing it needs a rebuild.
+  # ModelEngine models that convert fully are shown to Bedrock players as one entity (Geyser on the same server); the rest and
+  # BetterModel models stay display models. Changing it needs a rebuild and a restart.
   render: display
 
 sources:

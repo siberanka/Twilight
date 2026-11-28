@@ -39,6 +39,8 @@ public final class EntityModelRuntime implements AutoCloseable {
         String reason;
         ModelFrame last;
         long tick;
+        UUID carrier;
+        int carrierId;
 
         Tracked(Entity entity, ModelSource source) {
             this.entity = entity;
@@ -56,6 +58,7 @@ public final class EntityModelRuntime implements AutoCloseable {
     private BukkitTask task;
     private long tick;
     private List<Player> bedrock = List.of();
+    private int scanned, events, respawns;
 
     /** @param strict {@code models.render: entity}: fallbacks are warnings instead of notes */
     public EntityModelRuntime(Plugin plugin, EntityModelBridge bridge, List<ModelSource> sources, boolean strict) {
@@ -68,7 +71,11 @@ public final class EntityModelRuntime implements AutoCloseable {
     public void start() {
         for (ModelSource source : sources) {
             if (!source.available()) continue;
-            source.listen(plugin, entity -> Bukkit.getScheduler().runTask(plugin, () -> consider(entity, source)), entity -> {
+            source.listen(plugin, entity -> {
+                // Synchronously: Paper sends the entity to its viewers at the end of this tick, and Geyser swaps it only if it is marked by then.
+                events++;
+                consider(entity, source);
+            }, entity -> {
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     // The model plugin may swap models on one entity: look again.
                     Tracked t = tracked.get(entity.getUniqueId());
@@ -123,6 +130,7 @@ public final class EntityModelRuntime implements AutoCloseable {
         for (Player p : bedrock) {
             for (Entity e : p.getNearbyEntities(RANGE, RANGE, RANGE)) {
                 if (tracked.containsKey(e.getUniqueId()) || e instanceof Player) continue;
+                scanned++;
                 for (ModelSource source : sources) {
                     if (source.available() && source.snapshot(e) != null) {
                         consider(e, source);
@@ -167,16 +175,24 @@ public final class EntityModelRuntime implements AutoCloseable {
             fallback(t, snapshot.unsupported());
             return;
         }
+        if (snapshot.carrierUuid() == null) {
+            // The model plugin has not created its hitbox entity yet: look again on the next read.
+            t.definition = definition;
+            if (t.reason == null) t.reason = "pending";
+            return;
+        }
         ModelFrame frame = ModelFrames.map(definition, snapshot);
-        boolean fresh = !t.entityMode || t.definition != definition;
+        boolean fresh = !t.entityMode || t.definition != definition || !snapshot.carrierUuid().equals(t.carrier);
         t.definition = definition;
         if (fresh) {
+            if (t.carrier != null && !t.carrier.equals(snapshot.carrierUuid())) bridge.unmark(t.carrier, t.carrierId);
             t.entityMode = true;
             t.reason = null;
-            bridge.mark(t.entity.getUniqueId(), definition.id(), snapshot.provider(), snapshot.key(), frame);
-            respawn(t);
+            t.carrier = snapshot.carrierUuid();
+            t.carrierId = snapshot.carrierId();
+            bridge.mark(t.carrier, definition.id(), snapshot.provider(), snapshot.key(), frame);
         }
-        bridge.update(t.entity.getEntityId(), t.entity.getUniqueId(), frame, fresh || (t.tick++ % (FULL_TICKS / READ_TICKS)) == 0);
+        bridge.update(t.carrierId, t.carrier, frame, fresh || (t.tick++ % (FULL_TICKS / READ_TICKS)) == 0);
         t.last = frame;
     }
 
@@ -200,15 +216,15 @@ public final class EntityModelRuntime implements AutoCloseable {
                 else plugin.getLogger().info(text);
             }
         }
-        if (was) {
-            bridge.unmark(t.entity.getUniqueId());
-            respawn(t);
+        if (was && t.carrier != null) {
+            bridge.unmark(t.carrier, t.carrierId);
+            t.carrier = null;
         }
     }
 
     private void drop(Tracked t) {
         tracked.remove(t.entity.getUniqueId());
-        bridge.unmark(t.entity.getUniqueId());
+        if (t.carrier != null) bridge.unmark(t.carrier, t.carrierId);
     }
 
     /** Sends the entity to its Bedrock viewers again, so Geyser applies (or no longer applies) the model definition. */
@@ -221,6 +237,7 @@ public final class EntityModelRuntime implements AutoCloseable {
         } catch (RuntimeException | LinkageError ignored) {
             return;
         }
+        respawns += viewers.size();
         if (viewers.isEmpty()) return;
         for (Player p : viewers) p.hideEntity(plugin, t.entity);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -245,10 +262,28 @@ public final class EntityModelRuntime implements AutoCloseable {
             }
         }
         List<String> lines = new ArrayList<>();
+        lines.add("Entity models: " + bedrock.size() + " Bedrock player(s) in reach, " + events + " model event(s), " + scanned + " entities scanned, " + respawns + " viewer respawn(s)");
         lines.add("Entity models: " + entity + " shown as Bedrock entities, " + display + " in display mode"
                 + (now.isEmpty() ? "" : " " + now) + "; " + bridge.liveEntities() + " alive for Bedrock viewers, "
-                + bridge.spawns() + " spawned since start");
+                + bridge.spawns() + " spawned since start (" + bridge.spawnStats() + ")");
         if (!models.isEmpty()) lines.add("  entity models: " + models);
+        if (!bedrock.isEmpty()) {
+            Map<String, Integer> near = new TreeMap<>();
+            int others = 0;
+            for (Entity e : bedrock.get(0).getNearbyEntities(48, 48, 48)) {
+                String key = null;
+                for (ModelSource source : sources) {
+                    ModelSnapshot snapshot = source.available() ? source.snapshot(e) : null;
+                    if (snapshot != null) key = snapshot.provider() + ":" + snapshot.key();
+                }
+                if (key == null) {
+                    others++;
+                    for (ModelSource source : sources) if (source instanceof ModelEngineSource me && others <= 3) lines.add("  probe " + e.getType() + ": " + me.probe(e));
+                }
+                else near.merge(key, 1, Integer::sum);
+            }
+            lines.add("  within 48 blocks of " + bedrock.get(0).getName() + ": " + near + ", " + others + " entities without a model");
+        }
         if (!reasons.isEmpty()) lines.add("  fallbacks since start: " + new TreeMap<>(reasons));
         return lines;
     }
@@ -263,7 +298,7 @@ public final class EntityModelRuntime implements AutoCloseable {
 
     @Override public void close() {
         if (task != null) task.cancel();
-        for (Tracked t : tracked.values()) bridge.unmark(t.entity.getUniqueId());
+        for (Tracked t : tracked.values()) if (t.carrier != null) bridge.unmark(t.carrier, t.carrierId);
         tracked.clear();
     }
 }
