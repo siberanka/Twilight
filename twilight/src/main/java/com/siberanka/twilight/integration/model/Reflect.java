@@ -39,8 +39,17 @@ final class Reflect {
 
     /** The public method of that name whose parameters take these arguments (overloads with the same argument count). */
     private static Method overload(Class<?> type, String name, Object[] args) {
-        for (Method m : type.getMethods()) {
-            if (m.getName().equals(name) && m.getParameterCount() == args.length && Modifier.isPublic(m.getDeclaringClass().getModifiers()) && accepts(m, args)) return m;
+        ArrayDeque<Class<?>> queue = new ArrayDeque<>();
+        queue.add(type);
+        while (!queue.isEmpty()) {
+            Class<?> c = queue.poll();
+            if (Modifier.isPublic(c.getModifiers())) {
+                for (Method m : c.getMethods()) {
+                    if (m.getName().equals(name) && m.getParameterCount() == args.length && Modifier.isPublic(m.getDeclaringClass().getModifiers()) && accepts(m, args)) return m;
+                }
+            }
+            if (c.getSuperclass() != null) queue.add(c.getSuperclass());
+            queue.addAll(java.util.Arrays.asList(c.getInterfaces()));
         }
         return null;
     }

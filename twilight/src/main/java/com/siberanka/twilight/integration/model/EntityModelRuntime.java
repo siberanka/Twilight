@@ -232,11 +232,18 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     }
 
     private EntityModelCatalog.Model pick(Tracked t, ModelSnapshot snapshot) {
-        // Both providers can have a model of the same name: prefer the one converted from this provider's own files.
+        return preferred(bridge.catalog().byKey(snapshot.key()), snapshot.provider(), bridge::has);
+    }
+
+    /**
+     * Both providers can have a model of the same name: prefer the one converted from this provider's own files, else any that
+     * Geyser has a definition for.
+     */
+    static EntityModelCatalog.Model preferred(java.util.List<EntityModelCatalog.Model> candidates, String provider, java.util.function.Predicate<String> defined) {
         EntityModelCatalog.Model other = null;
-        for (EntityModelCatalog.Model m : bridge.catalog().byKey(snapshot.key())) {
-            if (!bridge.has(m.id())) continue;
-            if (m.source() != null && m.source().startsWith(snapshot.provider() + "/")) return m;
+        for (EntityModelCatalog.Model m : candidates) {
+            if (!defined.test(m.id())) continue;
+            if (m.source() != null && m.source().startsWith(provider + "/")) return m;
             if (other == null) other = m;
         }
         return other;

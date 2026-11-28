@@ -144,4 +144,38 @@ class ModelFramesTest {
         assertNull(Reflect.call(null, "name"));
         assertEquals(2.5f, Reflect.number(2.5, 0f));
     }
+
+    /** BetterModel reports a bone only when it hides it at run time: absent means the blueprint's flag, FALSE hides it. */
+    @Test
+    void betterModelStyleVisibilityKeepsBlueprintHiddenBonesHiddenAndHidesTheRest() throws IOException {
+        var shownByDefault = ModelFrames.map(model(), fake());
+        assertEquals(3, shownByDefault.values().get("twilight:b0"), "no report: blueprint flags, the fish stays hidden");
+        var headHidden = ModelFrames.map(model(), new Fake(List.of(), Map.of("head", false), Map.of(), false, 0f, 0f, 1f));
+        assertEquals(1, headHidden.values().get("twilight:b0"), "only the root is left");
+    }
+
+    @Test
+    void aProvidersOwnConversionWinsWhenBothHaveTheSameModelName() throws IOException {
+        String twin = MANIFEST.replace("twilight:m_abc", "twilight:m_def").replace("modelengine/Bear_Black", "bettermodel/Bear_Black");
+        var both = EntityModelCatalog.parse(MANIFEST.substring(0, MANIFEST.length() - 2) + "," + twin.substring(twin.indexOf("{\"id\"")));
+        assertEquals(2, both.byKey("bear_black").size());
+        assertEquals("twilight:m_def", EntityModelRuntime.preferred(both.byKey("bear_black"), "bettermodel", id -> true).id());
+        assertEquals("twilight:m_abc", EntityModelRuntime.preferred(both.byKey("bear_black"), "modelengine", id -> true).id());
+        assertEquals("twilight:m_abc", EntityModelRuntime.preferred(both.byKey("bear_black"), "bettermodel", id -> id.equals("twilight:m_abc")).id(), "falls back to a defined one");
+        assertNull(EntityModelRuntime.preferred(both.byKey("bear_black"), "bettermodel", id -> false));
+    }
+
+    public interface Registry { String remove(String name); String remove(Integer id); }
+
+    private static final class Registries implements Registry {
+        @Override public String remove(String name) { return "name"; }
+        @Override public String remove(Integer id) { return "id"; }
+    }
+
+    @Test
+    void reflectionPicksTheOverloadThatTakesTheArgument() {
+        assertEquals("id", Reflect.call(new Registries(), "remove", 5));
+        assertEquals("name", Reflect.call(new Registries(), "remove", "x"));
+        assertNull(Reflect.call(new Registries(), "remove", 2.5));
+    }
 }
