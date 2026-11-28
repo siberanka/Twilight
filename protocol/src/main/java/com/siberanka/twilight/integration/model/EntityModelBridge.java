@@ -175,14 +175,40 @@ public final class EntityModelBridge implements AutoCloseable {
     }
 
     /** Despawns an entity from its Bedrock viewer and spawns it again with another Bedrock definition (Geyser internal route). */
-    private static void retarget(org.geysermc.geyser.entity.type.Entity entity, org.geysermc.geyser.entity.BedrockEntityDefinition target, Runnable beforeSpawn) {
+    private void retarget(org.geysermc.geyser.entity.type.Entity entity, org.geysermc.geyser.entity.BedrockEntityDefinition target, Runnable beforeSpawn) {
         entity.getSession().ensureInEventLoop(() -> {
-            if (!entity.isValid()) return;
-            entity.despawnEntity();
-            entity.bedrockDefinition(target);
-            beforeSpawn.run();
-            entity.spawnEntity();
+            try {
+                if (!entity.isValid()) return;
+                entity.despawnEntity();
+                entity.bedrockDefinition(target);
+                swapProperties(entity, target);
+                beforeSpawn.run();
+                entity.spawnEntity();
+            } catch (RuntimeException failure) {
+                logger.log(java.util.logging.Level.WARNING, "Entity model could not be swapped for a viewer", failure);
+            }
         });
+    }
+
+    private static volatile java.lang.reflect.Field propertyManagerField;
+
+    /**
+     * Geyser builds an entity's property manager when it is constructed, from its definition. An entity that changes definition
+     * (retarget) needs the new definition's, or its properties cannot be set ("no registered properties").
+     */
+    private void swapProperties(org.geysermc.geyser.entity.type.Entity entity, org.geysermc.geyser.entity.BedrockEntityDefinition target) {
+        try {
+            java.lang.reflect.Field field = propertyManagerField;
+            if (field == null) {
+                field = org.geysermc.geyser.entity.type.Entity.class.getDeclaredField("propertyManager");
+                field.setAccessible(true);
+                propertyManagerField = field;
+            }
+            var registered = target.registeredProperties();
+            field.set(entity, registered == null || registered.isEmpty() ? null : new org.geysermc.geyser.entity.properties.GeyserEntityPropertyManager(registered));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            logger.warning("Entity model properties could not be swapped for " + target.identifier() + ": " + failure);
+        }
     }
 
     /** The model is gone together with its entities: drop the mark without respawning anything. */
