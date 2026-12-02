@@ -611,13 +611,26 @@ final class DisplayEntityResources {
             visibility.add(stringProperty("twc" + part + "_*", "v.part==" + part));
         }
         controller.add("part_visibility", visibility);
+        // The item's dye colour (leather armour, model bone tints, damage flashes) as an overlay: Java multiplies, Bedrock
+        // can only mix a colour in. The tint property packs 6 bits each of red, green, blue and overlay strength.
+        String tint = "q.property('twilight:tint')";
+        String red = "math.mod(math.floor(" + tint + "/262144),64)/63", green = "math.mod(math.floor(" + tint + "/4096),64)/63",
+                blue = "math.mod(math.floor(" + tint + "/64),64)/63", strength = "math.mod(" + tint + ",64)/63";
+        JsonObject tinted = new JsonObject();
+        tinted.addProperty("r", red);
+        tinted.addProperty("g", green);
+        tinted.addProperty("b", blue);
+        tinted.addProperty("a", strength);
+        controller.add("overlay_color", tinted);
         JsonObject lit = controller.deepCopy();
         lit.addProperty("ignore_lighting", true);
+        // A brightness override darkens with a black overlay; a tint takes the overlay when there is one.
+        String tinting = "math.mod(" + tint + ",64)>0";
         JsonObject overlay = new JsonObject();
-        overlay.addProperty("r", 0);
-        overlay.addProperty("g", 0);
-        overlay.addProperty("b", 0);
-        overlay.addProperty("a", "1-v.br");
+        overlay.addProperty("r", "(" + tinting + ")?" + red + ":0");
+        overlay.addProperty("g", "(" + tinting + ")?" + green + ":0");
+        overlay.addProperty("b", "(" + tinting + ")?" + blue + ":0");
+        overlay.addProperty("a", "(" + tinting + ")?" + strength + ":1-v.br");
         lit.add("overlay_color", overlay);
         JsonObject controllerFile = new JsonObject();
         controllerFile.add("controller.render.twilight.display", controller);

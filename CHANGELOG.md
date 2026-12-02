@@ -6,6 +6,16 @@ All notable changes in Twilight are documented here.
 
 ## 1.0.2 (unreleased)
 
+- Item displays (the default render mode) no longer overload Geyser in crowds of models. Every ModelEngine or BetterModel
+  bone is a display, about 25 per model, and each update used to be translated at once on the Bedrock player's Geyser thread;
+  with many models that thread fell behind, its client ticks went out in bursts and ViaVersion's packet limiter kicked the
+  player ("You are sending too many packets!"). Display updates now go through a per-session queue: only the changed
+  properties are sent, updates of one display merge, far displays update every 2nd to 8th tick (nearest first, with the
+  interpolation stretched so motion stays smooth) and at most 300 updates are sent per tick (`-Dtwilight.display.budget=N`).
+- Item displays are tinted: the dye colour of the displayed item (`dyed_color`, or the first colour of the custom model
+  data) is drawn as an overlay, which covers ModelEngine and BetterModel bone tints, damage flashes and BetterModel 3.3
+  per-stack dye. Java multiplies the texture by the colour and Bedrock can only mix a colour in, so the same colour reads
+  brighter on Bedrock (known limit). The pack gets the new `twilight:tint` entity property.
 - Experimental, off by default: entity models. New setting `models.render` (`display` default, `entity`, `auto`). With
   `entity` or `auto` the build converts every ModelEngine blueprint and BetterModel model it can into the resources of one
   Bedrock custom entity (geometry in one atlas, one animation per source animation, once/hold animations through animation
@@ -272,6 +282,17 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
 
 #### 1.0.2 (yayınlanmadı)
 
+- Eşya görüntüleri (varsayılan çizim kipi) artık kalabalık model sahnelerinde Geyser'ı aşırı yüklemiyor. Her ModelEngine veya
+  BetterModel kemiği bir görüntüdür (model başına yaklaşık 25) ve her güncelleme eskiden hemen Bedrock oyuncusunun Geyser
+  iş parçacığında çevriliyordu; çok modelde o iş parçacığı geride kalıyor, istemci tikleri yığınlar halinde çıkıyor ve
+  ViaVersion'ın paket sınırlayıcısı oyuncuyu atıyordu ("You are sending too many packets!"). Görüntü güncellemeleri artık oturum
+  başına bir kuyruktan geçer: yalnızca değişen özellikler gönderilir, bir görüntünün güncellemeleri birleşir, uzak görüntüler
+  2 ile 8 tikte bir güncellenir (en yakın önce; hareket akıcı kalsın diye ara değerleme uzatılır) ve tik başına en fazla 300
+  güncelleme gönderilir (`-Dtwilight.display.budget=N`).
+- Eşya görüntüleri renklendirilir: gösterilen eşyanın boya rengi (`dyed_color`, yoksa özel model verisinin ilk rengi) bir
+  katman olarak çizilir; ModelEngine ve BetterModel kemik renkleri, hasar parlaması ve BetterModel 3.3'ün eşya başına boyası
+  bu kapsamdadır. Java dokuyu renkle çarpar, Bedrock yalnızca renk karıştırabilir; aynı renk Bedrock'ta daha açık görünür
+  (bilinen sınır). Pakete yeni `twilight:tint` varlık özelliği eklenir.
 - Deneysel, varsayılan olarak kapalı: varlık modelleri. Yeni ayar `models.render` (`display` varsayılan, `entity`, `auto`).
   `entity` veya `auto` ile derleme, dönüştürebildiği her ModelEngine planını ve BetterModel modelini tek bir Bedrock özel
   varlığının kaynaklarına çevirir (tek atlasta geometri, kaynak animasyon başına bir animasyon, bir kez/tut animasyonları

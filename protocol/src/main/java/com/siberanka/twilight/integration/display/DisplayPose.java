@@ -20,6 +20,29 @@ public final class DisplayPose {
         return new DisplayPose(new float[]{0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1});
     }
 
+
+    /**
+     * Writes the validated, normalised form of {@code values} into {@code out} without allocating. Returns false (and
+     * leaves {@code out} unspecified) for a non-finite component or a zero quaternion, which Java would not draw either.
+     */
+    public static boolean normalize(float[] values, float[] out) {
+        if (values.length != SIZE || out.length != SIZE) throw new IllegalArgumentException("Expected 14 transformation components");
+        for (int i = 0; i < SIZE; i++) {
+            if (!Float.isFinite(values[i])) return false;
+            out[i] = values[i];
+        }
+        return normalizeQuaternion(out, 6) && normalizeQuaternion(out, 10);
+    }
+
+    private static boolean normalizeQuaternion(float[] values, int offset) {
+        double squared = 0;
+        for (int i = offset; i < offset + 4; i++) squared += (double) values[i] * values[i];
+        if (squared < 1e-20) return false;
+        double length = Math.sqrt(squared);
+        for (int i = offset; i < offset + 4; i++) values[i] /= (float) length;
+        return true;
+    }
+
     public float value(int index) { return values[index]; }
     public float[] values() { return values.clone(); }
 

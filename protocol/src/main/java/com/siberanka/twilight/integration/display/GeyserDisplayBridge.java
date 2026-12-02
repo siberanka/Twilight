@@ -56,6 +56,8 @@ public final class GeyserDisplayBridge implements AutoCloseable {
     GeyserIntEntityProperty revision, appearance;
     /** Billboard, dropped-item mode and brightness override, see {@link TwilightItemDisplay#style}. */
     GeyserIntEntityProperty style;
+    /** The dye colour of the item as an overlay, see {@link DisplayTint}. */
+    GeyserIntEntityProperty tint;
     private final EventRegistrar registrar;
     private final EntityTypeRegistry entities = EntityTypeRegistry.detect();
     private VanillaEntityType<TwilightItemDisplay> definition, blockDefinition;
@@ -105,6 +107,25 @@ public final class GeyserDisplayBridge implements AutoCloseable {
         return this;
     }
 
+    /** Updates per session tick the display queue lets through at once (the rest wait, nearest first). */
+    static final int BUDGET = Integer.getInteger("twilight.display.budget", 300);
+    private final java.util.Map<org.geysermc.geyser.session.GeyserSession, DisplayFlushQueue> queues =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The flush queue of a session's displays; one per session, dropped when the session ends or has nothing waiting. */
+    DisplayFlushQueue queue(org.geysermc.geyser.session.GeyserSession session) {
+        DisplayFlushQueue queue = queues.get(session);
+        if (queue == null) {
+            DisplayFlushQueue[] self = new DisplayFlushQueue[1];
+            queue = new DisplayFlushQueue(BUDGET,
+                    (task, millis) -> session.scheduleInEventLoop(task, millis, java.util.concurrent.TimeUnit.MILLISECONDS),
+                    () -> System.nanoTime() / 50_000_000L, () -> queues.remove(session, self[0]));
+            self[0] = queue;
+            queues.put(session, queue);
+        }
+        return queue;
+    }
+
     boolean entityModelHides(org.geysermc.geyser.session.GeyserSession session, int displayJavaId) {
         var models = entityModels;
         return models != null && models.hides(session, displayJavaId);
@@ -148,6 +169,8 @@ public final class GeyserDisplayBridge implements AutoCloseable {
             }
             logger.info("Registered the display bridge: item and block displays, furniture and model bones show with the pack's models.");
         });
+        com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, org.geysermc.geyser.api.event.bedrock.SessionDisconnectEvent.class,
+                event -> queues.remove(event.connection()));
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, event -> {
             if (definition == null) return;
             DisplayPose identity = DisplayPose.identity();
@@ -162,6 +185,7 @@ public final class GeyserDisplayBridge implements AutoCloseable {
             appearance = event.registerIntegerProperty(ID, Identifier.of("twilight:appearance"), -9, DisplayIndex.MAX_VARIANTS * 9 - 1, -9);
             delay = event.registerFloatProperty(ID, Identifier.of("twilight:delay"), -3600, 3600, 0f);
             style = event.registerIntegerProperty(ID, Identifier.of("twilight:style"), 0, 4095, 0);
+            tint = event.registerIntegerProperty(ID, Identifier.of("twilight:tint"), 0, DisplayTint.MAX, 0);
         });
     }
 

@@ -83,8 +83,12 @@ class DisplayEntityResourcesTest {
             var matcher = java.util.regex.Pattern.compile("q\\.property\\('([^']+)'\\)").matcher(file);
             while (matcher.find()) properties.add(matcher.group(1));
         }
-        // One target pose, the context transform, timing, revision, the packed item/context and the style: within Bedrock's 32.
-        assertEquals(28, properties.size(), properties.toString());
+        // One target pose, the context transform, timing, revision, the packed item/context, the style and the tint: within Bedrock's 32.
+        assertEquals(29, properties.size(), properties.toString());
+        JsonObject controllers = json(files, "render_controllers/twilight_display.json").getAsJsonObject("render_controllers");
+        for (String name : List.of("controller.render.twilight.display", "controller.render.twilight.display_lit")) {
+            assertTrue(controllers.getAsJsonObject(name).getAsJsonObject("overlay_color").get("a").getAsString().contains("twilight:tint"), name);
+        }
         assertTrue(entity.contains("v.rev=-1"), "pre_animation must not read an uninitialized revision variable");
         JsonObject pose = json(files, "animations/twilight_display.json").getAsJsonObject("animations")
                 .getAsJsonObject("animation.twilight.display_pose").getAsJsonObject("bones");

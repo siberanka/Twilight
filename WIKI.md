@@ -500,6 +500,18 @@ well.
   `all` to have every custom item ready from the start. ModelEngine and BetterModel bones always get one.
 - **Bones without items.** Model bones only appear in displays, so they get no Bedrock item, attachable
   or icon: the pack is smaller and Geyser registers fewer items.
+- **Crowds of models.** Every model bone is a display (about 25 per model) that moves several times a
+  second. Geyser translates those updates on the player's own thread; Twilight keeps that work bounded
+  with a queue per player: only the properties that changed are sent, updates of one display merge, displays
+  within 16 blocks update every tick, up to 32 every 2nd, up to 64 every 4th and beyond every 8th (the
+  interpolation is stretched to the gap, so motion stays continuous), and at most 300 updates go out per
+  tick, nearest first (`-Dtwilight.display.budget=N` changes that). Without it a Bedrock player in a scene
+  with 100 animated models could be kicked by ViaVersion's packet limiter ("You are sending too many
+  packets!"). Models whose bones Geyser would not show anyway (entity mode, `models.render`) cost nothing.
+- **Tint.** The dye colour of the displayed item (`dyed_color`, or the first colour of its custom model
+  data) is drawn over the model at half strength: ModelEngine and BetterModel bone tints, damage flashes
+  and BetterModel 3.3 per-stack dye. Java multiplies the texture by the colour, Bedrock can only mix a
+  colour in, so the same colour reads brighter on Bedrock; white means no tint.
 - **On a proxy network.** Twilight on each backend learns from twilight-proxy that it shows item
   displays (a signed message whenever the server announces its pack or a player arrives) and builds the
   models then; it remembers that in `proxy-features.properties`. An older twilight-proxy does not say
@@ -1788,6 +1800,17 @@ hareket eder. Eklentilerin yalnızca paket olarak gönderdiği görüntüler de 
   için `all` kullanın. ModelEngine ve BetterModel kemikleri her zaman bir model alır.
 - **Eşyasız kemikler.** Model kemikleri yalnızca görüntülerde görünür; bu yüzden Bedrock eşyası, eklentisi
   (attachable) veya simgesi olmaz: paket küçülür ve Geyser daha az eşya kaydeder.
+- **Kalabalık modeller.** Her model kemiği bir görüntüdür (model başına yaklaşık 25) ve saniyede birkaç kez
+  hareket eder. Geyser bu güncellemeleri oyuncunun kendi iş parçacığında çevirir; Twilight bu işi oyuncu başına
+  bir kuyrukla sınırlar: yalnızca değişen özellikler gönderilir, bir görüntünün güncellemeleri birleşir, 16
+  blok içindeki görüntüler her tik, 32'ye kadar 2 tikte bir, 64'e kadar 4 tikte bir, ötesi 8 tikte bir güncellenir
+  (hareket kesintisiz kalsın diye ara değerleme aralığa uzatılır) ve tik başına en fazla 300 güncelleme çıkar,
+  en yakın önce (`-Dtwilight.display.budget=N` bunu değiştirir). Bu olmadan 100 animasyonlu modelli bir sahnedeki
+  Bedrock oyuncusu ViaVersion'ın paket sınırlayıcısından atılabilirdi ("You are sending too many packets!").
+- **Renk.** Gösterilen eşyanın boya rengi (`dyed_color`, yoksa özel model verisinin ilk rengi) modelin üzerine yarım
+  güçte çizilir: ModelEngine ve BetterModel kemik renkleri, hasar parlaması ve BetterModel 3.3'ün eşya başına boyası.
+  Java dokuyu renkle çarpar, Bedrock yalnızca renk karıştırabilir; aynı renk Bedrock'ta daha açık görünür; beyaz renk
+  yok demektir.
 - **Proxy'li bir ağda.** Her arka uçtaki Twilight, twilight-proxy'den eşya görüntülerini gösterdiğini öğrenir
   (sunucu paketini duyurduğunda veya bir oyuncu geldiğinde imzalı bir mesajla) ve modelleri o zaman derler;
   bunu `proxy-features.properties` içinde hatırlar. Daha eski bir twilight-proxy bunu söylemez; arka uç

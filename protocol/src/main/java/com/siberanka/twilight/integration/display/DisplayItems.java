@@ -91,6 +91,26 @@ final class DisplayItems {
     }
 
     /**
+     * The dye colour Java multiplies the item with (0xRRGGBB): the {@code dyed_color} component (leather armour,
+     * BetterModel and ModelEngine bone tints and damage flashes), else the first colour of the custom model data;
+     * -1 for an undyed stack.
+     */
+    static int tint(ItemStack stack) {
+        if (stack == null) return -1;
+        DataComponents components = stack.getDataComponentsPatch();
+        if (components == null) return -1;
+        try {
+            Integer dyed = components.get(DataComponentTypes.DYED_COLOR);
+            if (dyed != null) return dyed & 0xFFFFFF;
+            var data = components.get(DataComponentTypes.CUSTOM_MODEL_DATA);
+            if (data != null && !data.colors().isEmpty()) return data.colors().getFirst() & 0xFFFFFF;
+        } catch (RuntimeException | LinkageError unreadable) {
+            // A stack the build cannot read shows untinted.
+        }
+        return -1;
+    }
+
+    /**
      * The skin hash of a player head stack (its profile's textures, as Geyser resolves them), or null for other items
      * and heads whose profile is not resolved yet.
      */

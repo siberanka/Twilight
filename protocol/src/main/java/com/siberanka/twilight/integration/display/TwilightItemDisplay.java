@@ -9,24 +9,36 @@ import org.geysermc.geyser.translator.item.ItemTranslator;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 
-import java.util.Arrays;
-
-/** One Java item or block display, owned by Geyser's normal per-session entity lifecycle. */
-final class TwilightItemDisplay extends Entity {
+/**
+ * One Java item or block display, owned by Geyser's normal per-session entity lifecycle.
+ *
+ * <p>Java metadata only records what the display should look like; {@link #flush} sends the difference to the
+ * Bedrock client, under the session's {@link DisplayFlushQueue} (a crowd of model bones must not keep Geyser's
+ * session thread busy for longer than a tick).
+ */
+final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Target {
     private static final float[] IDENTITY_CONTEXT = {0, 0, 0, 0, 0, 0, 1, 1, 1};
     /** Revisions are {@code sequence * 2 + 1} with a new pose, {@code sequence * 2} with only new timing. */
     private static final int SEQUENCES = 500_000;
+    /** Longest interpolation a stretched update may get (see {@link DisplayFlushQueue#MAX_LAG}). */
+    private static final float TICK_SECONDS = 0.05f;
 
     private final GeyserDisplayBridge bridge;
+    private final DisplayFlushQueue.Slot slot = new DisplayFlushQueue.Slot(this);
+    /** The pose Java sent, the same pose normalised, and the pose the client was told (the entity's property defaults at first). */
     private final float[] pending = DisplayPose.identity().values();
-    private final DisplayTimeline timeline = new DisplayTimeline();
+    private final float[] target = new float[DisplayPose.SIZE];
+    private final float[] sentTo = DisplayPose.identity().values();
+    private final DisplayTiming timing = new DisplayTiming();
     private final DisplayAppearance appearance = new DisplayAppearance();
     private final float[] sentContext = IDENTITY_CONTEXT.clone();
     private float[] contexts;
     private Integer durationTicks, delayTicks;
     private int sequence;
-    private boolean poseDirty;
-    private int billboard, light = -1;
+    private boolean poseDirty, timingDirty, dirty;
+    private int billboard, light = -1, tint;
+    private int sentAppearance = -9, sentStyle, sentTint;
+    private float sentSeconds, sentDelay;
 
     TwilightItemDisplay(EntitySpawnContext spawn, GeyserDisplayBridge bridge) {
         super(spawn);
@@ -61,31 +73,27 @@ final class TwilightItemDisplay extends Entity {
         super.setRiderSeatPosition(position);
     }
 
-    void delay(int ticks) { delayTicks = Math.clamp(ticks, -72_000, 72_000); }
-    void duration(int ticks) { durationTicks = Math.clamp(ticks, 0, 72_000); }
+    void delay(int ticks) { delayTicks = Math.clamp(ticks, -72_000, 72_000); timingDirty = true; dirty = true; }
+    void duration(int ticks) { durationTicks = Math.clamp(ticks, 0, 72_000); timingDirty = true; dirty = true; }
     void vector(int offset, Vector3f value) {
-        pending[offset] = value.getX(); pending[offset + 1] = value.getY(); pending[offset + 2] = value.getZ(); poseDirty = true;
+        pending[offset] = value.getX(); pending[offset + 1] = value.getY(); pending[offset + 2] = value.getZ(); poseDirty = true; dirty = true;
     }
     void rotation(int offset, Quaternionf value) {
-        pending[offset] = value.getX(); pending[offset + 1] = value.getY(); pending[offset + 2] = value.getZ(); pending[offset + 3] = value.getW(); poseDirty = true;
+        pending[offset] = value.getX(); pending[offset + 1] = value.getY(); pending[offset + 2] = value.getZ(); pending[offset + 3] = value.getW(); poseDirty = true; dirty = true;
     }
-    void context(byte value) { appearance.context(value); updateAppearance(); }
-    void viewRange(float value) { appearance.viewRange(value); updateAppearance(); }
+    void context(byte value) { appearance.context(value); dirty = true; }
+    void viewRange(float value) { appearance.viewRange(value); dirty = true; }
 
     /** Java's billboard constraint: 0 fixed, 1 vertical, 2 horizontal, 3 center. */
     void billboard(byte value) {
         billboard = value >= 0 && value <= 3 ? value : 0;
-        updateStyle();
+        dirty = true;
     }
 
     /** Java's brightness override ({@code block << 4 | sky << 20}), or -1 for the light at the display. */
     void brightness(int packed) {
         light = packed < 0 ? -1 : ((packed >> 4) & 15) * 16 + ((packed >> 20) & 15);
-        updateStyle();
-    }
-
-    private void updateStyle() {
-        if (bridge.style != null) updateProperty(bridge.style, style(billboard, false, light));
+        dirty = true;
     }
 
     /** The style property: billboard (2 bits), dropped item (1 bit) and the light override + 1 (block * 16 + sky). */
@@ -97,13 +105,17 @@ final class TwilightItemDisplay extends Entity {
 
     /** The item again: a model bone is hidden or shown as its model starts or stops being an entity. */
     void recheck() {
-        if (boneStack != null) item(boneStack);
+        if (boneStack == null) return;
+        item(boneStack);
+        request();
     }
 
     void item(ItemStack stack) {
         DisplayIndex.Variant selected = null;
         boneStack = null;
+        tint = 0;
         if (stack != null && stack.getAmount() > 0) {
+            tint = DisplayTint.encode(DisplayItems.tint(stack));
             String boneModel = DisplayItems.itemModel(stack);
             if (DisplayItems.modelBone(boneModel)) {
                 boneStack = stack;
@@ -129,6 +141,7 @@ final class TwilightItemDisplay extends Entity {
     void block(int state) {
         DisplayIndex.Variant selected = null;
         String key = blockKey(state);
+        tint = 0;
         if (key != null) {
             selected = bridge.variants(session).blocks().get(key);
             if (selected == null) bridge.unshown(session, java.util.List.of(key));
@@ -139,7 +152,7 @@ final class TwilightItemDisplay extends Entity {
     private void show(DisplayIndex.Variant selected) {
         appearance.variant(selected == null ? -1 : selected.ordinal());
         contexts = selected == null ? null : selected.contexts();
-        updateAppearance();
+        dirty = true;
     }
 
     /** The key of a block state, or null for air and states Geyser does not know. */
@@ -208,42 +221,103 @@ final class TwilightItemDisplay extends Entity {
         return keys;
     }
 
-    private void updateAppearance() {
-        float[] current = contexts == null ? IDENTITY_CONTEXT
-                : Arrays.copyOfRange(contexts, appearance.context() * 9, appearance.context() * 9 + 9);
-        boolean contextChanged = !Arrays.equals(current, sentContext);
-        if (contextChanged) System.arraycopy(current, 0, sentContext, 0, 9);
-        int packed = appearance.packed();
-        if (bridge.appearance == null) return;
-        if (!contextChanged) {
-            updateProperty(bridge.appearance, packed);
-            return;
-        }
-        // The transform and the item change together, so the client never shows one with the other's values.
-        updatePropertiesBatched(batch -> {
-            batch.update(bridge.appearance, packed);
-            for (int i = 0; i < 9; i++) batch.update(bridge.context[i], current[i]);
-        }, false);
+    @Override public void updateBedrockMetadata() {
+        if (dirty) request();
+        super.updateBedrockMetadata();
     }
 
-    @Override public void updateBedrockMetadata() {
-        if ((poseDirty || durationTicks != null || delayTicks != null) && bridge != null && bridge.revision != null) {
-            boolean posed = poseDirty;
-            var state = timeline.update(posed ? new DisplayPose(pending) : null, durationTicks, delayTicks, System.nanoTime());
-            poseDirty = false;
-            durationTicks = null;
-            delayTicks = null;
-            sequence = (sequence + 1) % SEQUENCES;
-            int revision = sequence * 2 + (posed ? 1 : 0);
-            DisplayPose target = state.to();
-            // The client starts a new pose from the one it shows, as Java's DisplayRenderer does.
-            updatePropertiesBatched(batch -> {
-                if (posed) for (int i = 0; i < DisplayPose.SIZE; i++) batch.update(bridge.to[i], target.value(i));
-                batch.update(bridge.seconds, state.seconds());
-                batch.update(bridge.delay, state.delay());
-                batch.update(bridge.revision, revision);
-            }, false);
+    /** Hands the pending state to the session's queue, which flushes it now or within a few ticks. */
+    private void request() {
+        dirty = false;
+        if (bridge.revision == null || bridge.appearance == null) return;
+        var player = session.getPlayerEntity();
+        double distance = Double.MAX_VALUE;
+        if (player != null) {
+            Vector3f at = getPosition(), from = player.getPosition();
+            float dx = at.getX() - from.getX(), dy = at.getY() - from.getY(), dz = at.getZ() - from.getZ();
+            distance = (double) dx * dx + (double) dy * dy + (double) dz * dz;
         }
-        super.updateBedrockMetadata();
+        bridge.queue(session).mark(slot, distance);
+    }
+
+    @Override public boolean alive() { return isValid(); }
+
+    /**
+     * Sends what differs from what the client has: the item and its display transform together, the style and tint,
+     * and the target pose with its timing. {@code lagTicks} above one means this display was held back (far away or
+     * over the tick's budget): its interpolation then lasts at least that long, so the motion stays continuous.
+     */
+    @Override public boolean flush(int lagTicks) {
+        long now = System.nanoTime();
+        boolean posed = false, poseChanged = false;
+        if (poseDirty) {
+            posed = DisplayPose.normalize(pending, target);
+            if (posed) {
+                for (int i = 0; i < DisplayPose.SIZE; i++) {
+                    if (target[i] != sentTo[i]) {
+                        poseChanged = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (timingDirty) {
+            timing.update(durationTicks, delayTicks, now);
+        }
+        float seconds = timing.seconds(), delay = timing.delay(now);
+        boolean sendTiming = poseChanged || timingDirty;
+        if (poseChanged && lagTicks > 1 && seconds > 0) {
+            seconds = Math.min(3600f, Math.max(seconds, lagTicks * TICK_SECONDS));
+            delay = Math.max(delay, 0f);
+        }
+        poseDirty = false;
+        timingDirty = false;
+        durationTicks = null;
+        delayTicks = null;
+
+        float[] source = contexts == null ? IDENTITY_CONTEXT : contexts;
+        int offset = contexts == null ? 0 : appearance.context() * 9;
+        boolean contextChanged = false;
+        for (int i = 0; i < 9; i++) {
+            if (source[offset + i] != sentContext[i]) {
+                contextChanged = true;
+                break;
+            }
+        }
+        int packed = appearance.packed(), style = style(billboard, false, light);
+        boolean appearanceChanged = packed != sentAppearance, styleChanged = style != sentStyle, tintChanged = tint != sentTint;
+        if (!appearanceChanged && !contextChanged && !styleChanged && !tintChanged && !sendTiming) return false;
+
+        boolean newPose = poseChanged, newContext = contextChanged;
+        float newSeconds = seconds, newDelay = delay;
+        int revision = 0;
+        if (sendTiming) {
+            sequence = (sequence + 1) % SEQUENCES;
+            revision = sequence * 2 + (poseChanged ? 1 : 0);
+        }
+        int newRevision = revision;
+        // The transform and the item change together, so the client never shows one with the other's values.
+        updatePropertiesBatched(batch -> {
+            if (appearanceChanged) batch.update(bridge.appearance, packed);
+            if (newContext) for (int i = 0; i < 9; i++) batch.update(bridge.context[i], source[offset + i]);
+            if (styleChanged && bridge.style != null) batch.update(bridge.style, style);
+            if (tintChanged && bridge.tint != null) batch.update(bridge.tint, tint);
+            if (sendTiming) {
+                if (newPose) for (int i = 0; i < DisplayPose.SIZE; i++) if (target[i] != sentTo[i]) batch.update(bridge.to[i], target[i]);
+                if (newSeconds != sentSeconds) batch.update(bridge.seconds, newSeconds);
+                if (newDelay != sentDelay) batch.update(bridge.delay, newDelay);
+                batch.update(bridge.revision, newRevision);
+            }
+        }, false);
+        if (contextChanged) System.arraycopy(source, offset, sentContext, 0, 9);
+        if (poseChanged) System.arraycopy(target, 0, sentTo, 0, DisplayPose.SIZE);
+        if (sendTiming) {
+            sentSeconds = seconds;
+            sentDelay = delay;
+        }
+        sentAppearance = packed;
+        sentStyle = style;
+        sentTint = tint;
+        return true;
     }
 }

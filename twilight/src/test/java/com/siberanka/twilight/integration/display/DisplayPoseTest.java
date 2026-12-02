@@ -48,4 +48,17 @@ class DisplayPoseTest {
         bad[9] = 1; bad[0] = Float.NaN;
         assertThrows(IllegalArgumentException.class, () -> new DisplayPose(bad));
     }
+
+    @Test void normalizeWritesTheValidatedPoseWithoutAllocating() {
+        float[] values = DisplayPose.identity().values();
+        values[9] = 2;
+        float[] out = new float[DisplayPose.SIZE];
+        assertTrue(DisplayPose.normalize(values, out));
+        assertEquals(1, out[9], 1e-6);
+        assertEquals(new DisplayPose(values), new DisplayPose(out));
+        values[9] = 0;
+        assertFalse(DisplayPose.normalize(values, out));
+        values[9] = 1; values[3] = Float.POSITIVE_INFINITY;
+        assertFalse(DisplayPose.normalize(values, out));
+    }
 }
