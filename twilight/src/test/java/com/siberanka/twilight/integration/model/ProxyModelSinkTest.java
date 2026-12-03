@@ -203,4 +203,26 @@ class ProxyModelSinkTest {
         assertInstanceOf(ModelWire.Mark.class, ops.get(1));
         assertEquals("twilight:m_second", ((ModelWire.Mark) ops.get(1)).modelId());
     }
+
+    @Test
+    void marksAreRepeatedSoARestartedProxyLearnsTheModels() {
+        proxyReady();
+        UUID e = UUID.randomUUID();
+        sink.mark(e, "twilight:m_known", "modelengine", "bear", frame(1));
+        sink.update(5, e, frame(1), true);
+        sink.bones(e, Set.of(8, 9));
+        sink.flush();
+        assertEquals(2, ops(), "mark and bones");
+        sent.clear();
+        clock.addAndGet(ProxyModelSink.REFRESH_MILLIS - 1);
+        sink.flush();
+        assertEquals(0, ops(), "nothing before the refresh is due");
+        clock.addAndGet(2);
+        sink.flush();
+        assertEquals(2, ops(), "mark and bones again");
+        assertInstanceOf(ModelWire.Mark.class, sent.get(0).get(0));
+        sent.clear();
+        sink.flush();
+        assertEquals(0, ops(), "and then quiet again");
+    }
 }

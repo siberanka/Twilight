@@ -34,6 +34,12 @@ public final class ProxyModelSink implements ModelSink {
     /** Per flush (one every other tick) and per second. */
     static final int MAX_OPS_PER_MESSAGE = 96, MAX_MESSAGES_PER_FLUSH = 6, MAX_BYTES_PER_SECOND = 192 * 1024, MAX_MARKS = 8192;
     private static final int BODY_LIMIT = 24_000;
+    /**
+     * Marks and bones are sent again this often. The proxy keeps no state across its own restart and a backend cannot tell
+     * that it restarted (viewers and ready ids simply continue), so without it a restarted proxy would receive only frame
+     * diffs for models it never heard of and show every one in display mode until the backend restarted too.
+     */
+    static final long REFRESH_MILLIS = 30_000;
 
     private static final class Entry {
         final String modelId, provider, key;
@@ -62,6 +68,7 @@ public final class ProxyModelSink implements ModelSink {
     private volatile Set<String> ready = Set.of();
     private volatile long readyTime;
     private boolean active;
+    private long nextRefresh;
     private long windowStart, windowBytes;
     private final AtomicLong ops = new AtomicLong(), messages = new AtomicLong(), bytes = new AtomicLong(), deferred = new AtomicLong(), resyncs = new AtomicLong();
 
@@ -168,6 +175,14 @@ public final class ProxyModelSink implements ModelSink {
                 e.sentBones = null;
             }
             removals.clear();
+            nextRefresh = now + REFRESH_MILLIS;
+        } else if (now >= nextRefresh) {
+            nextRefresh = now + REFRESH_MILLIS;
+            for (Entry e : entries.values()) {
+                e.markSent = false;
+                e.sent = null;
+                e.sentBones = null;
+            }
         }
         if (now - windowStart >= 1000) {
             windowStart = now;
