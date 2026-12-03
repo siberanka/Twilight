@@ -28,7 +28,8 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
     /** The pose Java sent, the same pose normalised, and the pose the client was told (the entity's property defaults at first). */
     private final float[] pending = DisplayPose.identity().values();
     private final float[] target = new float[DisplayPose.SIZE];
-    private final float[] sentTo = DisplayPose.identity().values();
+    private final float[] wire = new float[DisplayWire.SIZE];
+    private final float[] sentTo = DisplayWire.IDENTITY.clone();
     private final DisplayTiming timing = new DisplayTiming();
     private final DisplayAppearance appearance = new DisplayAppearance();
     private final float[] sentContext = IDENTITY_CONTEXT.clone();
@@ -253,8 +254,9 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
         if (poseDirty) {
             posed = DisplayPose.normalize(pending, target);
             if (posed) {
-                for (int i = 0; i < DisplayPose.SIZE; i++) {
-                    if (target[i] != sentTo[i]) {
+                DisplayWire.encode(target, sentTo, wire);
+                for (int i = 0; i < DisplayWire.SIZE; i++) {
+                    if (wire[i] != sentTo[i]) {
                         poseChanged = true;
                         break;
                     }
@@ -303,14 +305,14 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
             if (styleChanged && bridge.style != null) batch.update(bridge.style, style);
             if (tintChanged && bridge.tint != null) batch.update(bridge.tint, tint);
             if (sendTiming) {
-                if (newPose) for (int i = 0; i < DisplayPose.SIZE; i++) if (target[i] != sentTo[i]) batch.update(bridge.to[i], target[i]);
+                if (newPose) for (int i = 0; i < DisplayWire.SIZE; i++) if (wire[i] != sentTo[i]) batch.update(bridge.to[i], wire[i]);
                 if (newSeconds != sentSeconds) batch.update(bridge.seconds, newSeconds);
                 if (newDelay != sentDelay) batch.update(bridge.delay, newDelay);
                 batch.update(bridge.revision, newRevision);
             }
         }, false);
         if (contextChanged) System.arraycopy(source, offset, sentContext, 0, 9);
-        if (poseChanged) System.arraycopy(target, 0, sentTo, 0, DisplayPose.SIZE);
+        if (poseChanged) System.arraycopy(wire, 0, sentTo, 0, DisplayWire.SIZE);
         if (sendTiming) {
             sentSeconds = seconds;
             sentDelay = delay;

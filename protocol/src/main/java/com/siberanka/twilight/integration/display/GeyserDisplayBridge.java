@@ -49,7 +49,7 @@ public final class GeyserDisplayBridge implements AutoCloseable {
     private final Variants variants;
     private volatile Sightings sightings = (session, keys) -> { };
     /** The target pose; the client interpolates from the pose it shows (Java's own interpolation). */
-    final GeyserFloatEntityProperty[] to = new GeyserFloatEntityProperty[DisplayPose.SIZE];
+    final GeyserFloatEntityProperty[] to = new GeyserFloatEntityProperty[DisplayWire.SIZE];
     /** The item's display transform for the current context. */
     final GeyserFloatEntityProperty[] context = new GeyserFloatEntityProperty[9];
     GeyserFloatEntityProperty seconds, delay;
@@ -173,9 +173,8 @@ public final class GeyserDisplayBridge implements AutoCloseable {
                 event -> queues.remove(event.connection()));
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, event -> {
             if (definition == null) return;
-            DisplayPose identity = DisplayPose.identity();
-            for (int i = 0; i < DisplayPose.SIZE; i++) {
-                to[i] = event.registerFloatProperty(ID, Identifier.of("twilight:b" + i), -1_000_000, 1_000_000, identity.value(i));
+            for (int i = 0; i < DisplayWire.SIZE; i++) {
+                to[i] = event.registerFloatProperty(ID, Identifier.of("twilight:b" + i), -1_000_000, 1_000_000, DisplayWire.IDENTITY[i]);
             }
             for (int i = 0; i < 9; i++) {
                 context[i] = event.registerFloatProperty(ID, Identifier.of("twilight:c" + i), -1_000_000, 1_000_000, i >= 6 ? 1f : 0f);

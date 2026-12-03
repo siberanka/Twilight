@@ -72,7 +72,9 @@ class FrameGoldenTest {
 
     // Twilight: bones translation, lz ly lx, scale, rz ry rx, item_flip, ctx_t, ctx_x ctx_y ctx_z, ctx_s.
     private static double[][] bedrock(float[] pose, double[] fixed) {
-        double[] left = euler(pose, 6), right = euler(pose, 10);
+        float[] wire = new float[DisplayWire.SIZE];
+        DisplayWire.encode(pose, null, wire);
+        double[] left = {wire[6], wire[7], wire[8]}, right = {wire[9], wire[10], wire[11]};
         double[][] m = translate(pose[0], pose[1], -pose[2]);
         m = mul(m, mul(bone(2, -left[2]), mul(bone(1, -left[1]), bone(0, left[0]))));
         m = mul(m, scale(pose[3], pose[4], pose[5]));
@@ -89,7 +91,7 @@ class FrameGoldenTest {
         return rotate(axis, axis == 1 ? degrees : -degrees);
     }
 
-    /** DisplayEntityResources.quaternionScript, in floats like Molang. */
+    /** The reference Euler conversion DisplayWire must agree with. */
     private static double[] euler(float[] pose, int offset) {
         float x = pose[offset], y = pose[offset + 1], z = pose[offset + 2], w = pose[offset + 3];
         float n = Math.max((float) Math.sqrt(x * x + y * y + z * z + w * w), 0.000001f);

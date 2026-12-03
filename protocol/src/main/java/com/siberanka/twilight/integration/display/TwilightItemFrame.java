@@ -146,7 +146,9 @@ final class TwilightItemFrame extends ItemFrameEntity {
                 batch.update(bridge.context[i], contexts == null ? (i >= 6 ? 1f : 0f) : contexts[FIXED * 9 + i]);
             }
             if (bridge.revision != null) {
-                for (int i = 0; i < DisplayPose.SIZE; i++) batch.update(bridge.to[i], pose[i]);
+                float[] wire = new float[DisplayWire.SIZE];
+                DisplayWire.encode(pose, null, wire);
+                for (int i = 0; i < DisplayWire.SIZE; i++) batch.update(bridge.to[i], wire[i]);
                 batch.update(bridge.seconds, 0f);
                 batch.update(bridge.delay, 0f);
                 // A new revision makes the client take the pose at once (no interpolation: seconds 0).

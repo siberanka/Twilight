@@ -2299,7 +2299,7 @@ class BedrockPackCompilerTest {
     @Test
     void leavesBowCrossbowFlatAndSmallModelOutputUnchangedByTheTallCorrection() throws Exception {
         // Recorded with the correction switched off (master a605f27 output) plus the first person draw pose that the fixture's charged crossbow (a static bow-class item) now carries; every other file is byte-identical to that output. The small cube is held at scale 0.4.
-        assertEquals("78ae9651348c0ed734d9b9a53c9519fcb49df5cb201660c28d0594ec4f8cf861", untouchedClassesDigest("untouched")); // re-recorded for the display render controller's tint overlay (W6 P4)
+        assertEquals("a91c84c48e6c55b2fe56cc7ad54769b3eb7c4145fa994d6d66b3850fecfbe6b4", untouchedClassesDigest("untouched")); // re-recorded for W6 P4 (display tint overlay) and W6-H1 (4-part display sheets, linear pose script): only the display entity resources changed, no item, attachable or animation file
     }
 
     /** Compiles one held bar and returns the pack's geometry and first person animations of that item. */

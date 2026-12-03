@@ -388,7 +388,7 @@ class AnimatedTexturesTest {
         String picked = controller.getAsJsonArray("textures").get(0).getAsString();
         assertTrue(picked.contains("v.sheet==1?2+math.mod(math.floor(q.life_time*20/4),3)"), picked);
         String pre = new String(files.get("entity/twilight_display.entity.json"), StandardCharsets.UTF_8);
-        assertTrue(pre.contains("v.sheet=math.floor(v.var/64);"));
+        assertTrue(pre.contains("v.sheet=math.floor(v.var/" + DisplayEntityResources.PARTS + ");"));
     }
 
     @Test
@@ -398,7 +398,7 @@ class AnimatedTexturesTest {
         resources.add("twilight:still", item(), png(0xffff0000), new JsonObject());
         resources.finish(files);
         String controller = new String(files.get("render_controllers/twilight_display.json"), StandardCharsets.UTF_8);
-        assertTrue(controller.contains("Array.textures[math.floor(math.floor(q.property('twilight:appearance')/9)/64)]"), controller);
+        assertTrue(controller.contains("Array.textures[math.floor(math.floor(q.property('twilight:appearance')/9)/" + DisplayEntityResources.PARTS + ")]"), controller);
         assertFalse(new String(files.get("entity/twilight_display.entity.json"), StandardCharsets.UTF_8).contains("v.sheet"));
     }
 

@@ -2,6 +2,7 @@ package com.siberanka.twilight.compiler;
 
 import com.google.gson.*;
 import com.siberanka.twilight.integration.display.DisplayPose;
+import com.siberanka.twilight.integration.display.DisplayWire;
 import org.junit.jupiter.api.Test;
 
 import java.awt.image.BufferedImage;
@@ -84,7 +85,7 @@ class DisplayEntityResourcesTest {
             while (matcher.find()) properties.add(matcher.group(1));
         }
         // One target pose, the context transform, timing, revision, the packed item/context, the style and the tint: within Bedrock's 32.
-        assertEquals(29, properties.size(), properties.toString());
+        assertEquals(27, properties.size(), properties.toString());
         JsonObject controllers = json(files, "render_controllers/twilight_display.json").getAsJsonObject("render_controllers");
         for (String name : List.of("controller.render.twilight.display", "controller.render.twilight.display_lit")) {
             assertTrue(controllers.getAsJsonObject(name).getAsJsonObject("overlay_color").get("a").getAsString().contains("twilight:tint"), name);
@@ -135,6 +136,30 @@ class DisplayEntityResourcesTest {
         assertEquals(35, math.eval(bones.getAsJsonObject("twp0_1y").getAsJsonArray("rotation").get(1).getAsString()
                 .replace("q.property('twilight:appearance')", "8")), 1e-9);
         assertTrue(new String(files.get("entity/twilight_display.entity.json"), StandardCharsets.UTF_8).contains("v.var==0"));
+    }
+
+    /** Every variable the pose animation reads is set by the initialize script (an unknown one is logged every frame by Bedrock). */
+    @Test void poseAnimationOnlyReadsVariablesTheScriptsSet() {
+        Map<String, byte[]> files = new HashMap<>();
+        DisplayEntityResources resources = new DisplayEntityResources();
+        try {
+            resources.add("twilight:x", item(), png(16, 16, 0xffffffff), new JsonObject());
+            resources.finish(files);
+        } catch (Exception impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        String scripts = initializeScript() + String.join("", DisplayEntityResources.preAnimation());
+        java.util.regex.Matcher assigned = java.util.regex.Pattern.compile("v[.]([a-z0-9]+)=").matcher(scripts);
+        Set<String> known = new HashSet<>();
+        while (assigned.find()) known.add(assigned.group(1));
+        String pose = new String(files.get("animations/twilight_display.json"), StandardCharsets.UTF_8);
+        java.util.regex.Matcher used = java.util.regex.Pattern.compile("v[.]([a-z0-9]+)").matcher(pose);
+        int seen = 0;
+        while (used.find()) {
+            seen++;
+            assertTrue(known.contains(used.group(1)), "the pose animation reads v." + used.group(1) + ", which no script sets");
+        }
+        assertTrue(seen > 10, "the pose animation reads the interpolated pose");
     }
 
     /** The client half follows Java: a new pose starts from the pose shown at that moment. */
@@ -197,7 +222,9 @@ class DisplayEntityResourcesTest {
     }
 
     private static void set(Map<String, Double> properties, DisplayPose pose, double seconds, double delay, int revision) {
-        for (int i = 0; i < DisplayPose.SIZE; i++) properties.put("twilight:b" + i, (double) pose.value(i));
+        float[] wire = new float[DisplayWire.SIZE];
+        DisplayWire.encode(pose.values(), null, wire);
+        for (int i = 0; i < DisplayWire.SIZE; i++) properties.put("twilight:b" + i, (double) wire[i]);
         properties.put("twilight:seconds", seconds);
         properties.put("twilight:delay", delay);
         properties.put("twilight:revision", (double) revision);
@@ -212,10 +239,9 @@ class DisplayEntityResourcesTest {
 
     private static void assertPose(DisplayPose expected, MolangMath math) {
         for (int i = 0; i < 3; i++) assertEquals(expected.value(i), math.variables.get("v.t" + i), 1e-4, "translation " + i);
-        double[] shown = {math.variables.get("v.lx"), math.variables.get("v.ly"), math.variables.get("v.lz"), math.variables.get("v.lw")};
-        double dot = 0;
-        for (int i = 0; i < 4; i++) dot += shown[i] * expected.value(6 + i);
-        assertEquals(1, Math.abs(dot), 1e-5, "left rotation");
+        float[] wire = new float[DisplayWire.SIZE];
+        DisplayWire.encode(expected.values(), null, wire);
+        for (int i = 3; i < DisplayWire.SIZE; i++) assertEquals(wire[i], math.variables.get("v.t" + i), 1e-3, "component " + i);
     }
 
     private static double[] context(double[] values, int context) {

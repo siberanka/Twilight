@@ -17,14 +17,19 @@ import java.util.*;
  *
  * <p>A Bedrock client builds every geometry a client entity names while it loads the pack, which took about 40 ms
  * per geometry on a desktop: one geometry per item made a pack with 3,413 display variants load for 156 s. The
- * variants are therefore merged into sheets of up to {@link #PARTS} parts, one geometry and one texture per sheet,
+ * variants are therefore merged into small sheets of up to {@link #PARTS} parts, one geometry and one texture per sheet,
  * and the client shows only the part of the variant the server selected. Everything per frame is O(1): the pose
  * comes from the entity's properties and so does the item's display transform for the current context, which the
  * server reads from the index and sends.
  */
 final class DisplayEntityResources {
-    /** Parts per sheet; the variant ordinal is {@code sheet * PARTS + part}. */
-    static final int PARTS = 64;
+    /**
+     * Parts per sheet; the variant ordinal is {@code sheet * PARTS + part}. Bedrock builds the whole geometry of a
+     * display for every display entity, hidden parts included, and tears it down again when the world is left: with 64
+     * parts a world of 1,800 model-bone displays took the client minutes to leave and 3-4 GB of memory (W6-H1); with 4
+     * it leaves in seconds. The price is more geometries to load (about 40 ms each, once per pack load).
+     */
+    static final int PARTS = 4;
     /** Largest texture side a sheet grows to (an item larger than this gets a sheet of its own). */
     static final int MAX_SHEET_SIDE = 4096;
     static final String INDEX = "twilight/display-index-v2.json";
@@ -551,7 +556,7 @@ final class DisplayEntityResources {
             initialize.append("v.a").append(i).append('=').append(number(identity[i])).append(';');
             initialize.append("v.b").append(i).append('=').append(number(identity[i])).append(';');
         }
-        initialize.append("v.t0=0;v.t1=0;v.t2=0;v.t3=1;v.t4=1;v.t5=1;v.lex=0;v.ley=0;v.lez=0;v.rex=0;v.rey=0;v.rez=0;");
+        for (int i = 0; i < identity.length; i++) initialize.append("v.t").append(i).append('=').append(number(identity[i])).append(';');
         scripts.add("initialize", strings(initialize.toString()));
         List<String> pre = preAnimation();
         boolean animatedSheets = sheets.stream().anyMatch(sheet -> sheet.plan != null);
@@ -658,7 +663,7 @@ final class DisplayEntityResources {
         bones.add("scale", property("scale", strings("v.t3", "v.t4", "v.t5")));
         for (String q : List.of("l", "r")) for (int axis = 0; axis < 3; axis++) {
             JsonArray rotation = array(0, 0, 0);
-            rotation.set(axis, new JsonPrimitive((axis == 0 ? "" : "-") + "v." + q + "e" + "xyz".charAt(axis)));
+            rotation.set(axis, new JsonPrimitive((axis == 0 ? "" : "-") + "v.t" + ((q.equals("l") ? 6 : 9) + axis)));
             bones.add(q + "xyz".charAt(axis), property("rotation", rotation));
         }
         // The item's display transform for the current context, sent by the server (see the index).
@@ -695,13 +700,10 @@ final class DisplayEntityResources {
         script.add("v.changed=v.rev!=q.property('twilight:revision');"
                 + "v.posed=v.changed&&math.mod(q.property('twilight:revision'),2)==1;"
                 + "v.cap=v.posed&&v.init>0&&q.property('twilight:seconds')>0;");
+        // Everything is linear: the server sends translation, scale and both rotations as Euler angles (DisplayWire),
+        // so this script, which Bedrock builds again for every display entity, stays short.
         StringBuilder capture = new StringBuilder("v.cap?{v.p=" + progress() + ";");
-        for (int i = 0; i < 6; i++) capture.append("v.a").append(i).append("=math.lerp(v.a").append(i).append(",v.b").append(i).append(",v.p);");
-        capture.append(slerpScript("l", 6)).append(slerpScript("r", 10));
-        for (int i = 0; i < 4; i++) {
-            capture.append("v.a").append(6 + i).append("=v.l").append("xyzw".charAt(i)).append(';');
-            capture.append("v.a").append(10 + i).append("=v.r").append("xyzw".charAt(i)).append(';');
-        }
+        for (int i = 0; i < DisplayPoseValues.SIZE; i++) capture.append("v.a").append(i).append("=math.lerp(v.a").append(i).append(",v.b").append(i).append(",v.p);");
         script.add(capture.append("};").toString());
         StringBuilder target = new StringBuilder("v.posed?{");
         for (int i = 0; i < DisplayPoseValues.SIZE; i++) target.append("v.b").append(i).append("=q.property('twilight:b").append(i).append("');");
@@ -713,10 +715,8 @@ final class DisplayEntityResources {
                 + "v.init=1;v.rev=q.property('twilight:revision');};");
         script.add("v.p=" + progress() + ";");
         StringBuilder lerp = new StringBuilder();
-        for (int i = 0; i < 6; i++) lerp.append("v.t").append(i).append("=math.lerp(v.a").append(i).append(",v.b").append(i).append(",v.p);");
+        for (int i = 0; i < DisplayPoseValues.SIZE; i++) lerp.append("v.t").append(i).append("=math.lerp(v.a").append(i).append(",v.b").append(i).append(",v.p);");
         script.add(lerp.toString());
-        script.add(quaternionScript("l", 6));
-        script.add(quaternionScript("r", 10));
         script.add("v.var=math.floor(q.property('twilight:appearance')/9);v.part=v.var<0?-1:v.var-math.floor(v.var/" + PARTS
                 + ")*" + PARTS + ";");
         return script;
@@ -726,41 +726,10 @@ final class DisplayEntityResources {
         return "v.sec<=0?1:math.clamp((q.life_time-v.start-v.del)/v.sec,0,1)";
     }
 
-    /** SLERP of the {@code from}/{@code to} quaternion variables at {@code v.p} into v.qx..v.qw, normalized. */
-    static String slerpScript(String q, int offset) {
-        StringBuilder script = new StringBuilder();
-        for (int i = 0; i < 4; i++) for (String end : List.of("a", "b")) script.append("v.").append(q).append(end).append(i)
-                .append("=v.").append(end).append(offset + i).append(';');
-        script.append("v.dot=");
-        for (int i = 0; i < 4; i++) { if (i > 0) script.append('+'); script.append("v.").append(q).append('a').append(i).append("*v.").append(q).append('b').append(i); }
-        script.append(";v.sign=v.dot<0?-1:1;v.dot=math.clamp(math.abs(v.dot),0,1);v.angle=math.acos(v.dot);v.den=math.max(math.sin(v.angle),0.000001);")
-                .append("v.wa=v.dot>0.9995?1-v.p:math.sin((1-v.p)*v.angle)/v.den;v.wb=(v.dot>0.9995?v.p:math.sin(v.p*v.angle)/v.den)*v.sign;");
-        for (int i = 0; i < 4; i++) script.append("v.").append(q).append("xyzw".charAt(i)).append("=v.wa*v.").append(q).append('a').append(i).append("+v.wb*v.").append(q).append('b').append(i).append(';');
-        String x = "v." + q + "x", y = "v." + q + "y", z = "v." + q + "z", w = "v." + q + "w";
-        script.append("v.n=math.max(math.sqrt(").append(x).append('*').append(x).append('+').append(y).append('*').append(y).append('+').append(z).append('*').append(z).append('+').append(w).append('*').append(w).append("),0.000001);");
-        for (String v : List.of(x, y, z, w)) script.append(v).append('=').append(v).append("/v.n;");
-        return script.toString();
-    }
-
-    /** SLERP at {@code v.p}, then the Euler angles (X, Y, Z, as nested bones) into v.qex..v.qez. */
-    static String quaternionScript(String q, int offset) {
-        StringBuilder script = new StringBuilder(slerpScript(q, offset));
-        String x = "v." + q + "x", y = "v." + q + "y", z = "v." + q + "z", w = "v." + q + "w";
-        // At +/-90 degrees, X and Z are not individually determined. Keep X=0
-        // and recover the combined Z angle from the remaining matrix entries.
-        script.append("v.sy=math.clamp(2*(").append(w).append('*').append(y).append('-').append(z).append('*').append(x).append("),-1,1);")
-                .append("v.singular=math.abs(v.sy)>0.9999999;")
-                .append("v.").append(q).append("ex=v.singular?0:math.atan2(2*(").append(w).append('*').append(x).append('+').append(y).append('*').append(z).append("),1-2*(").append(x).append('*').append(x).append('+').append(y).append('*').append(y).append("));")
-                .append("v.").append(q).append("ey=math.asin(v.sy);")
-                .append("v.").append(q).append("ez=v.singular?math.atan2(2*(").append(w).append('*').append(z).append('-').append(x).append('*').append(y).append("),1-2*(").append(x).append('*').append(x).append('+').append(z).append('*').append(z).append(")):")
-                .append("math.atan2(2*(").append(w).append('*').append(z).append('+').append(x).append('*').append(y).append("),1-2*(").append(y).append('*').append(y).append('+').append(z).append('*').append(z).append("));");
-        return script.toString();
-    }
-
-    /** The pose layout shared with the runtime: translation, scale, left and right quaternion. */
+    /** The pose layout shared with the runtime (DisplayWire): translation, scale, left and right rotation as Euler angles. */
     static final class DisplayPoseValues {
-        static final int SIZE = 14;
-        static final double[] IDENTITY = {0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1};
+        static final int SIZE = 12;
+        static final double[] IDENTITY = {0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0};
 
         private DisplayPoseValues() {}
     }
