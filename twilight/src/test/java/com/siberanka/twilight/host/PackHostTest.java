@@ -118,7 +118,10 @@ class PackHostTest {
     void recordsTheBanBeforeTheRefusalIsWritten() throws Exception {
         java.util.concurrent.atomic.AtomicInteger readableAtBan = new java.util.concurrent.atomic.AtomicInteger(-2);
         java.util.concurrent.atomic.AtomicReference<Socket> last = new java.util.concurrent.atomic.AtomicReference<>();
-        host = PackHost.start(settings(true, 3, List.of()), root.resolve("cache"), line -> {
+        // The 19 quick connections may still be held by their lingering handlers (up to two seconds when the client's
+        // close is observed late, as on machines with loopback inspection): allow them all so that only the ban,
+        // never the per-address connection limit, can end the 20th connection.
+        host = PackHost.start(settings(true, 3, List.of(), 64), root.resolve("cache"), line -> {
             Socket client = last.get();
             if (client == null || !line.contains("blocked")) return;
             try {
@@ -243,11 +246,15 @@ class PackHostTest {
     }
 
     private static HostSettings settings(boolean requireAddress, int downloads, List<InetAddress> proxies) throws IOException {
+        return settings(requireAddress, downloads, proxies, 16);
+    }
+
+    private static HostSettings settings(boolean requireAddress, int downloads, List<InetAddress> proxies, int perAddress) throws IOException {
         int port;
         try (ServerSocket free = new ServerSocket(0)) {
             port = free.getLocalPort();
         }
-        return new HostSettings(true, "127.0.0.1", port, "auto", 0, requireAddress, 10, downloads, 64, 16, proxies);
+        return new HostSettings(true, "127.0.0.1", port, "auto", 0, requireAddress, 10, downloads, 64, perAddress, proxies);
     }
 
     private String link(Path pack, InetAddress player) throws Exception {
