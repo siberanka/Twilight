@@ -40,6 +40,8 @@ All notable changes in Twilight are documented here.
   id (state is kept per backend). A model the proxy cannot show, a Java player, a missing pack or an unsigned or malformed
   message falls back to display mode (never invisible or doubled, logged once per reason), the state of a backend is cleared
   when a player switches server (with or without transfer) and when its last Bedrock viewer leaves.
+  Marks are repeated every 30 seconds, so a proxy that restarted while a backend kept running learns that backend's models
+  within half a minute instead of keeping them in display mode until the backend restarts too.
 
 ## 1.0.2-pre.1 - 2026-11-28
 
@@ -328,6 +330,8 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
   sahip iki arka uç hiç aynı kimliği paylaşmaz (durum arka uç başına tutulur). Vekilin gösteremediği model, Java oyuncusu, eksik paket
   veya imzasız ya da bozuk mesaj görüntü moduna düşer (asla görünmez ya da çift olmaz, neden başına bir kez günlüklenir); oyuncu sunucu
   değiştirince (aktarmalı veya aktarmasız) ve son Bedrock izleyicisi ayrılınca arka ucun durumu temizlenir.
+  İşaretler 30 saniyede bir yinelenir; arka uç çalışırken yeniden başlayan bir proxy, o arka ucun modellerini arka uç da yeniden
+  başlayana kadar görüntü modunda tutmak yerine yarım dakika içinde öğrenir.
 
 #### 1.0.2-pre.1 - 2026-11-28
 
