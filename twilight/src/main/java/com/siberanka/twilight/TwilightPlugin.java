@@ -66,6 +66,7 @@ public final class TwilightPlugin extends JavaPlugin {
     private AutoCloseable displayBridge;
     private com.siberanka.twilight.integration.model.EntityModelBridge entityModelBridge;
     private com.siberanka.twilight.integration.model.EntityModelRuntime entityModels;
+    private com.siberanka.twilight.integration.model.ProxyModelSink proxyModels;
     /** Sends Bedrock players the pack deployed when they join; null when Geyser's start-up pack is all there is. */
     private com.siberanka.twilight.integration.pack.LivePacks livePacks;
     private com.siberanka.twilight.integration.text.GeyserTextLayoutBridge textBridge;
@@ -214,6 +215,7 @@ public final class TwilightPlugin extends JavaPlugin {
                 environment, assessment, layers(environment), extra, conflictSettings);
         for (String line : lines) send(sender, line);
         if (entityModels != null) for (String line : entityModels.report()) send(sender, line);
+        if (proxyModels != null) for (String line : proxyModels.report()) send(sender, line);
         else if (!config.modelsRender().equals("display")) send(sender, "Entity models: not active (" + (entityModelBridge == null ? "no entity models in the served pack or Geyser is absent" : "waiting for Geyser or no definitions at its start; restart after a model change") + ")");
         try {
             Path report = getDataFolder().toPath().resolve("reports/diagnostics.txt");
@@ -257,6 +259,47 @@ public final class TwilightPlugin extends JavaPlugin {
             }, 100L);
         } catch (Exception | LinkageError failure) {
             getLogger().log(Level.WARNING, "Entity models are unavailable; models stay in display mode.", failure);
+        }
+    }
+
+    /**
+     * Entity render mode when Geyser runs on the proxy (no Geyser here, twilight-proxy shares a secret): the state goes to the proxy
+     * over the signed channel; the proxy decides per Bedrock viewer and falls back to display mode for anything it cannot show.
+     */
+    private void startProxyEntityModels() {
+        if (config.modelsRender().equals("display") || proxyChannel == null || getServer().getPluginManager().getPlugin("Geyser-Spigot") != null) return;
+        try {
+            var catalog = com.siberanka.twilight.integration.model.EntityModelCatalog.read(servedPack());
+            if (catalog.isEmpty()) {
+                getLogger().info("Entity models: the served pack has none yet (build with models.render auto or entity); "
+                        + "the proxy's Geyser needs a restart once to register them.");
+                return;
+            }
+            var channel = proxyChannel;
+            var sink = new com.siberanka.twilight.integration.model.ProxyModelSink(catalog,
+                    body -> channel.sendModelState(body, proxyModels == null ? java.util.Set.of() : proxyModels.viewers()), System::currentTimeMillis);
+            proxyModels = sink;
+            channel.onViewers(viewers -> sink.viewers(viewers.players()));
+            channel.onModelReady(ready -> sink.ready(ready.reset(), ready.ids()));
+            boolean strict = config.modelsRender().equals("entity");
+            getServer().getScheduler().runTaskLater(this, () -> {
+                if (proxyModels != sink) return;
+                var sources = new java.util.ArrayList<com.siberanka.twilight.integration.model.ModelSource>();
+                sources.add(new com.siberanka.twilight.integration.model.ModelEngineSource());
+                sources.add(new com.siberanka.twilight.integration.model.BetterModelSource());
+                entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, sink, sources, strict).viewers(() -> {
+                    var found = new java.util.ArrayList<org.bukkit.entity.Player>();
+                    for (java.util.UUID id : sink.viewers()) {
+                        var player = getServer().getPlayer(id);
+                        if (player != null) found.add(player);
+                    }
+                    return found;
+                });
+                entityModels.start();
+                getLogger().info("Entity models (experimental): sending ModelEngine and BetterModel state to twilight-proxy for its Bedrock players.");
+            }, 100L);
+        } catch (Exception | LinkageError failure) {
+            getLogger().log(Level.WARNING, "Entity models over twilight-proxy are unavailable; models stay in display mode.", failure);
         }
     }
 
@@ -497,6 +540,8 @@ public final class TwilightPlugin extends JavaPlugin {
                 getLogger().log(Level.WARNING, "twilight-proxy pack sharing is unavailable.", failure);
             }
         }
+
+        startProxyEntityModels();
 
         TwilightCommand command = new TwilightCommand(this);
         var registered = getCommand("twilight");

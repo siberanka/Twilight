@@ -49,7 +49,8 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     }
 
     private final Plugin plugin;
-    private final EntityModelBridge bridge;
+    private final ModelSink bridge;
+    private volatile java.util.function.Supplier<List<Player>> viewerSource;
     private final List<ModelSource> sources;
     private final boolean strict;
     private final Map<UUID, Tracked> tracked = new ConcurrentHashMap<>();
@@ -61,11 +62,17 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     private int scanned, events, respawns, hurtFrames;
 
     /** @param strict {@code models.render: entity}: fallbacks are warnings instead of notes */
-    public EntityModelRuntime(Plugin plugin, EntityModelBridge bridge, List<ModelSource> sources, boolean strict) {
+    public EntityModelRuntime(Plugin plugin, ModelSink bridge, List<ModelSource> sources, boolean strict) {
         this.plugin = plugin;
         this.bridge = bridge;
         this.sources = sources;
         this.strict = strict;
+    }
+
+    /** Where the Bedrock viewers come from when Geyser is not on this server (the proxy says who they are). */
+    public EntityModelRuntime viewers(java.util.function.Supplier<List<Player>> source) {
+        viewerSource = source;
+        return this;
     }
 
     public void start() {
@@ -128,12 +135,18 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
                 }
                 refresh(t);
             }
+            bridge.flush();
         } catch (RuntimeException failure) {
             plugin.getLogger().log(Level.WARNING, "Entity model update failed; models keep their last frame", failure);
         }
     }
 
     private void refreshBedrock() {
+        var source = viewerSource;
+        if (source != null) {
+            bedrock = source.get();
+            return;
+        }
         List<Player> found = new ArrayList<>();
         try {
             for (var connection : org.geysermc.geyser.api.GeyserApi.api().onlineConnections()) {

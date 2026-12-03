@@ -41,11 +41,21 @@ public final class PackChannel {
     public static final byte CHUNK = 3;
     public static final byte CAPABILITIES = 4;
     public static final byte DISPLAYED = 5;
+    /** Backend to proxy: entity model state (see {@code ModelWire}). */
+    public static final byte MODEL_STATE = 6;
+    /** Proxy to backend: the model ids the proxy's Geyser has definitions for. */
+    public static final byte MODEL_READY = 7;
+    /** Proxy to backend: the Bedrock players on that server who can be shown entity models. */
+    public static final byte VIEWERS = 8;
+    /** Largest body of a {@link #MODEL_STATE} message, ids per {@link #MODEL_READY}, players per {@link #VIEWERS}. */
+    public static final int MAX_MODEL_BODY = 28_000, MAX_READY_IDS = 200, MAX_READY_ID = 64, MAX_VIEWERS = 256;
     /** Keys per {@link #DISPLAYED} message and the longest key. */
     public static final int MAX_DISPLAYED = 64;
     public static final int MAX_DISPLAYED_KEY = 400;
     /** Capability flag: the proxy's Geyser shows Java item displays (furniture, model bones) with the pack's models. */
     public static final int ITEM_DISPLAYS = 1;
+    /** Capability flag: the proxy's Geyser can show ModelEngine and BetterModel models as Bedrock entities (model protocol 1). */
+    public static final int ENTITY_MODELS = 2;
     /** Capability bits 8..30 carry the proxy's version code (major * 10000 + minor * 100 + patch); 0 from older proxies. */
     public static final int VERSION_SHIFT = 8;
     public static final int MAX_VERSION_CODE = (1 << 23) - 1;
@@ -104,6 +114,15 @@ public final class PackChannel {
     /** Items the proxy saw in Java item displays that the server's pack has no model for. */
     public record Displayed(long time, List<String> keys) {}
 
+    /** Entity model state from a backend: the body is decoded by {@code ModelWire}. */
+    public record ModelState(long time, byte[] body) {}
+
+    /** The model ids the proxy's Geyser has definitions for; {@code reset} starts a new list. */
+    public record ModelReady(long time, boolean reset, List<String> ids) {}
+
+    /** The Bedrock players on a server that entity models can be shown to. */
+    public record Viewers(long time, List<java.util.UUID> players) {}
+
     /** The features of the proxy's Bedrock runtime, as {@link #ITEM_DISPLAYS} and future flags. */
     public record Capabilities(long time, int flags) {
         public boolean has(int flag) {
@@ -149,6 +168,42 @@ public final class PackChannel {
                 if (bytes.length == 0 || bytes.length > MAX_DISPLAYED_KEY || !printable(bytes)) throw new IllegalArgumentException("key");
                 out.writeShort(bytes.length);
                 out.write(bytes);
+            }
+        });
+    }
+
+    public static byte[] modelState(Key key, long time, byte[] body) {
+        if (body == null || body.length == 0 || body.length > MAX_MODEL_BODY) throw new IllegalArgumentException("body size");
+        return sign(key, MODEL_STATE, out -> {
+            out.writeLong(time);
+            out.writeShort(body.length);
+            out.write(body);
+        });
+    }
+
+    public static byte[] modelReady(Key key, long time, boolean reset, List<String> ids) {
+        if (ids.size() > MAX_READY_IDS) throw new IllegalArgumentException("id count");
+        return sign(key, MODEL_READY, out -> {
+            out.writeLong(time);
+            out.writeByte(reset ? 1 : 0);
+            out.writeShort(ids.size());
+            for (String id : ids) {
+                byte[] bytes = id.getBytes(StandardCharsets.US_ASCII);
+                if (bytes.length == 0 || bytes.length > MAX_READY_ID || !printable(bytes)) throw new IllegalArgumentException("id");
+                out.writeByte(bytes.length);
+                out.write(bytes);
+            }
+        });
+    }
+
+    public static byte[] viewers(Key key, long time, List<java.util.UUID> players) {
+        if (players.size() > MAX_VIEWERS) throw new IllegalArgumentException("player count");
+        return sign(key, VIEWERS, out -> {
+            out.writeLong(time);
+            out.writeShort(players.size());
+            for (java.util.UUID player : players) {
+                out.writeLong(player.getMostSignificantBits());
+                out.writeLong(player.getLeastSignificantBits());
             }
         });
     }
@@ -223,6 +278,42 @@ public final class PackChannel {
                         seen.add(new String(bytes, StandardCharsets.US_ASCII));
                     }
                     yield in.remaining() == 0 && fresh(time, now) ? new Displayed(time, List.copyOf(seen)) : null;
+                }
+                case MODEL_STATE -> {
+                    if (in.remaining() < 8 + 2) yield null;
+                    long time = in.getLong();
+                    int length = Short.toUnsignedInt(in.getShort());
+                    if (length == 0 || length > MAX_MODEL_BODY || in.remaining() != length) yield null;
+                    byte[] content = new byte[length];
+                    in.get(content);
+                    yield fresh(time, now) ? new ModelState(time, content) : null;
+                }
+                case MODEL_READY -> {
+                    if (in.remaining() < 8 + 1 + 2) yield null;
+                    long time = in.getLong();
+                    int mode = in.get();
+                    int count = Short.toUnsignedInt(in.getShort());
+                    if ((mode != 0 && mode != 1) || count > MAX_READY_IDS) yield null;
+                    List<String> ids = new java.util.ArrayList<>(count);
+                    for (int i = 0; i < count; i++) {
+                        if (in.remaining() < 1) yield null;
+                        int length = Byte.toUnsignedInt(in.get());
+                        if (length == 0 || length > MAX_READY_ID || in.remaining() < length) yield null;
+                        byte[] bytes = new byte[length];
+                        in.get(bytes);
+                        if (!printable(bytes)) yield null;
+                        ids.add(new String(bytes, StandardCharsets.US_ASCII));
+                    }
+                    yield in.remaining() == 0 && fresh(time, now) ? new ModelReady(time, mode == 1, List.copyOf(ids)) : null;
+                }
+                case VIEWERS -> {
+                    if (in.remaining() < 8 + 2) yield null;
+                    long time = in.getLong();
+                    int count = Short.toUnsignedInt(in.getShort());
+                    if (count > MAX_VIEWERS || in.remaining() != count * 16) yield null;
+                    List<java.util.UUID> players = new java.util.ArrayList<>(count);
+                    for (int i = 0; i < count; i++) players.add(new java.util.UUID(in.getLong(), in.getLong()));
+                    yield fresh(time, now) ? new Viewers(time, List.copyOf(players)) : null;
                 }
                 case CAPABILITIES -> {
                     if (in.remaining() != 8 + 4) yield null;

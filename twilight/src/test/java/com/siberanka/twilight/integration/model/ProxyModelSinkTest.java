@@ -1,0 +1,206 @@
+package com.siberanka.twilight.integration.model;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ProxyModelSinkTest {
+    final AtomicLong clock = new AtomicLong(1_000_000);
+    final List<List<ModelWire.Op>> sent = new ArrayList<>();
+    boolean carrier = true;
+    final ProxyModelSink sink = new ProxyModelSink(EntityModelCatalog.EMPTY, body -> {
+        if (!carrier) return false;
+        sent.add(ModelWire.decode(body));
+        return true;
+    }, clock::get);
+    final UUID viewer = UUID.randomUUID();
+
+    ModelFrame frame(int a) {
+        return new ModelFrame(Map.of("twilight:a0", a, "twilight:hx", 0.25f), 1f, 0.5f, 1f);
+    }
+
+    void proxyReady() {
+        sink.viewers(List.of(viewer));
+        sink.ready(true, List.of("twilight:m_known"));
+    }
+
+    long ops() {
+        return sent.stream().mapToLong(List::size).sum();
+    }
+
+    @Test
+    void nothingIsSentWithoutABedrockViewerOrWithoutADefinition() {
+        UUID e = UUID.randomUUID();
+        assertFalse(sink.has("twilight:m_known"), "the proxy has said nothing: display mode");
+        sink.mark(e, "twilight:m_known", "modelengine", "bear", frame(1));
+        sink.update(5, e, frame(1), true);
+        sink.flush();
+        assertTrue(sent.isEmpty());
+        sink.ready(true, List.of("twilight:m_known"));
+        sink.flush();
+        assertTrue(sent.isEmpty(), "ready ids alone are not a viewer");
+        sink.viewers(List.of(viewer));
+        sink.flush();
+        assertEquals(1, sent.size());
+        assertInstanceOf(ModelWire.Mark.class, sent.get(0).get(0));
+    }
+
+    @Test
+    void modelsTheProxyCannotShowAreNeverSent() {
+        proxyReady();
+        UUID e = UUID.randomUUID();
+        assertFalse(sink.has("twilight:m_other"));
+        sink.mark(e, "twilight:m_other", "modelengine", "bear", frame(1));
+        sink.update(5, e, frame(1), true);
+        sink.flush();
+        assertEquals(0, ops());
+    }
+
+    @Test
+    void framesAreDiffedAndCoalesced() {
+        proxyReady();
+        UUID e = UUID.randomUUID();
+        sink.mark(e, "twilight:m_known", "modelengine", "bear", frame(1));
+        sink.update(5, e, frame(1), true);
+        sink.bones(e, Set.of(8, 9));
+        sink.flush();
+        assertEquals(2, ops(), "mark and bones");
+        sent.clear();
+        sink.flush();
+        assertEquals(0, ops(), "nothing changed, nothing sent");
+        sink.update(5, e, frame(2), false);
+        sink.update(5, e, frame(3), false);
+        sink.update(5, e, frame(4), false);
+        sink.flush();
+        assertEquals(1, ops(), "three updates in one flush are one frame");
+        var f = (ModelWire.Frame) sent.get(0).get(0);
+        assertEquals(Map.of("twilight:a0", 4), f.values(), "only the value that changed");
+        assertFalse(f.full());
+        sent.clear();
+        sink.update(5, e, frame(4), true);
+        sink.flush();
+        var full = (ModelWire.Frame) sent.get(0).get(0);
+        assertTrue(full.full());
+        assertEquals(2, full.values().size(), "the periodic resend carries everything");
+    }
+
+    @Test
+    void unmarkAndForgetReachTheProxyOnlyIfItKnewTheMark() {
+        proxyReady();
+        UUID a = UUID.randomUUID(), b = UUID.randomUUID();
+        sink.mark(a, "twilight:m_known", "p", "k", frame(1));
+        sink.update(1, a, frame(1), true);
+        sink.mark(b, "twilight:m_known", "p", "k", frame(1));
+        sink.update(2, b, frame(1), true);
+        sink.flush();
+        sent.clear();
+        sink.unmark(a, 1);
+        sink.forget(b);
+        UUID never = UUID.randomUUID();
+        sink.mark(never, "twilight:m_known", "p", "k", frame(1));
+        sink.unmark(never, 3);
+        sink.flush();
+        assertEquals(2, ops());
+        assertTrue(sent.get(0).stream().anyMatch(op -> op instanceof ModelWire.Unmark u && u.javaId() == 1));
+        assertTrue(sent.get(0).stream().anyMatch(op -> op instanceof ModelWire.Forget));
+    }
+
+    @Test
+    void stateIsReplayedWhenAViewerArrivesAfterNone() {
+        proxyReady();
+        UUID e = UUID.randomUUID();
+        sink.mark(e, "twilight:m_known", "p", "k", frame(1));
+        sink.update(5, e, frame(1), true);
+        sink.flush();
+        sent.clear();
+        sink.viewers(List.of());
+        sink.flush();
+        sink.update(5, e, frame(9), false);
+        sink.flush();
+        assertTrue(sent.isEmpty(), "nobody watches: nothing is sent");
+        sink.viewers(List.of(viewer));
+        sink.flush();
+        assertInstanceOf(ModelWire.Mark.class, sent.get(0).get(0), "the new viewer's proxy state starts from a full mark");
+        assertEquals(9, ((ModelWire.Mark) sent.get(0).get(0)).frame().values().get("twilight:a0").intValue());
+    }
+
+    @Test
+    void staleStatementsFromTheProxyStopTheStream() {
+        proxyReady();
+        UUID e = UUID.randomUUID();
+        sink.mark(e, "twilight:m_known", "p", "k", frame(1));
+        sink.update(5, e, frame(1), true);
+        clock.addAndGet(ProxyModelSink.VIEWERS_TTL_MILLIS + 1);
+        sink.flush();
+        assertTrue(sent.isEmpty());
+        assertTrue(sink.viewers().isEmpty());
+        assertTrue(sink.has("twilight:m_known"), "the ready list lives longer than the viewer list");
+        clock.addAndGet(ProxyModelSink.READY_TTL_MILLIS);
+        assertFalse(sink.has("twilight:m_known"));
+    }
+
+    @Test
+    void burstOfModelsStaysWithinTheBudget() {
+        proxyReady();
+        List<UUID> all = new ArrayList<>();
+        for (int i = 0; i < 400; i++) {
+            UUID e = UUID.randomUUID();
+            all.add(e);
+            sink.mark(e, "twilight:m_known", "p", "k", frame(1));
+            sink.update(i, e, frame(1), true);
+            sink.bones(e, Set.of(1000 + i, 2000 + i, 3000 + i));
+        }
+        sink.flush();
+        assertTrue(sent.size() <= ProxyModelSink.MAX_MESSAGES_PER_FLUSH, "at most " + ProxyModelSink.MAX_MESSAGES_PER_FLUSH + " messages per flush, was " + sent.size());
+        for (var message : sent) assertTrue(message.size() <= ModelWire.MAX_OPS);
+        int sentFirst = sent.size();
+        // The rest follows on later flushes and everything arrives eventually.
+        for (int i = 0; i < 60; i++) {
+            clock.addAndGet(100);
+            sink.flush();
+        }
+        long marks = sent.stream().flatMap(List::stream).filter(op -> op instanceof ModelWire.Mark).count();
+        assertEquals(400, marks);
+        assertTrue(sentFirst >= 1);
+    }
+
+    @Test
+    void noCarrierMeansNothingIsLost() {
+        proxyReady();
+        UUID e = UUID.randomUUID();
+        sink.mark(e, "twilight:m_known", "p", "k", frame(1));
+        sink.update(5, e, frame(1), true);
+        carrier = false;
+        sink.flush();
+        assertTrue(sent.isEmpty());
+        carrier = true;
+        sink.update(5, e, frame(2), false);
+        sink.flush();
+        assertFalse(sent.isEmpty(), "the same state is offered again; it does not wait for a restart");
+    }
+
+    @Test
+    void markingAnEntityWithAnotherModelRetiresTheOldMark() {
+        proxyReady();
+        sink.ready(false, List.of("twilight:m_second"));
+        UUID e = UUID.randomUUID();
+        sink.mark(e, "twilight:m_known", "p", "k", frame(1));
+        sink.update(5, e, frame(1), true);
+        sink.flush();
+        sent.clear();
+        sink.mark(e, "twilight:m_second", "p", "k2", frame(1));
+        sink.update(5, e, frame(1), true);
+        sink.flush();
+        var ops = sent.get(0);
+        assertInstanceOf(ModelWire.Unmark.class, ops.get(0));
+        assertInstanceOf(ModelWire.Mark.class, ops.get(1));
+        assertEquals("twilight:m_second", ((ModelWire.Mark) ops.get(1)).modelId());
+    }
+}

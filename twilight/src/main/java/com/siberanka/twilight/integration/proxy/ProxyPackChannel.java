@@ -62,6 +62,9 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
     private long lastCompleted;
     private volatile java.util.function.Consumer<PackChannel.Capabilities> capabilities = ignored -> { };
     private volatile java.util.function.Consumer<List<String>> displayed = ignored -> { };
+    private volatile java.util.function.Consumer<PackChannel.Viewers> viewers = ignored -> { };
+    private volatile java.util.function.Consumer<PackChannel.ModelReady> modelReady = ignored -> { };
+    private final java.util.concurrent.atomic.AtomicLong modelMessages = new java.util.concurrent.atomic.AtomicLong();
 
     private ProxyPackChannel(Plugin plugin, java.util.function.ObjLongConsumer<Runnable> later, Path pack,
                              List<PackChannel.Key> keys) {
@@ -74,6 +77,49 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
     /** Receives the items the proxy saw in item displays without a model in this server's pack (verified). */
     public void onDisplayed(java.util.function.Consumer<List<String>> listener) {
         displayed = listener;
+    }
+
+    /** Receives the Bedrock players the proxy can show entity models to (verified). */
+    public void onViewers(java.util.function.Consumer<PackChannel.Viewers> listener) {
+        viewers = listener;
+    }
+
+    /** Receives the model ids the proxy's Geyser has definitions for (verified). */
+    public void onModelReady(java.util.function.Consumer<PackChannel.ModelReady> listener) {
+        modelReady = listener;
+    }
+
+    /**
+     * Sends entity model state to the proxy through one of {@code via} (the Bedrock viewers) or, failing that, any online
+     * player. False when nobody is online or the message is invalid.
+     */
+    public boolean sendModelState(byte[] body, java.util.Collection<UUID> via) {
+        try {
+            Player carrier = null;
+            for (UUID id : via) {
+                Player candidate = Bukkit.getPlayer(id);
+                if (candidate != null && candidate.isOnline()) {
+                    carrier = candidate;
+                    break;
+                }
+            }
+            if (carrier == null) {
+                for (Player any : Bukkit.getOnlinePlayers()) {
+                    carrier = any;
+                    break;
+                }
+            }
+            if (carrier == null) return false;
+            carrier.sendPluginMessage(plugin, PackChannel.CHANNEL, PackChannel.modelState(keys.getFirst(), System.currentTimeMillis(), body));
+            modelMessages.incrementAndGet();
+            return true;
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    public long modelMessages() {
+        return modelMessages.get();
     }
 
     /** Receives the proxy's verified statements of what its Bedrock runtime shows. */
@@ -166,6 +212,14 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
         Object decoded = PackChannel.read(message, keys, System.currentTimeMillis());
         if (decoded instanceof PackChannel.Capabilities features) {
             capabilities.accept(features);
+            return;
+        }
+        if (decoded instanceof PackChannel.Viewers seen) {
+            viewers.accept(seen);
+            return;
+        }
+        if (decoded instanceof PackChannel.ModelReady seen) {
+            modelReady.accept(seen);
             return;
         }
         if (decoded instanceof PackChannel.Displayed seen) {

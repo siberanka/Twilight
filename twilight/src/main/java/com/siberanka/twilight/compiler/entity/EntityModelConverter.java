@@ -280,6 +280,11 @@ public final class EntityModelConverter {
             if (n.visibleBit >= 0 && restVisible(nodes, i)) shown[n.visibleBit / PropertyPlanner.BITS] |= 1 << (n.visibleBit % PropertyPlanner.BITS);
         }
         PropertyPlanner.Plan plan = PropertyPlanner.plan(kept.size(), visible, shown);
+        // The Bedrock property layout is part of the identity: a proxy's Geyser registers one definition per id for every backend,
+        // so two backends whose blueprints at the same path differ never share an id (and so never a property layout).
+        hash = hash(namespace + "\n" + source + "\n" + plan.json());
+        id = "twilight:m_" + hash;
+        description.addProperty("identifier", "geometry.tw_m_" + hash);
         String stem = "tw_m_" + hash;
         JsonObject animationFile = new JsonObject();
         animationFile.addProperty("format_version", "1.10.0");

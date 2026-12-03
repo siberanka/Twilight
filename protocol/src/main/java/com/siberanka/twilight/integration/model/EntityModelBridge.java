@@ -37,16 +37,35 @@ import java.util.logging.Logger;
  * model on Bedrock too, so the invisible flag is cleared for swapped entities (Geyser-internal route, as the display
  * bridge does); every Bedrock viewer of the entity is handled by Geyser's own per-session entity lifecycle.
  */
-public final class EntityModelBridge implements AutoCloseable {
+public final class EntityModelBridge implements AutoCloseable, ModelSink {
+    /**
+     * Which marks a Bedrock session sees. A Geyser on a backend has one scope for everybody; a Geyser on a proxy has one per
+     * backend (the Java entity ids and UUIDs of two backends are unrelated), so a mark belongs to the server it came from.
+     */
+    public interface Scoping {
+        /** The scope of the server this session plays on, or null while unknown (no model is shown then). */
+        String scope(GeyserConnection connection);
+
+        /** Whether this session's pack has the model: otherwise its client has no entity of that id and the swap would show nothing. */
+        default boolean usable(GeyserConnection connection, String modelId) { return true; }
+    }
+
+    /** The scope of a Geyser on the backend itself. */
+    public static final String LOCAL = "";
+    private static final Scoping DIRECT = connection -> LOCAL;
+
+    private record Key(String scope, UUID uuid) {}
+
     /** A marked entity. */
     private static final class Entry {
-        final String modelId, provider, key;
+        final String scope, modelId, provider, key;
         volatile ModelFrame frame, sent;
         volatile java.util.Set<Integer> bones = java.util.Set.of();
         volatile boolean mount;
         volatile Vector3f seat;
 
-        Entry(String modelId, String provider, String key, ModelFrame frame) {
+        Entry(String scope, String modelId, String provider, String key, ModelFrame frame) {
+            this.scope = scope;
             this.modelId = modelId;
             this.provider = provider;
             this.key = key;
@@ -64,18 +83,20 @@ public final class EntityModelBridge implements AutoCloseable {
         }
     }
 
-    private final EntityModelCatalog catalog;
+    private volatile EntityModelCatalog catalog;
+    private final java.util.function.Supplier<EntityModelCatalog> late;
     private final Logger logger;
     private final EventRegistrar registrar;
     private final Map<String, CustomEntityDefinition> definitions = new ConcurrentHashMap<>();
     private final Map<String, Map<String, GeyserEntityProperty<?>>> properties = new ConcurrentHashMap<>();
-    private final Map<UUID, Entry> marked = new ConcurrentHashMap<>();
+    private final Scoping scoping;
+    private final Map<Key, Entry> marked = new ConcurrentHashMap<>();
     private final Set<Live> live = ConcurrentHashMap.newKeySet();
     private final Set<Integer> hiddenDisplays = ConcurrentHashMap.newKeySet();
     /** Ids of the bone displays of every marked model: Geyser never creates those entities (see {@link #swap}). */
-    private final Set<Integer> boneUnion = ConcurrentHashMap.newKeySet();
+    private final Map<String, Set<Integer>> boneUnion = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicInteger cancelled = new java.util.concurrent.atomic.AtomicInteger();
-    private volatile boolean defined;
+    private volatile boolean defined, fired;
     private volatile int spawned, events, matched;
     /** Told on a session's thread when a model entity spawned: its bone displays are checked again. */
     private volatile java.util.function.Consumer<org.geysermc.geyser.session.GeyserSession> spawnListener = session -> { };
@@ -85,6 +106,17 @@ public final class EntityModelBridge implements AutoCloseable {
     }
 
     public EntityModelBridge(Object owner, EntityModelCatalog catalog, Logger logger) {
+        this(owner, catalog, logger, DIRECT, null);
+    }
+
+    /**
+     * @param late when not null, read again when Geyser defines its entities (the proxy's pool is known only then); nothing can
+     *             be added after that
+     */
+    public EntityModelBridge(Object owner, EntityModelCatalog catalog, Logger logger, Scoping scoping,
+                             java.util.function.Supplier<EntityModelCatalog> late) {
+        this.scoping = scoping;
+        this.late = late;
         this.catalog = catalog;
         this.logger = logger;
         this.registrar = EventRegistrar.of(owner);
@@ -94,6 +126,14 @@ public final class EntityModelBridge implements AutoCloseable {
     }
 
     private void define(GeyserDefineEntitiesEvent event) {
+        fired = true;
+        if (late != null) {
+            try {
+                catalog = late.get();
+            } catch (RuntimeException failure) {
+                logger.warning("Entity models: the model pool could not be read (" + failure.getMessage() + "); models stay in display mode.");
+            }
+        }
         int count = 0;
         for (EntityModelCatalog.Model model : catalog.models().values()) {
             try {
@@ -129,6 +169,45 @@ public final class EntityModelBridge implements AutoCloseable {
         }
     }
 
+    /** Whether Geyser has asked for entity definitions yet (it does once, when it starts). */
+    public boolean fired() { return fired; }
+
+    /** The model ids Geyser has definitions and properties for. */
+    public Set<String> definedIds() { return Set.copyOf(properties.keySet()); }
+
+    /**
+     * Removes the model entities a session still has from a backend it no longer plays on. Geyser keeps a session's entities across
+     * a proxy server switch, so the old backend's models would stay in the new world; their records and Bedrock entities go.
+     * Returns how many were removed.
+     */
+    public int reap() {
+        int n = 0;
+        for (Live l : live) {
+            if (!l.entity.isValid()) {
+                live.remove(l);
+                continue;
+            }
+            String now = scoping.scope(l.entity.getSession());
+            if (now != null && now.equals(l.entry.scope)) continue;
+            live.remove(l);
+            n++;
+            org.geysermc.geyser.session.GeyserSession session = l.entity.getSession();
+            session.ensureInEventLoop(() -> {
+                try {
+                    session.getEntityCache().removeEntity(l.entity);
+                } catch (RuntimeException failure) {
+                    logger.log(java.util.logging.Level.WARNING, "A model entity of another server could not be removed", failure);
+                }
+            });
+        }
+        return n;
+    }
+
+    /** Forgets the Bedrock entities of a session that left (nothing is sent to it any more). */
+    public void dropSession(GeyserConnection connection) {
+        live.removeIf(l -> l.entity.getSession() == connection || !l.entity.isValid());
+    }
+
     /** Whether Geyser has started with definitions for these models (they cannot be added later). */
     public boolean defined() { return defined; }
 
@@ -148,16 +227,39 @@ public final class EntityModelBridge implements AutoCloseable {
      * Shows this Java entity with the model's entity for Bedrock players. Call before the entity reaches a viewer
      * (the swap happens when Geyser spawns it); a viewer that already sees it keeps the old shape until it respawns.
      */
+    @Override
     public void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
-        marked.put(uuid, new Entry(modelId, provider, key, frame));
+        mark(LOCAL, uuid, modelId, provider, key, frame);
+    }
+
+    /** A mark that exists already for the same model only takes the new frame (the live entities keep their link to it). */
+    public void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
+        marked.compute(new Key(scope, uuid), (k, old) -> {
+            if (old != null && old.modelId.equals(modelId)) {
+                old.frame = frame;
+                return old;
+            }
+            if (old != null) bonesOf(scope).removeAll(old.bones);
+            return new Entry(scope, modelId, provider, key, frame);
+        });
+    }
+
+    private Set<Integer> bonesOf(String scope) {
+        return boneUnion.computeIfAbsent(scope, s -> ConcurrentHashMap.newKeySet());
     }
 
     /** Back to the normal translation (display mode): for entities Geyser spawns from now on, and respawned as such for viewers who have it. */
+    @Override
     public void unmark(UUID uuid, int javaId) {
-        Entry entry = marked.remove(uuid);
-        if (entry != null) boneUnion.removeAll(entry.bones);
+        unmark(LOCAL, uuid, javaId);
+    }
+
+    public void unmark(String scope, UUID uuid, int javaId) {
+        Entry entry = marked.remove(new Key(scope, uuid));
+        if (entry != null) bonesOf(scope).removeAll(entry.bones);
         if (entry == null || javaId < 0) return;
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
+            if (!scope.equals(scoping.scope(connection))) continue;
             connection.entities().entityByJavaId(javaId).thenAccept(entity -> {
                 if (!(entity instanceof org.geysermc.geyser.entity.type.Entity internal)) return;
                 if (!entity.definition().identifier().toString().equals(entry.modelId)) return;
@@ -212,21 +314,52 @@ public final class EntityModelBridge implements AutoCloseable {
     }
 
     /** The model is gone together with its entities: drop the mark without respawning anything. */
+    @Override
     public void forget(UUID uuid) {
-        Entry entry = marked.remove(uuid);
-        if (entry != null) boneUnion.removeAll(entry.bones);
+        forget(LOCAL, uuid);
     }
 
-    public boolean isMarked(UUID uuid) { return marked.containsKey(uuid); }
+    public void forget(String scope, UUID uuid) {
+        Entry entry = marked.remove(new Key(scope, uuid));
+        if (entry != null) bonesOf(scope).removeAll(entry.bones);
+    }
+
+    /** Drops every mark of a scope (the backend's state is gone: its last Bedrock viewer left, or it restarted). Live entities are untouched. */
+    public int clear(String scope) {
+        int n = 0;
+        for (var it = marked.entrySet().iterator(); it.hasNext();) {
+            if (it.next().getKey().scope().equals(scope)) {
+                it.remove();
+                n++;
+            }
+        }
+        boneUnion.remove(scope);
+        return n;
+    }
+
+    public boolean isMarked(UUID uuid) { return marked.containsKey(new Key(LOCAL, uuid)); }
     public int marked() { return marked.size(); }
 
+    /** Marks per scope (diagnostics). */
+    public Map<String, Integer> markedByScope() {
+        Map<String, Integer> counts = new java.util.TreeMap<>();
+        for (Key k : marked.keySet()) counts.merge(k.scope(), 1, Integer::sum);
+        return counts;
+    }
+
     /** The Java entity ids of the model's bone displays (they are hidden for sessions that show the model as an entity). */
+    @Override
     public void bones(UUID uuid, java.util.Set<Integer> ids) {
-        Entry entry = marked.get(uuid);
+        bones(LOCAL, uuid, ids);
+    }
+
+    public void bones(String scope, UUID uuid, java.util.Set<Integer> ids) {
+        Entry entry = marked.get(new Key(scope, uuid));
         if (entry == null || entry.bones.equals(ids)) return;
-        boneUnion.removeAll(entry.bones);
+        Set<Integer> union = bonesOf(scope);
+        union.removeAll(entry.bones);
         entry.bones = ids;
-        boneUnion.addAll(ids);
+        union.addAll(ids);
         for (var l : live) if (l.entry == entry) spawnListener.accept(l.entity.getSession());
     }
 
@@ -234,8 +367,13 @@ public final class EntityModelBridge implements AutoCloseable {
      * The model plugin sent its entity data again (BetterModel re-creates its trackers on a reload and hides the base entity
      * again): clear the invisible flag of this model's Bedrock entities a few times, as at spawn.
      */
+    @Override
     public void reveal(UUID uuid) {
-        Entry entry = marked.get(uuid);
+        reveal(LOCAL, uuid);
+    }
+
+    public void reveal(String scope, UUID uuid) {
+        Entry entry = marked.get(new Key(scope, uuid));
         if (entry == null) return;
         for (Live l : live) {
             if (l.entry != entry) continue;
@@ -247,7 +385,7 @@ public final class EntityModelBridge implements AutoCloseable {
 
     /** Seat offset of the model's mount bone for riders (blocks, relative to the entity). */
     public void seat(UUID uuid, Vector3f offset) {
-        Entry entry = marked.get(uuid);
+        Entry entry = marked.get(new Key(LOCAL, uuid));
         if (entry != null) entry.seat = offset;
     }
 
@@ -255,18 +393,21 @@ public final class EntityModelBridge implements AutoCloseable {
 
     private void swap(ServerSpawnEntityEvent event) {
         events++;
-        if (boneUnion.contains(event.entityId())) {
+        String scope = scoping.scope(event.connection());
+        if (scope == null) return;
+        Set<Integer> bonesHere = boneUnion.get(scope);
+        if (bonesHere != null && bonesHere.contains(event.entityId()) && shows(event.connection(), scope, event.entityId())) {
             // A bone display of a model shown as one entity: nothing to draw, so Geyser does not even create it (a model has
             // ~25 of them; every one costs the session thread time, and a stalled session thread is what floods the server).
             event.setCancelled(true);
             cancelled.incrementAndGet();
             return;
         }
-        Entry entry = marked.get(event.uuid());
+        Entry entry = marked.get(new Key(scope, event.uuid()));
         if (entry == null) return;
         matched++;
         CustomEntityDefinition definition = definitions.get(entry.modelId);
-        if (definition == null || !properties.containsKey(entry.modelId)) return;
+        if (definition == null || !properties.containsKey(entry.modelId) || !scoping.usable(event.connection(), entry.modelId)) return;
         event.definition(definition);
         event.preSpawnConsumer(entity -> {
             ModelFrame frame = entry.frame;
@@ -330,8 +471,13 @@ public final class EntityModelBridge implements AutoCloseable {
      * Sends a new frame to every Bedrock viewer of the entity: the properties that changed, the scale and hitbox when
      * they changed. {@code full} resends everything (a periodic safety net for a viewer that joined between frames).
      */
+    @Override
     public void update(int javaId, UUID uuid, ModelFrame frame, boolean full) {
-        Entry entry = marked.get(uuid);
+        update(LOCAL, javaId, uuid, frame, full);
+    }
+
+    public void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full) {
+        Entry entry = marked.get(new Key(scope, uuid));
         if (entry == null) return;
         ModelFrame previous = entry.sent;
         entry.frame = frame;
@@ -343,10 +489,11 @@ public final class EntityModelBridge implements AutoCloseable {
             return;
         }
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
+            if (!scope.equals(scoping.scope(connection))) continue;
             connection.entities().entityByJavaId(javaId).thenAccept(entity -> {
                 if (entity == null) return;
                 if (!entity.definition().identifier().toString().equals(entry.modelId)) {
-                    promote(entity, entry, frame);
+                    if (scoping.usable(connection, entry.modelId)) promote(entity, entry, frame);
                     return;
                 }
                 if (body) {
@@ -380,6 +527,17 @@ public final class EntityModelBridge implements AutoCloseable {
                 }, delay, TimeUnit.MILLISECONDS);
             }
         });
+    }
+
+    /** Whether this session will show the model that owns bone display {@code displayId} as an entity (always, for a Geyser on the backend). */
+    private boolean shows(GeyserConnection connection, String scope, int displayId) {
+        if (scoping == DIRECT) return true;
+        for (Entry entry : marked.values()) {
+            if (entry.scope.equals(scope) && entry.bones.contains(displayId)) {
+                return definitions.containsKey(entry.modelId) && properties.containsKey(entry.modelId) && scoping.usable(connection, entry.modelId);
+            }
+        }
+        return false;
     }
 
     // ---- display suppression (Geyser thread) ----
