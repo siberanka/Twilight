@@ -4,6 +4,7 @@
  */
 package com.siberanka.twilight.proxy;
 
+import com.siberanka.twilight.integration.model.EntityModelCatalog;
 import com.siberanka.twilight.integration.model.ModelFrame;
 import com.siberanka.twilight.integration.model.ModelWire;
 
@@ -49,6 +50,7 @@ final class ModelMirror {
         final int javaId;
         Map<String, Number> values;
         float scale, width, height;
+        long renewed;
 
         Mark(String modelId, int javaId, ModelFrame frame) {
             this.modelId = modelId;
@@ -66,21 +68,123 @@ final class ModelMirror {
 
     static final int MAX_MARKS_PER_SERVER = 8192, MAX_SERVERS = 256, OPS_PER_SECOND = 6000;
 
+    private static final long LEASE_MILLIS = 65_000, PUBLISHER_LEASE_MILLIS = 15_000;
+    private static final int REVISION_WINDOW = 65_536;
+    private static final class Publisher {
+        long epoch, latest, floor, lastState;
+        final java.util.NavigableSet<Long> received = new java.util.TreeSet<>();
+        final Map<UUID, Long> revisions = new HashMap<>();
+    }
+
+    private final Map<String, Publisher> publishers = new HashMap<>();
+    private final Function<String, EntityModelCatalog.Model> schema;
     private final Target target;
     /** The reason a model cannot be shown (null: it can), by model id. */
     private final Function<String, String> refuse;
     private final java.util.function.Consumer<Refusal> refused;
     private final LongSupplier clock;
+    private final long started;
     private final Map<String, Map<UUID, Mark>> marks = new ConcurrentHashMap<>();
     private final Map<String, long[]> windows = new ConcurrentHashMap<>();
     private final Map<String, Integer> refusals = new ConcurrentHashMap<>();
     private volatile long applied, dropped;
 
-    ModelMirror(Target target, Function<String, String> refuse, java.util.function.Consumer<Refusal> refused, LongSupplier clock) {
+    ModelMirror(Target target, Function<String, EntityModelCatalog.Model> schema, Function<String, String> refuse, java.util.function.Consumer<Refusal> refused, LongSupplier clock) {
         this.target = target;
+        this.schema = schema;
         this.refuse = refuse;
         this.refused = refused;
         this.clock = clock;
+        this.started = clock.getAsLong();
+    }
+
+    synchronized boolean apply(String server, ModelWire.State state, long signedAt) {
+        String scope = server.toLowerCase(java.util.Locale.ROOT);
+        if (signedAt < started || state.epoch() > signedAt || (!publishers.containsKey(scope) && publishers.size() >= MAX_SERVERS)) return false;
+        Publisher publisher = publishers.computeIfAbsent(scope, ignored -> new Publisher());
+        if (state.epoch() < publisher.epoch) return false;
+        if (state.epoch() > publisher.epoch) {
+            if (publisher.epoch != 0) clear(scope);
+            publisher = new Publisher();
+            publisher.epoch = state.epoch();
+            publishers.put(scope, publisher);
+        }
+        long revision = state.revision();
+        if (revision <= publisher.floor || !publisher.received.add(revision)) return false;
+        publisher.latest = Math.max(publisher.latest, revision);
+        long floor = Math.max(publisher.floor, publisher.latest - REVISION_WINDOW);
+        if (floor > publisher.floor) {
+            publisher.floor = floor;
+            publisher.received.headSet(floor, true).clear();
+        }
+        var ops = new java.util.ArrayList<ModelWire.Op>();
+        Map<UUID, Integer> markedInBatch = new HashMap<>();
+        Map<UUID, Mark> table = marks.getOrDefault(scope, Map.of());
+        for (ModelWire.Op op : state.ops()) {
+            UUID uuid = op.uuid();
+            if (op instanceof ModelWire.Heartbeat) {
+                ops.add(op);
+            } else if (uuid == null) {
+                if (revision == publisher.latest) {
+                    publisher.floor = revision;
+                    publisher.received.clear();
+                    publisher.revisions.clear();
+                    ops.add(op);
+                }
+            } else if (revision >= publisher.revisions.getOrDefault(uuid, 0L)) {
+                // The pre-track baseline may travel on a different player connection. A delta
+                // that cannot be applied must not prevent that baseline from arriving later.
+                if (op instanceof ModelWire.Frame || op instanceof ModelWire.Bones || op instanceof ModelWire.Reveal) {
+                    Mark baseline = table.get(uuid);
+                    int javaId = markedInBatch.getOrDefault(uuid, baseline == null ? -1 : baseline.javaId);
+                    if (javaId < 0 || op instanceof ModelWire.Frame frame && frame.javaId() != javaId) continue;
+                } else if (op instanceof ModelWire.Mark mark) {
+                    markedInBatch.put(uuid, mark.javaId());
+                }
+                publisher.revisions.put(uuid, revision);
+                ops.add(op);
+            }
+        }
+        if (publisher.revisions.size() > REVISION_WINDOW) {
+            publisher.floor = publisher.latest;
+            publisher.received.clear();
+            publisher.revisions.clear();
+            clear(scope);
+            return false;
+        }
+        if (publisher.revisions.size() > MAX_MARKS_PER_SERVER * 2) {
+            long cutoff = publisher.floor;
+            publisher.revisions.values().removeIf(value -> value <= cutoff);
+        }
+        if (ops.isEmpty() || !apply(scope, ops)) return false;
+        publisher.lastState = clock.getAsLong();
+        return true;
+    }
+
+    private boolean valid(String modelId, Map<String, Number> values) {
+        EntityModelCatalog.Model model = schema.apply(modelId);
+        if (model == null) return false;
+        for (var entry : values.entrySet()) {
+            var prop = model.property(entry.getKey());
+            Number value = entry.getValue();
+            double number = value.doubleValue();
+            if (prop == null || !Double.isFinite(number) || number < prop.min() || number > prop.max()) return false;
+            if (prop.decimal() ? !(value instanceof Float) : !(value instanceof Integer) || Math.abs(number) > (1 << 24)) return false;
+        }
+        return true;
+    }
+
+    synchronized void expire() {
+        long now = clock.getAsLong();
+        publishers.forEach((scope, publisher) -> {
+            if (marks.containsKey(scope) && now - publisher.lastState > PUBLISHER_LEASE_MILLIS) clear(scope);
+        });
+        marks.forEach((scope, table) -> table.entrySet().removeIf(entry -> {
+            Mark mark = entry.getValue();
+            if (now - mark.renewed <= LEASE_MILLIS) return false;
+            target.unmark(scope, entry.getKey(), mark.javaId);
+            return true;
+        }));
     }
 
     /** Applies a decoded body from {@code server}; false when it was dropped for exceeding the rate limit. */
@@ -101,12 +205,15 @@ final class ModelMirror {
         Map<UUID, Mark> table = marks.computeIfAbsent(scope, s -> new ConcurrentHashMap<>());
         for (ModelWire.Op op : ops) {
             switch (op) {
+                case ModelWire.Heartbeat ignored -> { }
                 case ModelWire.Reset ignored -> {
+                    restoreDisplays(scope, table);
                     table.clear();
                     target.clear(scope);
                 }
                 case ModelWire.Mark m -> {
                     String why = refuse.apply(m.modelId());
+                    if (why == null && !valid(m.modelId(), m.frame().values())) why = "invalid-properties";
                     if (why != null) {
                         refusals.merge(why, 1, Integer::sum);
                         refused.accept(new Refusal(scope, why, m.modelId()));
@@ -123,13 +230,14 @@ final class ModelMirror {
                     Mark old = table.get(m.uuid());
                     if (old != null && !old.modelId.equals(m.modelId())) target.unmark(scope, m.uuid(), old.javaId);
                     Mark mark = new Mark(m.modelId(), m.javaId(), m.frame());
+                    mark.renewed = now;
                     table.put(m.uuid(), mark);
                     target.mark(scope, m.uuid(), m.modelId(), m.provider(), m.key(), mark.frame());
                     target.update(scope, mark.javaId, m.uuid(), mark.frame(), true);
                 }
                 case ModelWire.Frame f -> {
                     Mark mark = table.get(f.uuid());
-                    if (mark == null) continue;
+                    if (mark == null || mark.javaId != f.javaId() || !valid(mark.modelId, f.values())) continue;
                     if (f.full()) mark.values = new HashMap<>(f.values());
                     else mark.values.putAll(f.values());
                     if (f.body()) {
@@ -144,7 +252,7 @@ final class ModelMirror {
                 }
                 case ModelWire.Unmark u -> {
                     Mark old = table.remove(u.uuid());
-                    if (old != null) target.unmark(scope, u.uuid(), u.javaId());
+                    if (old != null) target.unmark(scope, u.uuid(), old.javaId);
                 }
                 case ModelWire.Forget f -> {
                     if (table.remove(f.uuid()) != null) target.forget(scope, f.uuid());
@@ -163,8 +271,13 @@ final class ModelMirror {
         String scope = server.toLowerCase(java.util.Locale.ROOT);
         Map<UUID, Mark> table = marks.remove(scope);
         windows.remove(scope);
+        restoreDisplays(scope, table);
         int n = target.clear(scope);
         return Math.max(n, table == null ? 0 : table.size());
+    }
+
+    private void restoreDisplays(String scope, Map<UUID, Mark> table) {
+        if (table != null) table.forEach((uuid, mark) -> target.unmark(scope, uuid, mark.javaId));
     }
 
     Set<String> servers() {

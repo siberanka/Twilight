@@ -51,12 +51,21 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
 
     @Override public void moveRelativeRaw(double x, double y, double z, float yaw, float pitch,
                                           float headYaw, boolean onGround) {
-        super.moveRelativeRaw(x, y, z, yaw, pitch, yaw, onGround);
+        if (actor.withheld()) moveAbsoluteRaw(getPosition().add(x, y, z), yaw, pitch, yaw, onGround, false);
+        else super.moveRelativeRaw(x, y, z, yaw, pitch, yaw, onGround);
     }
 
     @Override public void moveAbsoluteRaw(Vector3f position, float yaw, float pitch, float headYaw,
                                           boolean onGround, boolean teleported) {
-        super.moveAbsoluteRaw(position, yaw, pitch, yaw, onGround, teleported);
+        if (actor.withheld()) {
+            setPosition(position);
+            setYaw(yaw);
+            setPitch(pitch);
+            setHeadYaw(yaw);
+            setOnGround(onGround);
+        } else {
+            super.moveAbsoluteRaw(position, yaw, pitch, yaw, onGround, teleported);
+        }
     }
 
     @Override public void updateHeadLookRotation(float headYaw) {
@@ -102,31 +111,68 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
         return billboard | (dropped ? 4 : 0) | (light + 1) << 3;
     }
 
-    private ItemStack boneStack;
+    private String modelScope;
+    private final DisplayActor actor = new DisplayActor();
 
-    /** The item again: a model bone is hidden or shown as its model starts or stops being an entity. */
+    @Override public void spawnEntity() {
+        modelScope = bridge.track(this);
+        actor.initialize(bridge.variants(session).isEmpty() || bridge.suppresses(this, modelScope));
+        if (actor.withheld()) {
+            setValid(true);
+            bridge.displayWithheld();
+        } else {
+            super.spawnEntity();
+        }
+    }
+
+    @Override public void despawnEntity() {
+        bridge.forget(this);
+        if (actor.withheld()) setValid(false);
+        else super.despawnEntity();
+    }
+
+    boolean current() {
+        return isValid() && bridge.sameScope(this, modelScope)
+                && session.getEntityCache().getEntityByJavaId(javaId()) == this;
+    }
+
+    boolean prune() {
+        if (current()) return false;
+        if (isValid() && session.getEntityCache().getEntityByJavaId(javaId()) == this) {
+            actor.reconcile(true, true, geyserId(), session::sendUpstreamPacket, () -> {});
+        }
+        return true;
+    }
+
+    /** Changes only the Bedrock actor. The Java display keeps its identity, metadata and mount graph. */
     void recheck() {
-        if (boneStack == null) return;
-        item(boneStack);
-        request();
+        actor.reconcile(current(), bridge.variants(session).isEmpty() || bridge.suppresses(this, modelScope), geyserId(), packet -> {
+            session.sendUpstreamPacket(packet);
+            bridge.displayRemoved();
+        }, () -> {
+            poseDirty = true;
+            flush(0, true);
+            super.spawnEntity();
+        });
+    }
+
+    @Override public void addAdditionalSpawnData(org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket packet) {
+        super.addAdditionalSpawnData(packet);
+        Entity vehicle = getVehicle();
+        if (vehicle == null || !vehicle.isValid()) return;
+        int seat = vehicle.getPassengers().indexOf(this);
+        if (seat < 0) return;
+        var type = seat == 0 ? org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData.Type.RIDER
+                : org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData.Type.PASSENGER;
+        packet.getEntityLinks().add(new org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData(
+                vehicle.geyserId(), geyserId(), type, false, false, 0f));
     }
 
     void item(ItemStack stack) {
         DisplayIndex.Variant selected = null;
-        boneStack = null;
         tint = 0;
         if (stack != null && stack.getAmount() > 0) {
             tint = DisplayTint.encode(DisplayItems.tint(stack));
-            String boneModel = DisplayItems.itemModel(stack);
-            if (DisplayItems.modelBone(boneModel)) {
-                boneStack = stack;
-                bridge.boneDisplay(this);
-                if (bridge.entityModelHides(session, javaId())) {
-                    // The model shows as a Bedrock entity: this bone would draw it twice.
-                    show(null);
-                    return;
-                }
-            }
             if (!bridge.modelBones() && DisplayItems.modelBone(DisplayItems.itemModel(stack))) {
                 // Another extension (GeyserModelEngine) draws this model: its bones stay invisible here.
                 show(null);
@@ -223,6 +269,7 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
     }
 
     @Override public void updateBedrockMetadata() {
+        if (actor.withheld()) return;
         if (dirty) request();
         super.updateBedrockMetadata();
     }
@@ -241,7 +288,7 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
         bridge.queue(session).mark(slot, distance);
     }
 
-    @Override public boolean alive() { return isValid(); }
+    @Override public boolean alive() { return current(); }
 
     /**
      * Sends what differs from what the client has: the item and its display transform together, the style and tint,
@@ -249,6 +296,10 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
      * over the tick's budget): its interpolation then lasts at least that long, so the motion stays continuous.
      */
     @Override public boolean flush(int lagTicks) {
+        return !actor.withheld() && !bridge.variants(session).isEmpty() && flush(lagTicks, false);
+    }
+
+    private boolean flush(int lagTicks, boolean respawn) {
         long now = System.nanoTime();
         boolean posed = false, poseChanged = false;
         if (poseDirty) {
@@ -267,7 +318,7 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
             timing.update(durationTicks, delayTicks, now);
         }
         float seconds = timing.seconds(), delay = timing.delay(now);
-        boolean sendTiming = poseChanged || timingDirty;
+        boolean sendTiming = poseChanged || timingDirty || respawn;
         if (poseChanged && lagTicks > 1 && seconds > 0) {
             seconds = Math.min(3600f, Math.max(seconds, lagTicks * TICK_SECONDS));
             delay = Math.max(delay, 0f);
@@ -290,24 +341,26 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
         boolean appearanceChanged = packed != sentAppearance, styleChanged = style != sentStyle, tintChanged = tint != sentTint;
         if (!appearanceChanged && !contextChanged && !styleChanged && !tintChanged && !sendTiming) return false;
 
-        boolean newPose = poseChanged, newContext = contextChanged;
+        boolean newPose = respawn || posed && poseChanged;
+        boolean newContext = contextChanged || respawn;
+        float[] outgoingPose = posed ? wire : sentTo;
         float newSeconds = seconds, newDelay = delay;
         int revision = 0;
         if (sendTiming) {
             sequence = (sequence + 1) % SEQUENCES;
-            revision = sequence * 2 + (poseChanged ? 1 : 0);
+            revision = DisplayActor.revision(sequence, newPose);
         }
         int newRevision = revision;
         // The transform and the item change together, so the client never shows one with the other's values.
         updatePropertiesBatched(batch -> {
-            if (appearanceChanged) batch.update(bridge.appearance, packed);
+            if (respawn || appearanceChanged) batch.update(bridge.appearance, packed);
             if (newContext) for (int i = 0; i < 9; i++) batch.update(bridge.context[i], source[offset + i]);
-            if (styleChanged && bridge.style != null) batch.update(bridge.style, style);
-            if (tintChanged && bridge.tint != null) batch.update(bridge.tint, tint);
+            if ((respawn || styleChanged) && bridge.style != null) batch.update(bridge.style, style);
+            if ((respawn || tintChanged) && bridge.tint != null) batch.update(bridge.tint, tint);
             if (sendTiming) {
-                if (newPose) for (int i = 0; i < DisplayWire.SIZE; i++) if (wire[i] != sentTo[i]) batch.update(bridge.to[i], wire[i]);
-                if (newSeconds != sentSeconds) batch.update(bridge.seconds, newSeconds);
-                if (newDelay != sentDelay) batch.update(bridge.delay, newDelay);
+                if (newPose) for (int i = 0; i < DisplayWire.SIZE; i++) if (respawn || wire[i] != sentTo[i]) batch.update(bridge.to[i], outgoingPose[i]);
+                if (respawn || newSeconds != sentSeconds) batch.update(bridge.seconds, newSeconds);
+                if (respawn || newDelay != sentDelay) batch.update(bridge.delay, newDelay);
                 batch.update(bridge.revision, newRevision);
             }
         }, false);
@@ -317,6 +370,7 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
             sentSeconds = seconds;
             sentDelay = delay;
         }
+        dirty = false;
         sentAppearance = packed;
         sentStyle = style;
         sentTint = tint;

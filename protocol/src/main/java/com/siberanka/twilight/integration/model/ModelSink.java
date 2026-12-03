@@ -38,5 +38,5 @@ public interface ModelSink {
 
     String spawnStats();
 
-    int hiddenDisplays();
+    int removedDisplays();
 }

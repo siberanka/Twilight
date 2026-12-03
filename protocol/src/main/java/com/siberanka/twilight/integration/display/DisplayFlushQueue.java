@@ -92,7 +92,7 @@ final class DisplayFlushQueue {
         if (slot.queued) return;
         long tick = ticks.getAsLong();
         refill(tick);
-        if (spent < budget && slot.lastFlush + interval(distanceSquared) <= tick) {
+        if (pending.isEmpty() && spent < budget && slot.lastFlush + interval(distanceSquared) <= tick) {
             send(slot, tick);
             return;
         }
@@ -144,7 +144,7 @@ final class DisplayFlushQueue {
         }
         int room = Math.max(0, budget - spent);
         if (candidates.size() > room) {
-            candidates.sort(Comparator.<Slot>comparingInt(slot -> tier(slot.distanceSquared)).thenComparingLong(slot -> slot.waitingSince));
+            candidates.sort(Comparator.<Slot>comparingInt(slot -> tick - slot.waitingSince >= MAX_LAG ? -1 : tier(slot.distanceSquared)).thenComparingLong(slot -> slot.waitingSince));
             spare.addAll(candidates.subList(room, candidates.size()));
             candidates.subList(room, candidates.size()).clear();
         }

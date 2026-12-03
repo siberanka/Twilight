@@ -21,6 +21,8 @@ public interface ModelSource {
      */
     default void resend(Entity entity, java.util.UUID viewer) {}
 
+    default void unlisten() {}
+
     /** Reports entities that gain or lose a model, on the server thread. */
     void listen(org.bukkit.plugin.Plugin owner, Consumer<Entity> added, Consumer<Entity> removed);
 }

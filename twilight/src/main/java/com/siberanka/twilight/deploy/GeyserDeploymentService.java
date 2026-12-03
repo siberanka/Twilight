@@ -181,7 +181,7 @@ public final class GeyserDeploymentService {
         return liveDisplayVariants ? "custom items, blocks or player heads" : "custom items, blocks, display variants or player heads";
     }
 
-    private static final String DISPLAY_INDEX_KEY = "packs/twilight.zip!twilight/display-index-v2.json";
+    private static final String DISPLAY_INDEX_KEY = "packs/twilight.zip!twilight/display-index-v3.json";
 
     private void captureStartupMappings(Path geyser) throws IOException {
         if (!startupMappings.containsKey(geyser)) startupMappings.put(geyser, mappingHashes(geyser));
@@ -201,7 +201,7 @@ public final class GeyserDeploymentService {
         Path pack = geyser.resolve("packs/twilight.zip");
         if (Files.isRegularFile(pack)) try (ZipFile zip = new ZipFile(pack.toFile())) {
             // Display variants, custom blocks and player heads are registered when Geyser starts, like item mappings.
-            for (String registered : java.util.List.of("twilight/display-index-v2.json", "twilight/geyser_blocks.json",
+            for (String registered : java.util.List.of("twilight/display-index-v3.json", "twilight/geyser_blocks.json",
                     com.siberanka.twilight.geyser.CustomSkulls.PATH)) {
                 var entry = zip.getEntry(registered);
                 if (entry != null) try (InputStream input = zip.getInputStream(entry)) {

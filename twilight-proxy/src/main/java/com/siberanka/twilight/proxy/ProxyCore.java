@@ -1160,6 +1160,9 @@ public final class ProxyCore implements TwilightProxyApi {
         if (shown != null) {
             shown.switched(player);
             platform.later(shown::connected, 1_000);
+        } else {
+            ProxyRuntime bedrock = runtime;
+            if (bedrock != null) bedrock.displayScopeChanged(player);
         }
         boolean first = seated.size() < MAX_TRACKED && seated.add(player);
         Switches.Connected state = switches.connected(xuid.get(), server, now);
@@ -1315,7 +1318,9 @@ public final class ProxyCore implements TwilightProxyApi {
         ProxyModels shown = models;
         lines = new java.util.ArrayList<>(lines);
         if (shown != null) lines.addAll(shown.report(restartPending));
-        else lines.add("Entity models: off (bedrock.entity-models: false, or unavailable for this Geyser build).");
+        else if (config != null && !config.entityModels()) lines.add("Entity models: disabled (bedrock.entity-models: false).");
+        else if (running == null) lines.add("Entity models: waiting for the Geyser runtime.");
+        else lines.add("Entity models: unavailable (the Geyser model integration could not start).");
         try {
             Path report = platform.dataDirectory().resolve("reports/diagnostics.txt");
             Files.createDirectories(report.getParent());

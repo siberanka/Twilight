@@ -25,10 +25,22 @@ public final class AnimationConverter {
     /** How long before the next keyframe a step holds its value. */
     static final double STEP_EPSILON = 0.001;
 
-    /** Thrown for an animation that cannot be converted; the converter drops that animation (or the model). */
+    /** Thrown for an animation that cannot be converted; the model stays in display mode. */
     public static final class Unsupported extends Exception {
         public Unsupported(String reason) {
             super(reason, null, false, false);
+        }
+    }
+
+    private static final double MAX_SECONDS = 3600;
+    private static final int MAX_SAMPLES = 100_000;
+
+    static final class Budget {
+        private int remaining = MAX_SAMPLES;
+
+        void take(int count) throws Unsupported {
+            remaining -= count;
+            if (remaining < 0) throw new Unsupported("animation-sample-limit");
         }
     }
 
@@ -36,6 +48,11 @@ public final class AnimationConverter {
 
     /** @param boneByKey animator key (group uuid) -> Bedrock bone name */
     public static JsonObject convert(BbModel.Animation animation, Map<String, String> boneByKey) throws Unsupported {
+        return convert(animation, boneByKey, new Budget());
+    }
+
+    static JsonObject convert(BbModel.Animation animation, Map<String, String> boneByKey, Budget budget) throws Unsupported {
+        if (!Double.isFinite(animation.length) || animation.length > MAX_SECONDS) throw new Unsupported("animation-time-limit");
         if (animation.expressions) throw new Unsupported("expression-keyframes");
         JsonObject out = new JsonObject();
         switch (animation.loop) {
@@ -49,6 +66,7 @@ public final class AnimationConverter {
                 for (var list : channels.values()) if (!list.isEmpty()) length = Math.max(length, list.get(list.size() - 1).time());
             }
         }
+        if (!Double.isFinite(length) || length > MAX_SECONDS) throw new Unsupported("animation-time-limit");
         out.addProperty("animation_length", length > 0 ? round(length) : 0.05);
         JsonObject bones = new JsonObject();
         for (Map.Entry<String, Map<String, List<BbModel.Keyframe>>> animator : animation.channels.entrySet()) {
@@ -56,7 +74,7 @@ public final class AnimationConverter {
             if (bone == null) continue;
             JsonObject target = bones.has(bone) ? bones.getAsJsonObject(bone) : new JsonObject();
             for (Map.Entry<String, List<BbModel.Keyframe>> channel : animator.getValue().entrySet()) {
-                target.add(channel.getKey(), channel(channel.getKey(), channel.getValue()));
+                target.add(channel.getKey(), channel(channel.getKey(), channel.getValue(), budget));
             }
             bones.add(bone, target);
         }
@@ -74,7 +92,13 @@ public final class AnimationConverter {
     }
 
     static JsonElement channel(String name, List<BbModel.Keyframe> keys) throws Unsupported {
+        return channel(name, keys, new Budget());
+    }
+
+    private static JsonElement channel(String name, List<BbModel.Keyframe> keys, Budget budget) throws Unsupported {
+        budget.take(keys.size());
         for (BbModel.Keyframe k : keys) {
+            if (!Double.isFinite(k.time()) || k.time() < 0 || k.time() > MAX_SECONDS) throw new Unsupported("animation-time-limit");
             if (!INTERPOLATIONS.contains(k.interpolation())) throw new Unsupported("unknown-interpolation:" + k.interpolation());
         }
         if (keys.size() == 1) return vector(space(name, keys.get(0).values()));
@@ -92,6 +116,7 @@ public final class AnimationConverter {
                 BbModel.Keyframe a = keys.get(i), b = keys.get(i + 1);
                 double span = b.time() - a.time();
                 int n = Math.max(2, (int) Math.ceil(span / SAMPLE_STEP));
+                budget.take(n + 1);
                 for (int j = 0; j <= n; j++) {
                     double t = a.time() + span * j / n;
                     samples.put(round(t), space(name, sample(keys, i, t)));
@@ -106,7 +131,10 @@ public final class AnimationConverter {
             points.put(round(k.time()), space(name, k.values()));
             if (k.interpolation().equals("step") && i + 1 < keys.size()) {
                 double held = round(keys.get(i + 1).time() - STEP_EPSILON);
-                if (held > round(k.time())) points.put(held, space(name, k.values()));
+                if (held > round(k.time())) {
+                    budget.take(1);
+                    points.put(held, space(name, k.values()));
+                }
             }
         }
         boolean smooth = catmull && !step;

@@ -124,17 +124,27 @@ class EntityAnimationTest {
     }
 
     @Test
-    void expressionKeyframesDropOnlyThatAnimationAndUnknownInterpolationFallsBack() {
+    void expressionKeyframesAndUnknownInterpolationFallBack() {
         String ok = BbFixture.keyframe("rotation", 0, "0", "0", "0", "linear") + "," + BbFixture.keyframe("rotation", 1, "10", "0", "0", "linear");
         String expression = BbFixture.keyframe("rotation", 0, "math.sin(query.anim_time)", "0", "0", "linear") + "," + BbFixture.keyframe("rotation", 1, "1", "0", "0", "linear");
         EntityModelConverter.Result r = model(BbFixture.animation("ok", "loop", 1, "g1", ok), BbFixture.animation("molang", "loop", 1, "g1", expression));
-        assertTrue(r.entity());
-        assertEquals(1, r.manifest().getAsJsonObject("stats").get("animations").getAsInt());
+        assertFalse(r.entity());
+        assertEquals("expression-keyframes", r.reason());
         assertTrue(r.notices().stream().anyMatch(n -> n.contains("molang") && n.contains("expression-keyframes")));
-        assertTrue(r.manifest().getAsJsonArray("animations").get(0).getAsJsonObject().has("dropped"));
 
         String odd = BbFixture.keyframe("rotation", 0, "0", "0", "0", "bounce") + "," + BbFixture.keyframe("rotation", 1, "1", "0", "0", "linear");
         assertEquals("unknown-interpolation:bounce", model(BbFixture.animation("odd", "loop", 1, "g1", odd)).reason());
+    }
+
+    @Test
+    void excessiveTimesAndCumulativeSamplesKeepTheModelInDisplayMode() {
+        String start = BbFixture.keyframe("rotation", 0, "0", "0", "0", "bezier");
+        String tooLate = BbFixture.keyframe("rotation", 100_000, "1", "0", "0", "linear");
+        assertEquals("animation-time-limit", model(BbFixture.animation("late", "loop", 1, "g1", start + "," + tooLate)).reason());
+        String end = BbFixture.keyframe("rotation", 3500, "1", "0", "0", "linear");
+        assertEquals("animation-sample-limit", model(
+                BbFixture.animation("first", "loop", 3500, "g1", start + "," + end),
+                BbFixture.animation("second", "loop", 3500, "g1", start + "," + end)).reason());
     }
 
     @Test

@@ -161,7 +161,7 @@ class ModelFramesTest {
         assertEquals(2, both.byKey("bear_black").size());
         assertEquals("twilight:m_def", EntityModelRuntime.preferred(both.byKey("bear_black"), "bettermodel", id -> true).id());
         assertEquals("twilight:m_abc", EntityModelRuntime.preferred(both.byKey("bear_black"), "modelengine", id -> true).id());
-        assertEquals("twilight:m_abc", EntityModelRuntime.preferred(both.byKey("bear_black"), "bettermodel", id -> id.equals("twilight:m_abc")).id(), "falls back to a defined one");
+        assertNull(EntityModelRuntime.preferred(both.byKey("bear_black"), "bettermodel", id -> id.equals("twilight:m_abc")));
         assertNull(EntityModelRuntime.preferred(both.byKey("bear_black"), "bettermodel", id -> false));
     }
 

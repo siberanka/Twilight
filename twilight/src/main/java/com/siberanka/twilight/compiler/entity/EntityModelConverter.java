@@ -249,6 +249,7 @@ public final class EntityModelConverter {
         List<String> keptNames = new ArrayList<>();
         JsonArray animationManifest = new JsonArray();
         Set<String> animationNames = new HashSet<>();
+        var animationBudget = new AnimationConverter.Budget();
         for (BbModel.Animation a : model.animations) {
             Map<String, String> targets = new LinkedHashMap<>();
             for (String key : a.channels.keySet()) {
@@ -260,17 +261,13 @@ public final class EntityModelConverter {
                 if (bone != null) targets.put(key, bone);
             }
             try {
-                JsonObject converted = AnimationConverter.convert(a, targets);
+                JsonObject converted = AnimationConverter.convert(a, targets, animationBudget);
                 kept.add(converted);
                 keptSource.add(a);
                 keptNames.add(unique(sanitize(a.name), animationNames));
             } catch (AnimationConverter.Unsupported unsupported) {
-                if (unsupported.getMessage().startsWith("unknown-interpolation")) return fallback(id, source, unsupported.getMessage(), notices);
-                notices.add("animation '" + a.name + "' dropped: " + unsupported.getMessage());
-                JsonObject dropped = new JsonObject();
-                dropped.addProperty("name", a.name);
-                dropped.addProperty("dropped", unsupported.getMessage());
-                animationManifest.add(dropped);
+                notices.add("animation '" + a.name + "': " + unsupported.getMessage());
+                return fallback(id, source, unsupported.getMessage(), notices);
             }
         }
 
@@ -282,7 +279,7 @@ public final class EntityModelConverter {
         PropertyPlanner.Plan plan = PropertyPlanner.plan(kept.size(), visible, shown);
         // The Bedrock property layout is part of the identity: a proxy's Geyser registers one definition per id for every backend,
         // so two backends whose blueprints at the same path differ never share an id (and so never a property layout).
-        hash = hash(namespace + "\n" + source + "\n" + plan.json());
+        hash = hash(namespace + "\n" + source + "\n" + plan.json() + "\n" + hash(bbmodel));
         id = "twilight:m_" + hash;
         description.addProperty("identifier", "geometry.tw_m_" + hash);
         String stem = "tw_m_" + hash;
@@ -689,11 +686,13 @@ public final class EntityModelConverter {
     }
 
     static String hash(String text) {
+        return hash(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String hash(byte[] content) {
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
-            StringBuilder out = new StringBuilder();
-            for (int i = 0; i < 5; i++) out.append(String.format("%02x", digest[i]));
-            return out.toString();
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(content);
+            return java.util.HexFormat.of().formatHex(digest, 0, 16);
         } catch (java.security.NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }

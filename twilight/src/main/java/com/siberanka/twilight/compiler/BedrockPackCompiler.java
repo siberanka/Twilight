@@ -623,7 +623,7 @@ public final class BedrockPackCompiler {
         var output = com.siberanka.twilight.compiler.entity.EntityModels.build("", sources);
         packFiles.putAll(output.files());
         var summary = output.summary();
-        notices.add("Entity models (experimental): " + summary.line());
+        notices.add("Entity models: " + summary.line());
         int shown = 0;
         for (String notice : summary.notices()) {
             if (++shown > 25) {

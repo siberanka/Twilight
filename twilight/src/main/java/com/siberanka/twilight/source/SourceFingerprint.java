@@ -20,6 +20,7 @@ public final class SourceFingerprint {
     public static String compute(List<ContentSource> sources, List<CustomItemDescriptor> runtimeItems,
                                  TwilightConfig config) throws IOException {
         MessageDigest digest = sha256();
+        token(digest, "display-contract=" + com.siberanka.twilight.integration.display.DisplayIndex.FORMAT);
         List<ContentSource> orderedSources = sources.stream()
                 .sorted(Comparator.comparingInt(ContentSource::priority)
                         .thenComparing(ContentSource::provider)

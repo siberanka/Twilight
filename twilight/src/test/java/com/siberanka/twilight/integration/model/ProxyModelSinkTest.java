@@ -17,7 +17,7 @@ class ProxyModelSinkTest {
     boolean carrier = true;
     final ProxyModelSink sink = new ProxyModelSink(EntityModelCatalog.EMPTY, body -> {
         if (!carrier) return false;
-        sent.add(ModelWire.decode(body));
+        sent.add(decode(body));
         return true;
     }, clock::get);
     final UUID viewer = UUID.randomUUID();
@@ -33,6 +33,10 @@ class ProxyModelSinkTest {
 
     long ops() {
         return sent.stream().mapToLong(List::size).sum();
+    }
+
+    private static List<ModelWire.Op> decode(byte[] body) {
+        return ModelWire.decodeState(body).ops();
     }
 
     @Test
@@ -132,6 +136,51 @@ class ProxyModelSinkTest {
     }
 
     @Test
+    void deletionSurvivesViewerGapAndTransportFailureAndShutdownSendsReset() {
+        proxyReady();
+        UUID id = UUID.randomUUID();
+        sink.mark(id, "twilight:m_known", "p", "k", frame(1));
+        sink.update(5, id, frame(1), true);
+        sink.flush();
+        sink.viewers(List.of());
+        sink.unmark(id, 5);
+        sink.flush();
+        sent.clear();
+        sink.viewers(List.of(viewer));
+        carrier = false;
+        sink.flush();
+        assertTrue(sent.isEmpty());
+        carrier = true;
+        sink.flush();
+        assertEquals(List.of(new ModelWire.Unmark(id, 5)), sent.getFirst());
+        sink.close();
+        assertEquals(List.of(new ModelWire.Reset()), sent.getLast());
+    }
+
+    @Test
+    void recursiveSplitsRespectBothCapsAndLeaveTheRestPending() {
+        proxyReady();
+        var bones = java.util.stream.IntStream.range(0, ModelWire.MAX_BONES).boxed().collect(java.util.stream.Collectors.toSet());
+        int count = 70;
+        for (int id = 0; id < count; id++) {
+            UUID uuid = UUID.randomUUID();
+            sink.mark(uuid, "twilight:m_known", "p", "k", frame(1));
+            sink.update(id, uuid, frame(1), true);
+            sink.bones(uuid, bones);
+        }
+        long marks = 0;
+        for (int tick = 0; tick < 10 && marks < count; tick++) {
+            sent.clear();
+            clock.addAndGet(1000);
+            sink.flush();
+            assertTrue(sent.size() <= ProxyModelSink.MAX_MESSAGES_PER_FLUSH);
+            assertTrue(sent.stream().allMatch(batch -> batch.size() <= ProxyModelSink.MAX_OPS_PER_MESSAGE));
+            marks += sent.stream().flatMap(List::stream).filter(ModelWire.Mark.class::isInstance).count();
+        }
+        assertEquals(count, marks);
+    }
+
+    @Test
     void staleStatementsFromTheProxyStopTheStream() {
         proxyReady();
         UUID e = UUID.randomUUID();
@@ -198,10 +247,9 @@ class ProxyModelSinkTest {
         sink.mark(e, "twilight:m_second", "p", "k2", frame(1));
         sink.update(5, e, frame(1), true);
         sink.flush();
-        var ops = sent.get(0);
-        assertInstanceOf(ModelWire.Unmark.class, ops.get(0));
-        assertInstanceOf(ModelWire.Mark.class, ops.get(1));
-        assertEquals("twilight:m_second", ((ModelWire.Mark) ops.get(1)).modelId());
+        assertInstanceOf(ModelWire.Unmark.class, sent.get(0).getFirst());
+        var mark = assertInstanceOf(ModelWire.Mark.class, sent.get(1).getFirst());
+        assertEquals("twilight:m_second", mark.modelId());
     }
 
     @Test
@@ -216,7 +264,8 @@ class ProxyModelSinkTest {
         sent.clear();
         clock.addAndGet(ProxyModelSink.REFRESH_MILLIS - 1);
         sink.flush();
-        assertEquals(0, ops(), "nothing before the refresh is due");
+        assertEquals(List.of(new ModelWire.Heartbeat()), sent.getFirst());
+        sent.clear();
         clock.addAndGet(2);
         sink.flush();
         assertEquals(2, ops(), "mark and bones again");
@@ -224,5 +273,86 @@ class ProxyModelSinkTest {
         sent.clear();
         sink.flush();
         assertEquals(0, ops(), "and then quiet again");
+    }
+
+    @Test
+    void trackingSendsBothOperationsOnTheViewersConnection() {
+        proxyReady();
+        UUID carrier = UUID.randomUUID();
+        sink.mark(carrier, "twilight:m_known", "modelengine", "bear", frame(7));
+        sink.bones(carrier, Set.of(9, 10));
+        sink.update(4, carrier, frame(7), true);
+        List<String> writes = new ArrayList<>();
+        assertTrue(sink.beforeTrack(viewer, UUID.randomUUID(), 9, (recipient, body) -> {
+            assertEquals(viewer, recipient);
+            var ops = decode(body);
+            assertEquals(List.of(new ModelWire.Mark(carrier, 4, "twilight:m_known", "modelengine", "bear", frame(7)),
+                    new ModelWire.Bones(carrier, Set.of(9, 10))), ops);
+            writes.add("mark and bones");
+            return true;
+        }));
+        writes.add("display spawn");
+        assertEquals(List.of("mark and bones", "display spawn"), writes);
+        assertTrue(sink.beforeTrack(viewer, carrier, -1, (recipient, body) -> fail("duplicate tracking send")));
+        assertFalse(sink.beforeTrack(UUID.randomUUID(), carrier, -1, (recipient, body) -> fail("unlisted viewer")));
+    }
+
+    @Test
+    void changingTheJavaIdPublishesANewBaselineForTheSameUuid() {
+        proxyReady();
+        UUID model = UUID.randomUUID();
+        sink.mark(model, "twilight:m_known", "modelengine", "bear", frame(7));
+        sink.update(4, model, frame(7), true);
+        sink.flush();
+        sent.clear();
+
+        sink.update(9, model, frame(7), false);
+        sink.flush();
+
+        assertEquals(new ModelWire.Mark(model, 9, "twilight:m_known", "modelengine", "bear", frame(7)),
+                sent.getFirst().getFirst());
+    }
+
+    @Test
+    void unencodableCarrierDoesNotBlockOtherModelsInTheBatch() {
+        proxyReady();
+        UUID bad = UUID.randomUUID(), good = UUID.randomUUID();
+        sink.mark(bad, "twilight:m_known", "modelengine", "a".repeat(ModelWire.MAX_NAME + 1), frame(1));
+        sink.update(1, bad, frame(1), true);
+        sink.mark(good, "twilight:m_known", "modelengine", "bear", frame(7));
+        sink.update(2, good, frame(7), true);
+
+        sink.flush();
+
+        assertEquals(List.of(List.of(new ModelWire.Mark(good, 2, "twilight:m_known", "modelengine", "bear", frame(7)),
+                new ModelWire.Bones(good, Set.of()))), sent);
+    }
+
+    @Test
+    void statusFollowsCurrentNegotiation() {
+        assertTrue(sink.report().getFirst().contains("waiting for proxy model capabilities"));
+        sink.viewers(List.of(viewer));
+        assertTrue(sink.report().getFirst().contains("no current proxy model definitions"));
+        proxyReady();
+        assertTrue(sink.report().getFirst().contains("ready to send"));
+        sink.viewers(List.of());
+        assertTrue(sink.report().getFirst().contains("no eligible Bedrock viewers"));
+    }
+
+    @Test
+    void retriesFallbackAfterTheCarrierRejectsIt() {
+        proxyReady();
+        UUID model = UUID.randomUUID();
+        sink.mark(model, "twilight:m_known", "modelengine", "bear", frame(7));
+        sink.update(4, model, frame(7), true);
+        sink.flush();
+        sent.clear();
+        sink.unmark(model, 4);
+        carrier = false;
+        sink.flush();
+        assertTrue(sent.isEmpty());
+        carrier = true;
+        sink.flush();
+        assertEquals(List.of(List.of(new ModelWire.Unmark(model, 4))), sent);
     }
 }

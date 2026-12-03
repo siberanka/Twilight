@@ -64,6 +64,7 @@ public final class TwilightPlugin extends JavaPlugin {
     private GeyserDeploymentService deployment;
     private ProviderHookManager providerHooks;
     private AutoCloseable displayBridge;
+    private String entityModelStatus = "display mode (no local Geyser or configured twilight-proxy channel)";
     private com.siberanka.twilight.integration.model.EntityModelBridge entityModelBridge;
     private com.siberanka.twilight.integration.model.EntityModelRuntime entityModels;
     private com.siberanka.twilight.integration.model.ProxyModelSink proxyModels;
@@ -220,10 +221,13 @@ public final class TwilightPlugin extends JavaPlugin {
         if (mismatch != null) extra.add(mismatch);
         var lines = com.siberanka.twilight.conflicts.Diagnostics.render("Twilight " + getPluginMeta().getVersion() + " diagnostics",
                 environment, assessment, layers(environment), extra, conflictSettings);
+        if (entityModels != null) lines.addAll(entityModels.report());
+        if (proxyModels != null) lines.addAll(proxyModels.report());
+        if (entityModels == null && proxyModels == null) {
+            lines.add("Entity models: " + (config.modelsRender().equals("display")
+                    ? "display mode (models.render: display)" : entityModelStatus));
+        }
         for (String line : lines) send(sender, line);
-        if (entityModels != null) for (String line : entityModels.report()) send(sender, line);
-        if (proxyModels != null) for (String line : proxyModels.report()) send(sender, line);
-        else if (!config.modelsRender().equals("display")) send(sender, "Entity models: not active (" + (entityModelBridge == null ? "no entity models in the served pack or Geyser is absent" : "waiting for Geyser or no definitions at its start; restart after a model change") + ")");
         try {
             Path report = getDataFolder().toPath().resolve("reports/diagnostics.txt");
             java.nio.file.Files.createDirectories(report.getParent());
@@ -244,27 +248,42 @@ public final class TwilightPlugin extends JavaPlugin {
         try {
             var catalog = com.siberanka.twilight.integration.model.EntityModelCatalog.read(servedPack());
             if (catalog.isEmpty()) {
+                entityModelStatus = "display mode (the served pack contains no entity models)";
                 getLogger().info("Entity models: the served pack has none yet (build with models.render auto or entity, then restart once).");
                 return;
             }
-            entityModelBridge = new com.siberanka.twilight.integration.model.EntityModelBridge(this, catalog, getLogger());
-            if (displayBridge instanceof com.siberanka.twilight.integration.display.GeyserDisplayBridge display) display.entityModels(entityModelBridge);
+            if (com.siberanka.twilight.integration.model.EntityModelRuntime.isFolia()
+                    && !(displayBridge instanceof com.siberanka.twilight.integration.display.GeyserDisplayBridge)) {
+                entityModelStatus = "display mode (the Geyser display bridge is unavailable on Folia)";
+                getLogger().warning("Entity models stay in display mode on Folia because the Geyser display bridge cannot restore suppressed bones.");
+                return;
+            }
+            entityModelStatus = "waiting for local Geyser entity definitions";
             boolean strict = config.modelsRender().equals("entity");
-            getServer().getScheduler().runTaskLater(this, () -> {
+            scheduler.delayed(() -> {
                 if (entityModelBridge == null) return;
+                if (!entityModelBridge.defined()) entityModelBridge.reuseRegisteredDefinitions();
                 if (!entityModelBridge.defined()) {
+                    entityModelStatus = "display mode (Geyser registered no model definitions; restart after the pack is ready)";
                     getLogger().warning("Entity models: Geyser started without the model entities of this pack; models stay in display mode "
                             + "until the server restarts (a changed model set needs a restart, like items).");
                     return;
                 }
-                var sources = new java.util.ArrayList<com.siberanka.twilight.integration.model.ModelSource>();
-                sources.add(new com.siberanka.twilight.integration.model.ModelEngineSource());
-                sources.add(new com.siberanka.twilight.integration.model.BetterModelSource());
-                entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, entityModelBridge, sources, strict);
-                entityModels.start();
-                getLogger().info("Entity models (experimental): active for ModelEngine and BetterModel models.");
+                entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, entityModelBridge, strict);
+                if (entityModels.start()) {
+                    getLogger().info("Entity models: active through local Geyser.");
+                } else {
+                    entityModels = null;
+                    entityModelBridge.close();
+                    entityModelBridge = null;
+                    if (displayBridge instanceof com.siberanka.twilight.integration.display.GeyserDisplayBridge display) display.entityModels(null);
+                    entityModelStatus = "display mode (entity scheduling failed)";
+                }
             }, 100L);
+            entityModelBridge = new com.siberanka.twilight.integration.model.EntityModelBridge(this, catalog, getLogger());
+            if (displayBridge instanceof com.siberanka.twilight.integration.display.GeyserDisplayBridge display) display.entityModels(entityModelBridge);
         } catch (Exception | LinkageError failure) {
+            entityModelStatus = "display mode (local Geyser integration could not start)";
             getLogger().log(Level.WARNING, "Entity models are unavailable; models stay in display mode.", failure);
         }
     }
@@ -278,6 +297,7 @@ public final class TwilightPlugin extends JavaPlugin {
         try {
             var catalog = com.siberanka.twilight.integration.model.EntityModelCatalog.read(servedPack());
             if (catalog.isEmpty()) {
+                entityModelStatus = "display mode (the served pack contains no entity models)";
                 getLogger().info("Entity models: the served pack has none yet (build with models.render auto or entity); "
                         + "the proxy's Geyser needs a restart once to register them.");
                 return;
@@ -285,16 +305,11 @@ public final class TwilightPlugin extends JavaPlugin {
             var channel = proxyChannel;
             var sink = new com.siberanka.twilight.integration.model.ProxyModelSink(catalog,
                     body -> channel.sendModelState(body, proxyModels == null ? java.util.Set.of() : proxyModels.viewers()), System::currentTimeMillis);
-            proxyModels = sink;
-            channel.onViewers(viewers -> sink.viewers(viewers.players()));
-            channel.onModelReady(ready -> sink.ready(ready.reset(), ready.ids()));
             boolean strict = config.modelsRender().equals("entity");
-            getServer().getScheduler().runTaskLater(this, () -> {
+            scheduler.delayed(() -> {
                 if (proxyModels != sink) return;
-                var sources = new java.util.ArrayList<com.siberanka.twilight.integration.model.ModelSource>();
-                sources.add(new com.siberanka.twilight.integration.model.ModelEngineSource());
-                sources.add(new com.siberanka.twilight.integration.model.BetterModelSource());
-                entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, sink, sources, strict).viewers(() -> {
+                entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, sink, strict)
+                        .trackingTransport(channel::sendModelStateTo).viewers(() -> {
                     var found = new java.util.ArrayList<org.bukkit.entity.Player>();
                     for (java.util.UUID id : sink.viewers()) {
                         var player = getServer().getPlayer(id);
@@ -302,10 +317,21 @@ public final class TwilightPlugin extends JavaPlugin {
                     }
                     return found;
                 });
-                entityModels.start();
-                getLogger().info("Entity models (experimental): sending ModelEngine and BetterModel state to twilight-proxy for its Bedrock players.");
+                if (entityModels.start()) {
+                    getLogger().info(sink.report().getFirst());
+                } else {
+                    entityModels = null;
+                    proxyModels = null;
+                    channel.onViewers(ignored -> {});
+                    channel.onModelReady(ignored -> {});
+                    entityModelStatus = "display mode (entity scheduling failed)";
+                }
             }, 100L);
+            proxyModels = sink;
+            channel.onViewers(viewers -> sink.viewers(viewers.players()));
+            channel.onModelReady(ready -> sink.ready(ready.reset(), ready.ids()));
         } catch (Exception | LinkageError failure) {
+            entityModelStatus = "display mode (twilight-proxy integration could not start)";
             getLogger().log(Level.WARNING, "Entity models over twilight-proxy are unavailable; models stay in display mode.", failure);
         }
     }
@@ -459,6 +485,10 @@ public final class TwilightPlugin extends JavaPlugin {
         if (getServer().getPluginManager().getPlugin("Geyser-Spigot") != null) {
             if (config.sendPackToBedrock()) {
                 try {
+                    if (com.siberanka.twilight.integration.display.DisplayIndex.legacy(servedPack())) {
+                        getLogger().warning("The deployed Twilight pack uses an older display contract. Restart with automatic pack building enabled, "
+                                + "or rebuild and deploy it manually, then reconnect Bedrock players with the updated pack.");
+                    }
                     livePacks = com.siberanka.twilight.integration.pack.LivePacks.start(this, servedPack(),
                             getDataFolder().toPath().resolve("live-packs"), getLogger());
                     deployment.liveDisplayVariants(true);
@@ -1300,7 +1330,7 @@ public final class TwilightPlugin extends JavaPlugin {
     }
 
     void send(CommandSender sender, String message) {
-        scheduler.execute(() -> sender.sendMessage("§5[Twilight] §f" + message));
+        scheduler.execute(() -> sender.sendMessage("Ã‚Â§5[Twilight] Ã‚Â§f" + message));
     }
 
     /**
@@ -1339,7 +1369,7 @@ public final class TwilightPlugin extends JavaPlugin {
         getLogger().warning(restartNotice());
         scheduler.execute(() -> {
             for (org.bukkit.entity.Player online : Bukkit.getOnlinePlayers()) {
-                if (online.hasPermission("twilight.admin")) online.sendMessage("§5[Twilight] §f" + restartNotice());
+                if (online.hasPermission("twilight.admin")) online.sendMessage("Ã‚Â§5[Twilight] Ã‚Â§f" + restartNotice());
             }
         });
         if (first && automatic) scheduler.delayed(this::restartIfEmpty, 600L);
@@ -1502,7 +1532,7 @@ public final class TwilightPlugin extends JavaPlugin {
             org.bukkit.entity.Player joined = event.getPlayer();
             if (restartPendingSince != 0 && joined.hasPermission("twilight.admin")) {
                 scheduler.delayed(() -> {
-                    if (joined.isOnline()) joined.sendMessage("§5[Twilight] §f" + restartNotice());
+                    if (joined.isOnline()) joined.sendMessage("Ã‚Â§5[Twilight] Ã‚Â§f" + restartNotice());
                 }, 70L);
             }
             var check = updates;

@@ -333,7 +333,7 @@ class SessionNetworkTest {
         AddEntityPacket display = new AddEntityPacket();
         display.setRuntimeEntityId(31);
         display.setUniqueEntityId(31);
-        display.setIdentifier("twilight:item_display");
+        display.setIdentifier("twilight:item_display_v3");
         display.setPosition(Vector3f.from(2, 65, 36));
         display.setMotion(Vector3f.ZERO);
         display.setRotation(Vector2f.ZERO);

@@ -88,9 +88,9 @@ final class ProxyModels implements AutoCloseable {
         this.host = host;
         this.late = late;
         this.poolFile = host.dataDirectory().resolve(ModelPool.FILE);
-        this.mirror = new ModelMirror(new BridgeTarget(), this::refuse, this::refused, System::currentTimeMillis);
         this.sessions = new SessionScope();
         this.bridge = new EntityModelBridge(owner, EntityModelCatalog.EMPTY, logger, sessions, this::define);
+        this.mirror = new ModelMirror(new BridgeTarget(), id -> bridge.catalog().byId(id), this::refuse, this::refused, System::currentTimeMillis);
     }
 
     /**
@@ -218,7 +218,10 @@ final class ProxyModels implements AutoCloseable {
             GeyserConnection connection = GeyserApi.api().connectionByUuid(player);
             if (connection == null) return;
             if (host.currentServer(player).isEmpty()) bridge.dropSession(connection);
-            else reaped += bridge.reap();
+            else {
+                bridge.sessionChanged(connection);
+                reaped += bridge.reap();
+            }
         } catch (RuntimeException | LinkageError unavailable) {
             // Geyser is stopping.
         }
@@ -228,18 +231,17 @@ final class ProxyModels implements AutoCloseable {
 
     /** A verified-or-not message: returns whether it was accepted (false: rejected, counted). */
     void onState(String server, PackChannel.ModelState state) {
-        List<ModelWire.Op> ops = ModelWire.decode(state.body());
-        if (ops == null) {
+        ModelWire.State decoded = ModelWire.decodeState(state.body());
+        if (decoded == null) {
             rejected++;
             if (reported.add("malformed:" + server)) {
                 host.warn("Rejected a malformed or incompatible entity model message from " + server
-                        + " (model protocol " + ModelWire.REVISION + "; are Twilight and twilight-proxy on the same version?). Logged once per server.");
+                        + " (model protocol " + ModelWire.STATE_VERSION + "; are Twilight and twilight-proxy on the same version?). Logged once per server.");
             }
             return;
         }
-        if (!mirror.apply(server, ops) && reported.add("rate:" + server)) {
-            host.warn("Entity model updates from " + server + " exceed " + ModelMirror.OPS_PER_SECOND
-                    + " operations per second; the excess is dropped (the next full resend repairs it). Logged once per server.");
+        if (!mirror.apply(server, decoded, state.time()) && reported.add("rate:" + server)) {
+            host.warn("Entity model updates from " + server + " were rejected by the publisher ordering or rate limit; the next full resend repairs dropped state. Logged once per server.");
         }
     }
 
@@ -254,7 +256,7 @@ final class ProxyModels implements AutoCloseable {
 
     private String refuse(String modelId) {
         if (!bridge.defined()) return "proxy-not-restarted";
-        if (registered.contains(modelId)) return null;
+        if (bridge.has(modelId) && current.catalog().models().containsKey(modelId)) return null;
         return current.catalog().models().containsKey(modelId) ? "needs-restart" : "unknown-model";
     }
 
@@ -330,6 +332,7 @@ final class ProxyModels implements AutoCloseable {
                 }
             }
         }
+        mirror.expire();
         reaped += bridge.reap(); // models of a backend the session left, and entities of sessions that are gone
     }
 
@@ -383,7 +386,7 @@ final class ProxyModels implements AutoCloseable {
             lines.add("Entity models: waiting for Geyser to define its entities (" + pool.catalog().models().size() + " model(s) known).");
             return lines;
         }
-        lines.add("Entity models: " + (bridge.defined() ? "active, " + registered.size() + " model definition(s) registered with Geyser"
+        lines.add("Entity models: " + (bridge.defined() ? "active, " + bridge.definedIds().size() + " model definition(s) registered with Geyser"
                 : "not active (Geyser started without model definitions" + (late ? "; twilight-proxy attached after Geyser started" : "") + ")")
                 + " [pool " + registeredSignature + ", " + pool.catalog().models().size() + " known now]");
         if (!registeredSignature.equals(pool.signature())) {
@@ -394,7 +397,7 @@ final class ProxyModels implements AutoCloseable {
         if (!pool.conflicts().isEmpty()) lines.add("  conflicting ids (not registered, display mode): " + pool.conflicts());
         Map<String, Integer> marksByServer = new TreeMap<>(bridge.markedByScope());
         lines.add("  state: " + marksByServer + " marked model entities per server, " + bridge.liveEntities()
-                + " alive for Bedrock viewers (" + bridge.spawnStats() + "), " + bridge.hiddenDisplays() + " bone displays hidden");
+                + " alive for Bedrock viewers (" + bridge.spawnStats() + "), " + bridge.removedDisplays() + " bone displays removed");
         lines.add("  viewers: " + viewers.entrySet().stream().map(e -> e.getKey() + "=" + e.getValue().size()).toList()
                 + "; messages: " + mirror.applied() + " operations applied, " + mirror.dropped() + " dropped by the rate limit, "
                 + rejected + " rejected; sent " + sentViewers + " viewer list(s), " + sentReady + " ready list(s); "

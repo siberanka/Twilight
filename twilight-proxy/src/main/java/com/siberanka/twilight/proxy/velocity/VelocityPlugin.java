@@ -91,7 +91,7 @@ public final class VelocityPlugin {
         if (core != null) core.disable();
     }
 
-    @Subscribe(order = PostOrder.FIRST)
+    @Subscribe(order = PostOrder.FIRST, async = false)
     public void onPluginMessage(PluginMessageEvent event) {
         if (!event.getIdentifier().getId().equals(PackChannel.CHANNEL)) return;
         // Consumed in both directions: clients never see it and cannot send it to a backend.

@@ -28,15 +28,17 @@ import java.util.function.Consumer;
 public final class BetterModelSource implements ModelSource {
     private static final int NO_TINT = 0xFFFFFF;
 
-    private final Plugin plugin = Bukkit.getPluginManager().getPlugin("BetterModel");
+    private final Plugin plugin;
     private Method registryOrNull, platform, eventBus;
+    private volatile boolean listening;
+    private final List<Runnable> subscriptions = new ArrayList<>();
     private ClassLoader loader;
     /** Trackers announced by the create event; the registry learns them only after the event returns. */
     private final Map<UUID, Object> created = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<Class<?>, Field> tintFields = new java.util.concurrent.ConcurrentHashMap<>();
 
-    public BetterModelSource() {
-        if (plugin == null) return;
+    BetterModelSource(Plugin plugin) {
+        this.plugin = plugin;
         try {
             loader = plugin.getClass().getClassLoader();
             Class<?> api = Class.forName("kr.toxicity.model.api.BetterModel", false, loader);
@@ -73,7 +75,7 @@ public final class BetterModelSource implements ModelSource {
         if (live.isEmpty()) {
             Object announced = created.get(uuid);
             if (announced != null) {
-                if (Reflect.bool(Reflect.call(announced, "isClosed"))) created.remove(uuid);
+                if (Reflect.bool(Reflect.call(announced, "isClosed"))) created.remove(uuid, announced);
                 else live.add(announced);
             }
         } else created.remove(uuid);
@@ -198,9 +200,18 @@ public final class BetterModelSource implements ModelSource {
 
     @Override public void listen(Plugin owner, Consumer<Entity> added, Consumer<Entity> removed) {
         if (!available()) return;
+        listening = true;
         subscribe(owner, "kr.toxicity.model.api.event.CreateEntityTrackerEvent", true, added);
         subscribe(owner, "kr.toxicity.model.api.event.CloseTrackerEvent", false, removed);
-        // A reload re-creates every tracker; the create events follow, nothing more to do here.
+
+    }
+
+    @Override public void unlisten() {
+        listening = false;
+        subscriptions.forEach(Runnable::run);
+        subscriptions.clear();
+        created.clear();
+        tintFields.clear();
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -218,18 +229,28 @@ public final class BetterModelSource implements ModelSource {
             }
             if (subscribeMethod == null) throw new NoSuchMethodException("subscribe");
             Consumer handler = event -> {
+                if (!listening || !available()) return;
                 try {
                     Object tracker = Reflect.call(event, "tracker");
-                    Object entity = Reflect.call(Reflect.call(tracker, "sourceEntity"), "uuid");
-                    if (!(entity instanceof UUID uuid)) return;
+                    Object source = Reflect.call(tracker, "sourceEntity");
+                    if (!(Reflect.call(source, "uuid") instanceof UUID uuid)) return;
                     if (creation) created.put(uuid, tracker);
-                    else created.remove(uuid);
-                    if (Bukkit.getEntity(uuid) instanceof Entity e) consumer.accept(e);
+                    else created.remove(uuid, tracker);
+                    Entity carrier = Reflect.call(source, "source") instanceof Entity entity ? entity : Bukkit.getEntity(uuid);
+                    if (carrier != null) consumer.accept(carrier);
                 } catch (RuntimeException failure) {
                     owner.getLogger().fine("BetterModel event ignored: " + failure);
                 }
             };
-            subscribeMethod.invoke(bus, app, type, handler);
+            Method unregister = subscribeMethod.getReturnType().getMethod("unregister");
+            Object subscription = subscribeMethod.invoke(bus, app, type, handler);
+            if (subscription != null) subscriptions.add(() -> {
+                try {
+                    unregister.invoke(subscription);
+                } catch (ReflectiveOperationException | RuntimeException failure) {
+                    owner.getLogger().fine("Could not unregister BetterModel event: " + failure);
+                }
+            });
         } catch (ReflectiveOperationException | LinkageError | RuntimeException missing) {
             owner.getLogger().warning("BetterModel event " + eventName.substring(eventName.lastIndexOf('.') + 1) + " is unavailable; models are found by scanning only.");
         }

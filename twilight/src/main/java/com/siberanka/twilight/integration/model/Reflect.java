@@ -9,7 +9,11 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Version tolerant calls into another plugin's public API: methods are found on public types only and cached. */
 final class Reflect {
-    private static final Map<String, Object> CACHE = new ConcurrentHashMap<>();
+    private static final ClassValue<Map<String, Object>> CACHE = new ClassValue<>() {
+        @Override protected Map<String, Object> computeValue(Class<?> type) {
+            return new ConcurrentHashMap<>();
+        }
+    };
     private static final Object NONE = new Object();
 
     private Reflect() {}
@@ -55,8 +59,9 @@ final class Reflect {
     }
 
     static Method find(Class<?> type, String name, int argc) {
-        String key = type.getName() + "#" + name + "/" + argc;
-        Object cached = CACHE.get(key);
+        String key = name + "/" + argc;
+        Map<String, Object> methods = CACHE.get(type);
+        Object cached = methods.get(key);
         if (cached != null) return cached == NONE ? null : (Method) cached;
         Method found = null;
         ArrayDeque<Class<?>> queue = new ArrayDeque<>();
@@ -74,7 +79,7 @@ final class Reflect {
             if (c.getSuperclass() != null) queue.add(c.getSuperclass());
             queue.addAll(java.util.Arrays.asList(c.getInterfaces()));
         }
-        CACHE.put(key, found == null ? NONE : found);
+        methods.put(key, found == null ? NONE : found);
         return found;
     }
 

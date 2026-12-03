@@ -114,6 +114,19 @@ class DisplayFlushQueueTest {
         assertEquals(4, node.lags.get(1));
     }
 
+    @Test void farDisplayGetsServedUnderContinuousNearbyLoad() {
+        DisplayFlushQueue queue = queue(1);
+        List<String> order = new ArrayList<>();
+        Node near = new Node("near", order), far = new Node("far", order);
+        queue.mark(near.slot, 1);
+        queue.mark(far.slot, 100 * 100);
+        for (int i = 0; i < DisplayFlushQueue.MAX_LAG; i++) {
+            queue.mark(near.slot, 1);
+            nextTick();
+        }
+        assertEquals(1, far.lags.size());
+    }
+
     @Test void lagIsCapped() {
         DisplayFlushQueue queue = queue(100);
         List<String> order = new ArrayList<>();

@@ -32,7 +32,7 @@ import java.util.zip.ZipFile;
  * Geyser starts serves every pack a session loads later.
  */
 public final class GeyserDisplayBridge implements AutoCloseable {
-    static final Identifier ID = Identifier.of("twilight:item_display");
+    static final Identifier ID = Identifier.of(DisplayWire.ACTOR_ID);
 
     /** The variants of the pack a session loaded. */
     @FunctionalInterface
@@ -71,6 +71,10 @@ public final class GeyserDisplayBridge implements AutoCloseable {
      */
     public static GeyserDisplayBridge forPack(Object owner, Path deployedPack, Logger logger, boolean learn) throws IOException {
         DisplayIndex variants = DisplayIndex.read(deployedPack);
+        if (DisplayIndex.legacy(deployedPack)) {
+            logger.warning("The deployed Twilight pack uses an older display contract. Restart with automatic pack building enabled, "
+                    + "or rebuild and deploy the pack manually, then restart Geyser and reconnect Bedrock players.");
+        }
         return new GeyserDisplayBridge(owner, session -> variants, logger, learn || !variants.isEmpty());
     }
 
@@ -92,19 +96,70 @@ public final class GeyserDisplayBridge implements AutoCloseable {
     boolean modelBones() { return modelBones; }
 
     private volatile com.siberanka.twilight.integration.model.EntityModelBridge entityModels;
-    /** Model bone displays seen, so they can be hidden when their model turns out to be shown as an entity. */
-    private final java.util.Set<TwilightItemDisplay> boneDisplays = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Map<org.geysermc.geyser.session.GeyserSession, Set<TwilightItemDisplay>> modelDisplays =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
-    /** Hides the bone displays of models that {@code models} shows as Bedrock entities (no doubles). */
+    private volatile java.util.function.Function<org.geysermc.geyser.session.GeyserSession, String> scopes;
+
+    /** Tracks the backend owning each display, including when no entity models are installed. */
+    public void scopes(java.util.function.Function<org.geysermc.geyser.session.GeyserSession, String> scopes) {
+        this.scopes = scopes;
+    }
+
+    /** Reconciles Bedrock actors with model marks on the session's event loop. */
     public GeyserDisplayBridge entityModels(com.siberanka.twilight.integration.model.EntityModelBridge models) {
         entityModels = models;
-        if (models != null) models.onSpawn(session -> {
-            for (TwilightItemDisplay display : boneDisplays) {
-                if (!display.isValid()) boneDisplays.remove(display);
-                else if (display.getSession() == session) display.recheck();
+        if (models != null) models.onDisplayRecheck(this::sessionChanged);
+        return this;
+    }
+
+    public void sessionChanged(org.geysermc.geyser.session.GeyserSession session) {
+        session.ensureInEventLoop(() -> {
+            Set<TwilightItemDisplay> displays = modelDisplays.get(session);
+            if (displays != null) {
+                displays.removeIf(TwilightItemDisplay::prune);
+                displays.forEach(TwilightItemDisplay::recheck);
+                if (displays.isEmpty()) modelDisplays.remove(session, displays);
             }
         });
-        return this;
+    }
+
+    private String scope(org.geysermc.geyser.session.GeyserSession session) {
+        var source = scopes;
+        if (source != null) return source.apply(session);
+        var models = entityModels;
+        return models == null ? null : models.displayScope(session);
+    }
+
+    String track(TwilightItemDisplay display) {
+        if (scopes == null && entityModels == null) return null;
+        var session = display.getSession();
+        modelDisplays.computeIfAbsent(session, ignored -> new HashSet<>()).add(display);
+        return scope(session);
+    }
+
+    void forget(TwilightItemDisplay display) {
+        var displays = modelDisplays.get(display.getSession());
+        if (displays != null && displays.remove(display) && displays.isEmpty()) modelDisplays.remove(display.getSession(), displays);
+    }
+
+    boolean sameScope(TwilightItemDisplay display, String scope) {
+        return Objects.equals(scope, scope(display.getSession()));
+    }
+
+    boolean suppresses(TwilightItemDisplay display, String scope) {
+        var models = entityModels;
+        return models != null && models.suppressesDisplay(display.getSession(), scope, display.javaId());
+    }
+
+    void displayWithheld() {
+        var models = entityModels;
+        if (models != null) models.displayWithheld();
+    }
+
+    void displayRemoved() {
+        var models = entityModels;
+        if (models != null) models.displayRemoved();
     }
 
     /** Updates per session tick the display queue lets through at once (the rest wait, nearest first). */
@@ -125,13 +180,6 @@ public final class GeyserDisplayBridge implements AutoCloseable {
         }
         return queue;
     }
-
-    boolean entityModelHides(org.geysermc.geyser.session.GeyserSession session, int displayJavaId) {
-        var models = entityModels;
-        return models != null && models.hides(session, displayJavaId);
-    }
-
-    void boneDisplay(TwilightItemDisplay display) { boneDisplays.add(display); }
 
     public GeyserDisplayBridge(Object owner, Variants variants, Logger logger, boolean register) {
         this.variants = variants;
@@ -170,11 +218,14 @@ public final class GeyserDisplayBridge implements AutoCloseable {
             logger.info("Registered the display bridge: item and block displays, furniture and model bones show with the pack's models.");
         });
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, org.geysermc.geyser.api.event.bedrock.SessionDisconnectEvent.class,
-                event -> queues.remove(event.connection()));
+                event -> {
+                    queues.remove(event.connection());
+                    modelDisplays.remove(event.connection());
+                });
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, event -> {
             if (definition == null) return;
             for (int i = 0; i < DisplayWire.SIZE; i++) {
-                to[i] = event.registerFloatProperty(ID, Identifier.of("twilight:b" + i), -1_000_000, 1_000_000, DisplayWire.IDENTITY[i]);
+                to[i] = event.registerFloatProperty(ID, Identifier.of(DisplayWire.POSE_PROPERTY_PREFIX + i), -1_000_000, 1_000_000, DisplayWire.IDENTITY[i]);
             }
             for (int i = 0; i < 9; i++) {
                 context[i] = event.registerFloatProperty(ID, Identifier.of("twilight:c" + i), -1_000_000, 1_000_000, i >= 6 ? 1f : 0f);
@@ -334,6 +385,8 @@ public final class GeyserDisplayBridge implements AutoCloseable {
 
     @Override public void close() {
         GeyserApi.api().eventBus().unregisterAll(registrar);
+        modelDisplays.clear();
+        queues.clear();
         if (cloudDefinition != null) {
             swap(EntityType.AREA_EFFECT_CLOUD, cloudDefinition, VanillaEntities.AREA_EFFECT_CLOUD);
             GeyserRegistries.replaceEntity("minecraft:area_effect_cloud", cloudDefinition, VanillaEntities.AREA_EFFECT_CLOUD);

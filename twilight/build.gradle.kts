@@ -18,10 +18,16 @@ dependencies {
     compileOnly("org.geysermc.geyser:core:2.11.3-20260925.135253-13")
     // Bukkit's YAML for the configuration checks.
     testImplementation("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT") { isTransitive = false }
+    testImplementation("org.geysermc.geyser:api:2.11.2-SNAPSHOT") { isTransitive = false }
+    testRuntimeOnly("net.md-5:bungeecord-chat:1.20-R0.2-deprecated+build.19") { isTransitive = false }
     testImplementation("org.yaml:snakeyaml:2.2")
     testImplementation("com.google.guava:guava:33.3.1-jre") { isTransitive = false }
     // Title layout tests drive the reflective Adventure bridge with unrelocated components.
     testImplementation("net.kyori:adventure-api:4.17.0")
+    testRuntimeOnly("net.kyori:adventure-text-minimessage:4.17.0") { isTransitive = false }
+    testRuntimeOnly("net.kyori:adventure-text-logger-slf4j:4.17.0") { isTransitive = false }
+    testRuntimeOnly("org.slf4j:slf4j-api:2.0.9")
+    testRuntimeOnly("org.apache.logging.log4j:log4j-api:2.17.1")
     // Text surface tests rewrite real protocol packets.
     testImplementation("org.geysermc.mcprotocollib:protocol:26.2-20260824.124638-17") { isTransitive = false }
     testImplementation("io.netty:netty-buffer:4.2.7.Final")

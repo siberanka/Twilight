@@ -98,6 +98,17 @@ class DisplayWireTest {
                 q[3]*r[2]+q[0]*r[1]-q[1]*r[0]+q[2]*r[3], q[3]*r[3]-q[0]*r[0]-q[1]*r[1]-q[2]*r[2]};
     }
 
+    @Test void aTurnThroughThePoleKeepsItsOtherTwoAngles() {
+        for (int sign : new int[]{-1, 1}) {
+            float[] a = wire(pose(eulerQuaternion(80, 0, 80)), null);
+            double[] target = eulerQuaternion(80, sign * 90, 80);
+            float[] b = wire(pose(target), a);
+            assertSameRotation(target, eulerQuaternion(b[6], b[7], b[8]), 1e-6);
+            assertSameRotation(eulerQuaternion(80, sign * 45, 80),
+                    eulerQuaternion((a[6] + b[6]) / 2, (a[7] + b[7]) / 2, (a[8] + b[8]) / 2), 1e-6);
+        }
+    }
+
     private static float[] pose(double[] quaternion) {
         float[] pose = {0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1};
         for (int i = 0; i < 4; i++) {

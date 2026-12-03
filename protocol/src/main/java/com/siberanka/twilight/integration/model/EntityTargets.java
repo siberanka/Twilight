@@ -6,9 +6,16 @@ package com.siberanka.twilight.integration.model;
 
 import java.util.UUID;
 
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
+
 /** Identity rules for retargeting entities that Geyser looks up by Java id. */
 final class EntityTargets {
     private EntityTargets() {}
+
+    static EntityLinkData ridingLink(long vehicle, long passenger, int seat) {
+        return new EntityLinkData(vehicle, passenger,
+                seat == 0 ? EntityLinkData.Type.RIDER : EntityLinkData.Type.PASSENGER, false, false, 0f);
+    }
 
     /**
      * Whether an entity found by Java id is still the one a mark of {@code scope} and {@code uuid} describes. The lookup runs on the

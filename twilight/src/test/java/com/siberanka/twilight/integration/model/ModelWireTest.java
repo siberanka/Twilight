@@ -98,12 +98,16 @@ class ModelWireTest {
 
     @Test
     void signedStateIsAcceptedOnlyWithTheKeyAndWhenFresh() {
-        byte[] body = ModelWire.encode(sample(), 24_000);
         long now = 1_000_000_000L;
+        byte[] body = ModelWire.encodeState(now - 500, 17, sample(), 24_000);
         byte[] message = PackChannel.modelState(KEY, now, body);
         assertTrue(message.length <= PackChannel.MAX_MESSAGE);
         var state = (PackChannel.ModelState) PackChannel.read(message, List.of(KEY), now);
         assertArrayEquals(body, state.body());
+        var publisher = ModelWire.decodeState(state.body());
+        assertEquals(now - 500, publisher.epoch());
+        assertEquals(17, publisher.revision());
+        assertEquals(sample().size(), publisher.ops().size());
         assertNull(PackChannel.read(message, List.of(OTHER), now), "wrong secret");
         assertNull(PackChannel.read(message, List.of(KEY), now + PackChannel.MAX_AGE_MILLIS + 1), "stale (replay)");
         assertNotNull(PackChannel.read(message, List.of(OTHER, KEY), now), "any configured secret");
