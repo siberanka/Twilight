@@ -23,7 +23,7 @@ record ProxyConfig(PackSource defaultSource, Map<String, PackSource> servers, bo
                    com.siberanka.twilight.host.HostSettings host, boolean updateCheck, boolean updateNotify,
                    LocalSettings local, boolean retireStaleFiles, boolean restartWhenEmpty,
                    boolean textLayout, boolean translations, int loadingProtectionSeconds, boolean customBlocks,
-                   boolean itemDisplays, boolean playerHeads, com.siberanka.twilight.network.NetworkSettings network,
+                   boolean itemDisplays, boolean playerHeads, boolean entityModels, com.siberanka.twilight.network.NetworkSettings network,
                    com.siberanka.twilight.conflicts.ConflictSettings conflicts) {
     /** {@code local-backends}: read the exports of backends on this machine from their folders. */
     record LocalSettings(boolean enabled, java.util.List<Path> search, Map<String, Path> servers) {
@@ -135,6 +135,7 @@ record ProxyConfig(PackSource defaultSource, Map<String, PackSource> servers, bo
                 bedrockSwitch(root.get("bedrock"), "custom-blocks"),
                 bedrockSwitch(root.get("bedrock"), "item-displays"),
                 bedrockSwitch(root.get("bedrock"), "player-heads"),
+                bedrockSwitch(root.get("bedrock"), "entity-models"),
                 networkSettings(root.get("bedrock-network")),
                 conflictSettings(root.get("integrations")));
     }

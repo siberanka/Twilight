@@ -116,6 +116,9 @@ public final class ProxyCore implements TwilightProxyApi {
             queueItemMappings();
             ProxyRuntime running = runtime;
             String blocks = running == null ? null : running.packsChanged();
+            ProxyModels shown = models;
+            String entities = shown == null ? null : shown.packsChanged();
+            if (entities != null) pendRestart(entities);
             if (blocks != null && !blocks.equals(reportedBlocks)) {
                 reportedBlocks = blocks;
                 platform.warn("Custom blocks for Geyser changed (" + blocks + "). Geyser registers custom blocks when it starts:"
@@ -266,6 +269,11 @@ public final class ProxyCore implements TwilightProxyApi {
     private static volatile java.util.function.Supplier<java.util.Collection<Path>> earlyPacks;
     /** The item-display bridge subscribed in the load phase, for the same reason as {@link #earlyBlocks}. */
     private static volatile ProxyRuntime.EarlyDisplays earlyDisplays;
+    /** Entity model definitions subscribed in the load phase, for the same reason as {@link #earlyBlocks}. */
+    private static volatile ProxyModels earlyModels;
+    private static volatile DelegatingHost earlyModelHost;
+    /** Entity render mode for ModelEngine and BetterModel models of the backends, or null. */
+    private volatile ProxyModels models;
 
     /**
      * Subscribes to Geyser's custom block and item definition from the proxy's plugin load phase, when Geyser is
@@ -310,6 +318,15 @@ public final class ProxyCore implements TwilightProxyApi {
             }
         }
         earlyPacks = () -> cachedPacks(dataDirectory);
+        if (settings == null || settings.entityModels()) {
+            try {
+                DelegatingHost modelHost = new DelegatingHost(dataDirectory, info, warn);
+                earlyModels = ProxyModels.create(owner, modelHost, ProxyRuntime.logger(info, warn), false);
+                earlyModelHost = modelHost;
+            } catch (RuntimeException | LinkageError unavailable) {
+                // The core subscribes when it attaches.
+            }
+        }
         if (settings == null || settings.playerHeads()) {
             try {
                 earlySkulls = com.siberanka.twilight.geyser.CustomSkulls.start(owner, () -> earlyPacks.get(), info, warn);
@@ -419,6 +436,7 @@ public final class ProxyCore implements TwilightProxyApi {
             ProxyRuntime started = ProxyRuntime.start(owner, current, platform, this::sessionPack, store::currentPacks,
                     early, earlyDisplays, earlySkulls);
             runtime = started;
+            startModels(current, started);
             // The display variants of the packs already known are read off the proxy's threads.
             java.util.concurrent.CompletableFuture.runAsync(() -> {
                 for (String server : platform.serverNames()) store.pack(server).ifPresent(pack -> started.prepare(pack.path()));
@@ -426,6 +444,133 @@ public final class ProxyCore implements TwilightProxyApi {
         } catch (RuntimeException | LinkageError failure) {
             platform.warn("Twilight's text layout and loading protection are unavailable for this Geyser build: "
                     + Sessions.describe(failure), failure);
+        }
+    }
+
+    /**
+     * Entity render mode for the backends' ModelEngine and BetterModel models. The definitions are registered when Geyser starts;
+     * a proxy whose Geyser started before this plugin attached shows them after its next restart.
+     */
+    private void startModels(ProxyConfig current, ProxyRuntime started) {
+        if (!current.entityModels()) return;
+        try {
+            Host real = new Host();
+            ProxyModels shown = earlyModels;
+            DelegatingHost early = earlyModelHost;
+            if (shown != null && early != null) {
+                early.delegate = real;
+            } else {
+                shown = ProxyModels.create(owner, real, ProxyRuntime.logger(platform::info, platform::warn), attachedLate);
+            }
+            models = shown;
+            started.models(shown);
+        } catch (RuntimeException | LinkageError failure) {
+            platform.warn("Entity render mode for models is unavailable for this Geyser build; models stay in display mode: "
+                    + Sessions.describe(failure), failure);
+        }
+    }
+
+    /** What {@link ProxyModels} needs from the proxy. */
+    private final class Host implements ProxyModels.Host {
+        @Override public Map<String, Path> packs() {
+            Map<String, Path> found = new java.util.TreeMap<>();
+            for (String server : platform.serverNames()) store.pack(server).ifPresent(pack -> found.put(server.toLowerCase(Locale.ROOT), pack.path()));
+            return found;
+        }
+
+        @Override public Optional<Path> pack(String server) {
+            return store.pack(server).map(PackFiles.Pack::path);
+        }
+
+        @Override public Optional<Path> sessionPack(String xuid) {
+            return ProxyCore.this.sessionPack(xuid);
+        }
+
+        @Override public Optional<String> currentServer(UUID player) {
+            return platform.currentServer(player);
+        }
+
+        @Override public boolean send(String server, byte[] message) {
+            return platform.sendToServer(server, message);
+        }
+
+        @Override public List<PackChannel.Key> keys() {
+            return transfers.keys();
+        }
+
+        @Override public Path dataDirectory() {
+            return platform.dataDirectory();
+        }
+
+        @Override public void info(String message) {
+            platform.info(message);
+        }
+
+        @Override public void warn(String message) {
+            platform.warn(message, null);
+        }
+    }
+
+    /** The host of the definitions subscribed in the load phase: cached packs until the core runs, then the proxy. */
+    static final class DelegatingHost implements ProxyModels.Host {
+        private final Path data;
+        private final java.util.function.Consumer<String> info;
+        private final java.util.function.BiConsumer<String, Throwable> warn;
+        volatile ProxyModels.Host delegate;
+
+        DelegatingHost(Path data, java.util.function.Consumer<String> info, java.util.function.BiConsumer<String, Throwable> warn) {
+            this.data = data;
+            this.info = info;
+            this.warn = warn;
+        }
+
+        @Override public Map<String, Path> packs() {
+            ProxyModels.Host real = delegate;
+            if (real != null) return real.packs();
+            Map<String, Path> found = new java.util.TreeMap<>();
+            for (Path file : cachedPacks(data)) found.put(file.getFileName().toString(), file);
+            return found;
+        }
+
+        @Override public Optional<Path> pack(String server) {
+            ProxyModels.Host real = delegate;
+            return real == null ? Optional.empty() : real.pack(server);
+        }
+
+        @Override public Optional<Path> sessionPack(String xuid) {
+            ProxyModels.Host real = delegate;
+            return real == null ? Optional.empty() : real.sessionPack(xuid);
+        }
+
+        @Override public Optional<String> currentServer(UUID player) {
+            ProxyModels.Host real = delegate;
+            return real == null ? Optional.empty() : real.currentServer(player);
+        }
+
+        @Override public boolean send(String server, byte[] message) {
+            ProxyModels.Host real = delegate;
+            return real != null && real.send(server, message);
+        }
+
+        @Override public List<PackChannel.Key> keys() {
+            ProxyModels.Host real = delegate;
+            return real == null ? List.of() : real.keys();
+        }
+
+        @Override public Path dataDirectory() {
+            return data;
+        }
+
+        @Override public void info(String message) {
+            ProxyModels.Host real = delegate;
+            if (real != null) real.info(message);
+            else info.accept(message);
+        }
+
+        @Override public void warn(String message) {
+            ProxyModels.Host real = delegate;
+            if (real != null) real.warn(message);
+            else warn.accept(message, null);
         }
     }
 
@@ -743,6 +888,7 @@ public final class ProxyCore implements TwilightProxyApi {
         enabled = false;
         ProxyRuntime running = runtime;
         if (running != null) running.close();
+        models = null;
         TwilightProxyApi.Holder.set(null);
         var check = updates;
         if (check != null) check.close();
@@ -834,6 +980,15 @@ public final class ProxyCore implements TwilightProxyApi {
         if (message == null || message.length > PackChannel.MAX_MESSAGE) return java.util.List.of();
         ProxyConfig current = config;
         if (current == null) return java.util.List.of();
+        if (message.length > 4 && message[0] == 'T' && message[1] == 'W' && message[3] == PackChannel.MODEL_STATE) {
+            // Entity model state: verified once here, not again by the pack transfers.
+            ProxyModels shown = models;
+            if (shown == null) return java.util.List.of();
+            Object decoded = PackChannel.read(message, transfers.keys(), System.currentTimeMillis());
+            if (decoded instanceof PackChannel.ModelState state) shown.onState(server, state);
+            else shown.rejected(server);
+            return java.util.List.of();
+        }
         java.util.List<byte[]> replies = new ArrayList<>(2);
         byte[] request = transfers.onMessage(server, message, current.maxPackBytes());
         if (request != null) replies.add(request);
@@ -866,6 +1021,8 @@ public final class ProxyCore implements TwilightProxyApi {
     int capabilities() {
         ProxyRuntime running = runtime;
         int flags = running != null && running.showsItemDisplays() ? PackChannel.ITEM_DISPLAYS : 0;
+        ProxyModels shown = models;
+        if (shown != null && shown.showsEntityModels()) flags |= PackChannel.ENTITY_MODELS;
         return PackChannel.withVersion(flags, com.siberanka.twilight.conflicts.Environment.versionCode(platform.version()));
     }
 
@@ -999,6 +1156,11 @@ public final class ProxyCore implements TwilightProxyApi {
         long now = now();
         Optional<String> xuid = xuidOf(bridge, player, name, now);
         if (xuid.isEmpty()) return;
+        ProxyModels shown = models;
+        if (shown != null) {
+            shown.switched(player);
+            platform.later(shown::connected, 1_000);
+        }
         boolean first = seated.size() < MAX_TRACKED && seated.add(player);
         Switches.Connected state = switches.connected(xuid.get(), server, now);
         // A fresh session whose first server is not the one its pack was chosen for (a proxy that reconnects
@@ -1051,6 +1213,11 @@ public final class ProxyCore implements TwilightProxyApi {
 
     public void disconnect(UUID player, String name) {
         seated.remove(player);
+        ProxyModels shown = models;
+        if (shown != null) {
+            shown.switched(player);
+            platform.later(shown::connected, 1_000);
+        }
         Sessions bridge = geyser;
         if (bridge == null) return;
         // A transferred player keeps its switch; its new session records its pack again.
@@ -1088,6 +1255,14 @@ public final class ProxyCore implements TwilightProxyApi {
     /** Every five seconds (package-private for tests). */
     void sweep() {
         transfers.sweep();
+        ProxyModels shown = models;
+        if (shown != null) {
+            try {
+                shown.sweep();
+            } catch (RuntimeException | LinkageError failure) {
+                platform.warn("Entity model sweep failed: " + Sessions.describe(failure), failure);
+            }
+        }
         syncLocalBackends(false);
         restartIfEmpty();
         long now = now();
@@ -1137,6 +1312,10 @@ public final class ProxyCore implements TwilightProxyApi {
                 : running.layers();
         var lines = com.siberanka.twilight.conflicts.Diagnostics.render("twilight-proxy " + platform.version() + " diagnostics",
                 environment, assessment, layers, extra, settings);
+        ProxyModels shown = models;
+        lines = new java.util.ArrayList<>(lines);
+        if (shown != null) lines.addAll(shown.report(restartPending));
+        else lines.add("Entity models: off (bedrock.entity-models: false, or unavailable for this Geyser build).");
         try {
             Path report = platform.dataDirectory().resolve("reports/diagnostics.txt");
             Files.createDirectories(report.getParent());

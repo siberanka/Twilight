@@ -1,0 +1,196 @@
+/*
+ * Copyright (c) 2026 siberanka.
+ * Licensed under the Twilight License (PolyForm Noncommercial 1.0.0 with additional terms); see LICENSE.
+ */
+package com.siberanka.twilight.proxy;
+
+import com.siberanka.twilight.integration.model.ModelFrame;
+import com.siberanka.twilight.integration.model.ModelWire;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
+
+/**
+ * The proxy's copy of what each backend says about its model entities, applied to the entity bridge. A backend sends only the
+ * values that changed; the full frame is rebuilt here, so the bridge diffs exactly as it does for a Geyser on the backend.
+ * Everything a backend sends is untrusted: models the proxy cannot show are refused with a reason (they stay in display mode,
+ * which the proxy's display bridge already draws), and the number of marks and operations is bounded.
+ */
+final class ModelMirror {
+    /** What the entity bridge does; scoped by backend name. */
+    interface Target {
+        void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame);
+
+        void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full);
+
+        void unmark(String scope, UUID uuid, int javaId);
+
+        void forget(String scope, UUID uuid);
+
+        void bones(String scope, UUID uuid, Set<Integer> ids);
+
+        void reveal(String scope, UUID uuid);
+
+        int clear(String scope);
+    }
+
+    /** One refused model, for the log (once per reason) and the counters. */
+    record Refusal(String server, String reason, String modelId) {}
+
+    private static final class Mark {
+        final String modelId;
+        final int javaId;
+        Map<String, Number> values;
+        float scale, width, height;
+
+        Mark(String modelId, int javaId, ModelFrame frame) {
+            this.modelId = modelId;
+            this.javaId = javaId;
+            this.values = new HashMap<>(frame.values());
+            this.scale = frame.scale();
+            this.width = frame.width();
+            this.height = frame.height();
+        }
+
+        ModelFrame frame() {
+            return new ModelFrame(values, scale, width, height);
+        }
+    }
+
+    static final int MAX_MARKS_PER_SERVER = 8192, MAX_SERVERS = 256, OPS_PER_SECOND = 6000;
+
+    private final Target target;
+    /** The reason a model cannot be shown (null: it can), by model id. */
+    private final Function<String, String> refuse;
+    private final java.util.function.Consumer<Refusal> refused;
+    private final LongSupplier clock;
+    private final Map<String, Map<UUID, Mark>> marks = new ConcurrentHashMap<>();
+    private final Map<String, long[]> windows = new ConcurrentHashMap<>();
+    private final Map<String, Integer> refusals = new ConcurrentHashMap<>();
+    private volatile long applied, dropped;
+
+    ModelMirror(Target target, Function<String, String> refuse, java.util.function.Consumer<Refusal> refused, LongSupplier clock) {
+        this.target = target;
+        this.refuse = refuse;
+        this.refused = refused;
+        this.clock = clock;
+    }
+
+    /** Applies a decoded body from {@code server}; false when it was dropped for exceeding the rate limit. */
+    synchronized boolean apply(String server, List<ModelWire.Op> ops) {
+        String scope = server.toLowerCase(java.util.Locale.ROOT);
+        if (!marks.containsKey(scope) && marks.size() >= MAX_SERVERS) return false;
+        long now = clock.getAsLong();
+        long[] window = windows.computeIfAbsent(scope, s -> new long[]{now, 0});
+        if (now - window[0] >= 1000) {
+            window[0] = now;
+            window[1] = 0;
+        }
+        window[1] += ops.size();
+        if (window[1] > OPS_PER_SECOND) {
+            dropped += ops.size();
+            return false;
+        }
+        Map<UUID, Mark> table = marks.computeIfAbsent(scope, s -> new ConcurrentHashMap<>());
+        for (ModelWire.Op op : ops) {
+            switch (op) {
+                case ModelWire.Reset ignored -> {
+                    table.clear();
+                    target.clear(scope);
+                }
+                case ModelWire.Mark m -> {
+                    String why = refuse.apply(m.modelId());
+                    if (why != null) {
+                        refusals.merge(why, 1, Integer::sum);
+                        refused.accept(new Refusal(scope, why, m.modelId()));
+                        // A mark that was shown before and is refused now (a different model on the entity) stops being one.
+                        Mark old = table.remove(m.uuid());
+                        if (old != null) target.unmark(scope, m.uuid(), old.javaId);
+                        continue;
+                    }
+                    if (!table.containsKey(m.uuid()) && table.size() >= MAX_MARKS_PER_SERVER) {
+                        refusals.merge("over-budget", 1, Integer::sum);
+                        refused.accept(new Refusal(scope, "over-budget", m.modelId()));
+                        continue;
+                    }
+                    Mark old = table.get(m.uuid());
+                    if (old != null && !old.modelId.equals(m.modelId())) target.unmark(scope, m.uuid(), old.javaId);
+                    Mark mark = new Mark(m.modelId(), m.javaId(), m.frame());
+                    table.put(m.uuid(), mark);
+                    target.mark(scope, m.uuid(), m.modelId(), m.provider(), m.key(), mark.frame());
+                    target.update(scope, mark.javaId, m.uuid(), mark.frame(), true);
+                }
+                case ModelWire.Frame f -> {
+                    Mark mark = table.get(f.uuid());
+                    if (mark == null) continue;
+                    if (f.full()) mark.values = new HashMap<>(f.values());
+                    else mark.values.putAll(f.values());
+                    if (f.body()) {
+                        mark.scale = f.scale();
+                        mark.width = f.width();
+                        mark.height = f.height();
+                    }
+                    target.update(scope, mark.javaId, f.uuid(), mark.frame(), f.full());
+                }
+                case ModelWire.Bones b -> {
+                    if (table.containsKey(b.uuid())) target.bones(scope, b.uuid(), b.ids());
+                }
+                case ModelWire.Unmark u -> {
+                    Mark old = table.remove(u.uuid());
+                    if (old != null) target.unmark(scope, u.uuid(), u.javaId());
+                }
+                case ModelWire.Forget f -> {
+                    if (table.remove(f.uuid()) != null) target.forget(scope, f.uuid());
+                }
+                case ModelWire.Reveal r -> {
+                    if (table.containsKey(r.uuid())) target.reveal(scope, r.uuid());
+                }
+            }
+            applied++;
+        }
+        return true;
+    }
+
+    /** The backend's state is gone (nobody to show it to, or the backend restarted). */
+    synchronized int clear(String server) {
+        String scope = server.toLowerCase(java.util.Locale.ROOT);
+        Map<UUID, Mark> table = marks.remove(scope);
+        windows.remove(scope);
+        int n = target.clear(scope);
+        return Math.max(n, table == null ? 0 : table.size());
+    }
+
+    Set<String> servers() {
+        return Set.copyOf(marks.keySet());
+    }
+
+    int marks(String server) {
+        Map<UUID, Mark> table = marks.get(server.toLowerCase(java.util.Locale.ROOT));
+        return table == null ? 0 : table.size();
+    }
+
+    int totalMarks() {
+        int n = 0;
+        for (Map<UUID, Mark> table : marks.values()) n += table.size();
+        return n;
+    }
+
+    Map<String, Integer> refusals() {
+        return new TreeMap<>(refusals);
+    }
+
+    long applied() {
+        return applied;
+    }
+
+    long dropped() {
+        return dropped;
+    }
+}

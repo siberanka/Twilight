@@ -105,6 +105,10 @@ bedrock:
   # Player heads with their skins instead of Steve's (menus, hands, holograms): the heads the servers' packs list
   # are registered with the proxy's Geyser as custom skulls when it starts; new heads need a proxy restart.
   player-heads: true
+  # ModelEngine and BetterModel models as one animated Bedrock entity instead of one display per bone (experimental). Twilight on
+  # a backend needs models.render: auto or entity; the definitions of the servers' models are registered with this Geyser when it
+  # starts, so a new or changed model set needs a proxy restart (models stay in display mode until then, never invisible or doubled).
+  entity-models: true
 
 bedrock-network:
   # Lighter traffic for Bedrock players on this Geyser: movement and data of entities a player cannot see

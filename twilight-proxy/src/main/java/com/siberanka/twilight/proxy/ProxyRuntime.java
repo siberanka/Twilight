@@ -196,6 +196,8 @@ final class ProxyRuntime implements AutoCloseable {
         layers.add(layer("loading protection", guard != null, "keeps clients alive while packs load", "unavailable for this Geyser build"));
         layers.add(layer("custom blocks", blocks != null, "note block / tripwire / mushroom blocks", "off (bedrock.custom-blocks) or unavailable"));
         layers.add(layer("player head skins", skulls != null, "custom skulls", "off (bedrock.player-heads) or unavailable"));
+        layers.add(layer("entity render mode (model entities)", models != null && models.showsEntityModels(), "ModelEngine and BetterModel models as one Bedrock entity",
+                "off (bedrock.entity-models), no model definitions registered at Geyser's start yet, or unavailable for this Geyser build"));
         layers.add(layer("rider name rule", riderNames != null, "ridden mobs show no name", "unavailable for this Geyser build"));
         layers.add(layer("custom elytras on other players", wornElytra != null, "Java elytra models", "unavailable for this Geyser build"));
         layers.add(layer("Bedrock network layer", network != null, "held-back updates, per-connection limits", "off (bedrock-network.enabled) or unavailable"));
@@ -221,6 +223,15 @@ final class ProxyRuntime implements AutoCloseable {
     void prepare(Path pack) {
         SessionDisplays variants = sessionDisplays;
         if (variants != null) variants.load(pack);
+    }
+
+    private volatile ProxyModels models;
+
+    /** Links entity render mode to the item-display bridge (the bone displays of entity-mode models stay hidden) and closes it with the runtime. */
+    void models(ProxyModels shown) {
+        models = shown;
+        GeyserDisplayBridge bridge = displays;
+        if (bridge != null) bridge.entityModels(shown.bridge());
     }
 
     private volatile CustomBlocks blocks;
@@ -252,7 +263,7 @@ final class ProxyRuntime implements AutoCloseable {
 
     @Override
     public void close() {
-        for (AutoCloseable part : new AutoCloseable[]{network, text, language, guard, blocks, skulls, displays, riderNames, wornElytra}) {
+        for (AutoCloseable part : new AutoCloseable[]{network, text, language, guard, blocks, skulls, displays, riderNames, wornElytra, models}) {
             if (part == null) continue;
             try {
                 part.close();

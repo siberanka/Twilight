@@ -1,0 +1,141 @@
+package com.siberanka.twilight.proxy;
+
+import com.siberanka.twilight.integration.model.ModelFrame;
+import com.siberanka.twilight.integration.model.ModelWire;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ModelMirrorTest {
+    static final class Recorder implements ModelMirror.Target {
+        final List<String> calls = new ArrayList<>();
+        ModelFrame lastFrame;
+
+        @Override public void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame) { calls.add("mark " + scope + " " + modelId); }
+        @Override public void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full) { calls.add("update " + scope + " " + javaId + (full ? " full" : "")); lastFrame = frame; }
+        @Override public void unmark(String scope, UUID uuid, int javaId) { calls.add("unmark " + scope + " " + javaId); }
+        @Override public void forget(String scope, UUID uuid) { calls.add("forget " + scope); }
+        @Override public void bones(String scope, UUID uuid, Set<Integer> ids) { calls.add("bones " + ids.size()); }
+        @Override public void reveal(String scope, UUID uuid) { calls.add("reveal"); }
+        @Override public int clear(String scope) { calls.add("clear " + scope); return 0; }
+    }
+
+    final Recorder target = new Recorder();
+    final List<ModelMirror.Refusal> refusals = new ArrayList<>();
+    final AtomicLong clock = new AtomicLong(1000);
+    final ModelMirror mirror = new ModelMirror(target, id -> id.equals("twilight:m_known") ? null : id.equals("twilight:m_new") ? "needs-restart" : "unknown-model",
+            refusals::add, clock::get);
+    final UUID uuid = UUID.randomUUID();
+
+    ModelWire.Mark mark(String id, int javaId) {
+        return new ModelWire.Mark(uuid, javaId, id, "modelengine", "bear", new ModelFrame(Map.of("twilight:a0", 1, "twilight:hx", 0.5f), 1f, 0.6f, 1.8f));
+    }
+
+    @Test
+    void knownModelIsMarkedAndUpdatedAsOneFrame() {
+        assertTrue(mirror.apply("Sky", List.of(mark("twilight:m_known", 42))));
+        assertEquals(List.of("mark sky twilight:m_known", "update sky 42 full"), target.calls);
+        assertEquals(1, mirror.marks("sky"));
+    }
+
+    @Test
+    void fallbackDecisionsKeepTheModelInDisplayMode() {
+        mirror.apply("sky", List.of(mark("twilight:m_new", 1)));
+        mirror.apply("sky", List.of(mark("twilight:m_other", 2)));
+        assertTrue(target.calls.isEmpty(), "nothing is marked, so the proxy's display bridge keeps drawing the bones");
+        assertEquals(0, mirror.marks("sky"));
+        assertEquals(Map.of("needs-restart", 1, "unknown-model", 1), mirror.refusals());
+        assertEquals(2, refusals.size());
+        assertEquals("needs-restart", refusals.get(0).reason());
+    }
+
+    @Test
+    void aModelThatBecomesRefusedStopsBeingMarked() {
+        mirror.apply("sky", List.of(mark("twilight:m_known", 5)));
+        target.calls.clear();
+        mirror.apply("sky", List.of(mark("twilight:m_other", 5)));
+        assertEquals(List.of("unmark sky 5"), target.calls);
+        assertEquals(0, mirror.marks("sky"));
+    }
+
+    @Test
+    void framesAreRebuiltFromDiffsAndBodyOnlyWhenSent() {
+        mirror.apply("sky", List.of(mark("twilight:m_known", 9)));
+        mirror.apply("sky", List.of(new ModelWire.Frame(uuid, 9, false, false, 0, 0, 0, Map.of("twilight:a0", 77))));
+        assertEquals(77, target.lastFrame.values().get("twilight:a0").intValue());
+        assertEquals(0.5f, target.lastFrame.values().get("twilight:hx").floatValue(), 0.0001f, "unchanged values survive");
+        assertEquals(1.8f, target.lastFrame.height());
+        mirror.apply("sky", List.of(new ModelWire.Frame(uuid, 9, false, true, 2f, 1f, 3f, Map.of())));
+        assertEquals(3f, target.lastFrame.height());
+        assertEquals(77, target.lastFrame.values().get("twilight:a0").intValue());
+    }
+
+    @Test
+    void framesForUnknownEntitiesAreIgnored() {
+        mirror.apply("sky", List.of(new ModelWire.Frame(UUID.randomUUID(), 1, true, false, 0, 0, 0, Map.of("twilight:a0", 1)),
+                new ModelWire.Bones(UUID.randomUUID(), Set.of(1)), new ModelWire.Reveal(UUID.randomUUID())));
+        assertTrue(target.calls.isEmpty());
+    }
+
+    @Test
+    void twoBackendsNeverShareState() {
+        UUID other = UUID.randomUUID();
+        mirror.apply("sky", List.of(mark("twilight:m_known", 1)));
+        mirror.apply("surv", List.of(new ModelWire.Mark(other, 1, "twilight:m_known", "bettermodel", "x", new ModelFrame(Map.of(), 1f, 1f, 1f))));
+        assertEquals(1, mirror.marks("sky"));
+        assertEquals(1, mirror.marks("surv"));
+        mirror.clear("sky");
+        assertEquals(0, mirror.marks("sky"));
+        assertEquals(1, mirror.marks("surv"), "a switch away from one backend leaves the other's state");
+        assertTrue(target.calls.contains("clear sky"));
+        assertFalse(target.calls.contains("clear surv"));
+    }
+
+    @Test
+    void marksPerServerAreBounded() {
+        List<ModelWire.Op> ops = new ArrayList<>();
+        for (int i = 0; i < ModelMirror.MAX_MARKS_PER_SERVER + 10; i++) {
+            ops.add(new ModelWire.Mark(UUID.randomUUID(), i, "twilight:m_known", "p", "k", new ModelFrame(Map.of(), 1f, 1f, 1f)));
+            if (ops.size() == 100) {
+                mirror.apply("sky", ops);
+                ops = new ArrayList<>();
+                clock.addAndGet(1000);
+            }
+        }
+        if (!ops.isEmpty()) mirror.apply("sky", ops);
+        assertEquals(ModelMirror.MAX_MARKS_PER_SERVER, mirror.marks("sky"));
+        assertTrue(mirror.refusals().get("over-budget") >= 10);
+    }
+
+    @Test
+    void operationRateIsLimitedPerServer() {
+        List<ModelWire.Op> ops = new ArrayList<>();
+        for (int i = 0; i < 100; i++) ops.add(new ModelWire.Reveal(uuid));
+        int accepted = 0;
+        for (int i = 0; i < ModelMirror.OPS_PER_SECOND / 100 + 5; i++) if (mirror.apply("sky", ops)) accepted++;
+        assertEquals(ModelMirror.OPS_PER_SECOND / 100, accepted);
+        assertTrue(mirror.dropped() > 0);
+        clock.addAndGet(1001);
+        assertTrue(mirror.apply("sky", ops), "the window opens again");
+        assertTrue(mirror.apply("surv", ops), "another backend has its own budget");
+    }
+
+    @Test
+    void unmarkForgetAndResetClean() {
+        mirror.apply("sky", List.of(mark("twilight:m_known", 3)));
+        mirror.apply("sky", List.of(new ModelWire.Unmark(uuid, 3)));
+        assertEquals(0, mirror.marks("sky"));
+        mirror.apply("sky", List.of(mark("twilight:m_known", 3), new ModelWire.Forget(uuid)));
+        assertEquals(0, mirror.marks("sky"));
+        mirror.apply("sky", List.of(mark("twilight:m_known", 3), new ModelWire.Reset()));
+        assertEquals(0, mirror.marks("sky"));
+        assertEquals(0, mirror.totalMarks());
+    }
+}
