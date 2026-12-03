@@ -43,6 +43,61 @@ class DisplayWireTest {
         for (int i = 0; i < DisplayWire.SIZE; i++) assertEquals(wa[i] + (wb[i] - wa[i]) * 0.3, wm[i], 1e-3, "component " + i);
     }
 
+    /** A long spin sent as small steps (one pose per few ticks) stays continuous through both poles and the +-180 wrap. */
+    @Test void aSpinInSmallStepsNeverJumpsInTheAnglesAndEveryStepRebuildsTheRotation() {
+        Random random = new Random(7701);
+        for (int sample = 0; sample < 60; sample++) {
+            double[] axis = {random.nextGaussian(), random.nextGaussian(), random.nextGaussian()};
+            if (sample < 3) axis = new double[][]{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}[sample];
+            double length = Math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+            double[] start = eulerQuaternion(random.nextDouble(-180, 180), random.nextDouble(-90, 90), random.nextDouble(-180, 180));
+            float[] previous = DisplayWire.IDENTITY.clone();
+            float[] last = null;
+            for (int degrees = 0; degrees <= 720; degrees += 5) {
+                double half = Math.toRadians(degrees) / 2, s = Math.sin(half) / length;
+                double[] turn = {axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)};
+                double[] q = multiply(turn, start);
+                float[] wire = wire(pose(q), previous);
+                assertSameRotation(q, eulerQuaternion(wire[6], wire[7], wire[8]), 1e-5);
+                if (last != null) {
+                    for (int i = 6; i < 9; i++) {
+                        // 5 degrees of spin moves an angle by far less than a half turn, except next to a pole where
+                        // x and z trade places; the nearest-equivalent choice still keeps each step well under 180.
+                        assertTrue(Math.abs(wire[i] - last[i]) < 175, "angle " + i + " jumped " + (wire[i] - last[i]) + " at " + degrees);
+                    }
+                }
+                last = wire;
+                previous = wire;
+            }
+        }
+    }
+
+    /** What the client shows between two poses a few ticks apart: linear angles stay close to the slerp (worst midpoint error 7 degrees over these samples). */
+    @Test void shortSegmentsAboutSeveralAxesStayCloseToTheSlerp() {
+        Random random = new Random(31337);
+        double worst = 0;
+        for (int sample = 0; sample < 300; sample++) {
+            double[] from = eulerQuaternion(random.nextDouble(-180, 180), random.nextDouble(-80, 80), random.nextDouble(-180, 180));
+            double[] axis = {random.nextGaussian(), random.nextGaussian(), random.nextGaussian()};
+            double length = Math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+            double half = Math.toRadians(random.nextDouble(5, 30)) / 2, s = Math.sin(half) / length;
+            double[] to = multiply(new double[]{axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)}, from);
+            float[] wa = wire(pose(from), DisplayWire.IDENTITY), wb = wire(pose(to), wa);
+            double[] shown = eulerQuaternion(wa[6] + (wb[6] - wa[6]) * 0.5, wa[7] + (wb[7] - wa[7]) * 0.5, wa[8] + (wb[8] - wa[8]) * 0.5);
+            double[] slerp = multiply(new double[]{axis[0] * Math.sin(half / 2) / length, axis[1] * Math.sin(half / 2) / length,
+                    axis[2] * Math.sin(half / 2) / length, Math.cos(half / 2)}, from);
+            double dot = 0;
+            for (int i = 0; i < 4; i++) dot += shown[i] * slerp[i];
+            worst = Math.max(worst, Math.toDegrees(2 * Math.acos(Math.min(1, Math.abs(dot)))));
+        }
+        assertTrue(worst < 10, "a segment of at most 30 degrees is shown at most 10 degrees away from the slerp (7 measured), was " + worst);
+    }
+
+    private static double[] multiply(double[] q, double[] r) {
+        return new double[]{q[3]*r[0]+q[0]*r[3]+q[1]*r[2]-q[2]*r[1], q[3]*r[1]-q[0]*r[2]+q[1]*r[3]+q[2]*r[0],
+                q[3]*r[2]+q[0]*r[1]-q[1]*r[0]+q[2]*r[3], q[3]*r[3]-q[0]*r[0]-q[1]*r[1]-q[2]*r[2]};
+    }
+
     private static float[] pose(double[] quaternion) {
         float[] pose = {0, 0, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1};
         for (int i = 0; i < 4; i++) {

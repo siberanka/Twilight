@@ -42,6 +42,18 @@ All notable changes in Twilight are documented here.
   when a player switches server (with or without transfer) and when its last Bedrock viewer leaves.
   Marks are repeated every 30 seconds, so a proxy that restarted while a backend kept running learns that backend's models
   within half a minute instead of keeping them in display mode until the backend restarts too.
+- Bedrock players no longer get stuck on the old world when they leave a world with many item displays (a switch between
+  servers behind a proxy, or a dimension change). The Bedrock client builds the whole geometry and the pose script of every
+  display entity again when it leaves a world, and with about 2,000 displays that took minutes (up to 6 GB of memory, the old
+  world still drawn). Display sheets now hold 4 parts instead of 64 and the pose is sent as 12 numbers (translation, scale
+  and the two rotations as Euler angles) that the client only interpolates linearly, so its script is less than half of the
+  former size. Measured on the Bedrock client: leaving a world with 2,000 displays takes about 20 seconds (was never within
+  5 minutes), a scene with 57 BetterModel models about 40 to 75 seconds (was over 150 seconds), memory stays near 1.7 GB, and
+  three switches each way on Velocity and BungeeCord showed the right world every time.
+- Recipes that cannot be read from a data pack or plugin (for example a recipe without a result item) are reported once as
+  an information line naming the recipe, instead of a warning that looked like a Twilight problem.
+- A server that is used directly (not behind a proxy) no longer reports a TwilightProxy remembered from an earlier run
+  (`proxy-features.properties`, kept 30 days).
 
 ## 1.0.2-pre.1 - 2026-11-28
 
@@ -332,6 +344,18 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
   değiştirince (aktarmalı veya aktarmasız) ve son Bedrock izleyicisi ayrılınca arka ucun durumu temizlenir.
   İşaretler 30 saniyede bir yinelenir; arka uç çalışırken yeniden başlayan bir proxy, o arka ucun modellerini arka uç da yeniden
   başlayana kadar görüntü modunda tutmak yerine yarım dakika içinde öğrenir.
+- Bedrock oyuncuları, çok sayıda eşya görüntüsü olan bir dünyadan çıkarken (vekil arkasında sunucu değişimi veya boyut
+  değişimi) artık eski dünyada takılı kalmıyor. Bedrock istemcisi bir dünyadan çıkarken her görüntü varlığının tüm
+  geometrisini ve poz betiğini yeniden kurar; yaklaşık 2.000 görüntüyle bu dakikalar sürüyordu (6 GB'a kadar bellek, eski
+  dünya hâlâ çiziliyordu). Görüntü sayfaları artık 64 yerine 4 parça taşıyor ve poz, istemcinin yalnızca doğrusal
+  ara değerlediği 12 sayı olarak (öteleme, ölçek ve iki dönüş Euler açısı olarak) gönderiliyor; betik eski boyutunun
+  yarısından az. Bedrock istemcisinde ölçüldü: 2.000 görüntülü bir dünyadan çıkmak yaklaşık 20 saniye (eskiden 5 dakikada
+  bile bitmiyordu), 57 BetterModel modelli bir sahne yaklaşık 40 ile 75 saniye (eskiden 150 saniyenin üzerinde), bellek
+  1,7 GB civarında kalıyor ve Velocity ile BungeeCord'da her yöne üç geçiş her seferinde doğru dünyayı gösterdi.
+- Bir veri paketinden veya eklentiden okunamayan tarifler (örneğin sonuç eşyası olmayan bir tarif) artık Twilight
+  sorunu gibi görünen bir uyarı yerine, tarifin adını veren tek bir bilgi satırı olarak bildirilir.
+- Doğrudan kullanılan (vekil arkasında olmayan) bir sunucu, önceki bir çalıştırmadan hatırlanan TwilightProxy'yi
+  (`proxy-features.properties`, 30 gün saklanır) artık bildirmez.
 
 #### 1.0.2-pre.1 - 2026-11-28
 
