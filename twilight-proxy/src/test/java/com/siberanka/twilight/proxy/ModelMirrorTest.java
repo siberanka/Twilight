@@ -138,4 +138,14 @@ class ModelMirrorTest {
         assertEquals(0, mirror.marks("sky"));
         assertEquals(0, mirror.totalMarks());
     }
+
+    @Test
+    void clearingAStreamRestoresOnlyThatBackendsDisplays() {
+        mirror.apply("sky", List.of(mark("twilight:m_known", 12)));
+        mirror.apply("surv", List.of(mark("twilight:m_known", 12)));
+        target.calls.clear();
+        mirror.clear("sky");
+        assertEquals(List.of("unmark sky 12", "clear sky"), target.calls);
+        assertEquals(1, mirror.marks("surv"));
+    }
 }

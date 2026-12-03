@@ -75,6 +75,53 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         return this;
     }
 
+    private java.util.function.BiPredicate<UUID, byte[]> trackingTransport;
+
+    public EntityModelRuntime trackingTransport(java.util.function.BiPredicate<UUID, byte[]> transport) {
+        trackingTransport = transport;
+        return this;
+    }
+
+    /**
+     * Paper's track event, kept in its own listener class: the event does not exist on Spigot, and a listener whose
+     * methods name a missing class cannot be registered at all.
+     */
+    static final class PaperTrackListener implements org.bukkit.event.Listener {
+        private final EntityModelRuntime runtime;
+
+        PaperTrackListener(EntityModelRuntime runtime) { this.runtime = runtime; }
+
+        @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR, ignoreCancelled = true)
+        public void onTrack(io.papermc.paper.event.player.PlayerTrackEntityEvent event) {
+            runtime.onTrack(event.getEntity(), event.getPlayer().getUniqueId());
+        }
+    }
+
+    static boolean paperTrackEvent() {
+        try {
+            Class.forName("io.papermc.paper.event.player.PlayerTrackEntityEvent", false, EntityModelRuntime.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException | LinkageError missing) {
+            return false;
+        }
+    }
+
+    void onTrack(Entity entity, UUID viewer) {
+        if (!(bridge instanceof ProxyModelSink proxy) || trackingTransport == null) return;
+        if (!proxy.viewers().contains(viewer)) return;
+        Tracked model = tracked.get(entity.getUniqueId());
+        if (model == null && !(entity instanceof org.bukkit.entity.Display)) {
+            probe(entity);
+            model = tracked.get(entity.getUniqueId());
+        }
+        if (model != null) {
+            refresh(model);
+            if (model.carrier != null) proxy.beforeTrack(viewer, model.carrier, -1, trackingTransport);
+        } else if (entity instanceof org.bukkit.entity.Display) {
+            proxy.beforeTrack(viewer, entity.getUniqueId(), entity.getEntityId(), trackingTransport);
+        }
+    }
+
     public void start() {
         for (ModelSource source : sources) {
             if (!source.available()) continue;
@@ -82,6 +129,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
                 // Synchronously: Paper sends the entity to its viewers at the end of this tick, and Geyser swaps it only if it is marked by then.
                 events++;
                 consider(entity, source);
+                publishBeforeTracking(tracked.get(entity.getUniqueId()));
             }, entity -> {
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     // The model plugin may swap models on one entity: look again.
@@ -94,7 +142,9 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         // the bone displays are never created): everything already loaded now, and chunks that load later.
         scanLoaded();
         Bukkit.getPluginManager().registerEvents(this, plugin);
-        task = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 20L, READ_TICKS);
+        // Without the track event (Spigot) marks still go out at model creation and chunk load, before the next tracker pass.
+        if (trackingTransport != null && paperTrackEvent()) Bukkit.getPluginManager().registerEvents(new PaperTrackListener(this), plugin);
+        task =Bukkit.getScheduler().runTaskTimer(plugin, this::run, 20L, READ_TICKS);
     }
 
     private void scanLoaded() {
@@ -105,7 +155,15 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
 
     @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
     public void onEntitiesLoad(org.bukkit.event.world.EntitiesLoadEvent event) {
-        for (Entity e : event.getEntities()) probe(e);
+        for (Entity e : event.getEntities()) {
+            probe(e);
+            publishBeforeTracking(tracked.get(e.getUniqueId()));
+        }
+    }
+
+    private void publishBeforeTracking(Tracked model) {
+        if (!(bridge instanceof ProxyModelSink proxy) || trackingTransport == null || model == null || model.carrier == null) return;
+        for (UUID viewer : proxy.viewers()) proxy.beforeTrack(viewer, model.carrier, -1, trackingTransport);
     }
 
     private void probe(Entity e) {
@@ -340,9 +398,9 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         }
         List<String> lines = new ArrayList<>();
         lines.add("Entity models: " + bedrock.size() + " Bedrock player(s) in reach, " + events + " model event(s), " + scanned + " entities scanned, " + respawns + " viewer respawn(s), " + hurtFrames + " damage-flash frame(s)");
-        lines.add("Entity models: " + entity + " shown as Bedrock entities, " + display + " in display mode"
+        lines.add("Entity models: " + entity + (bridge instanceof ProxyModelSink ? " marked for proxy entity mode, " : " marked for local entity mode, ") + display + " in display mode"
                 + (now.isEmpty() ? "" : " " + now) + "; " + bridge.liveEntities() + " alive for Bedrock viewers, "
-                + bridge.spawns() + " spawned since start (" + bridge.spawnStats() + "), " + bridge.hiddenDisplays() + " bone displays hidden");
+                + bridge.spawns() + " spawned since start (" + bridge.spawnStats() + "), " + bridge.removedDisplays() + " bone displays removed");
         if (!models.isEmpty()) lines.add("  entity models: " + models);
         if (!bedrock.isEmpty()) {
             Map<String, Integer> near = new TreeMap<>();

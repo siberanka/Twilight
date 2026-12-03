@@ -102,6 +102,7 @@ final class ModelMirror {
         for (ModelWire.Op op : ops) {
             switch (op) {
                 case ModelWire.Reset ignored -> {
+                    restoreDisplays(scope, table);
                     table.clear();
                     target.clear(scope);
                 }
@@ -163,8 +164,13 @@ final class ModelMirror {
         String scope = server.toLowerCase(java.util.Locale.ROOT);
         Map<UUID, Mark> table = marks.remove(scope);
         windows.remove(scope);
+        restoreDisplays(scope, table);
         int n = target.clear(scope);
         return Math.max(n, table == null ? 0 : table.size());
+    }
+
+    private void restoreDisplays(String scope, Map<UUID, Mark> table) {
+        if (table != null) table.forEach((uuid, mark) -> target.unmark(scope, uuid, mark.javaId));
     }
 
     Set<String> servers() {

@@ -196,8 +196,6 @@ final class ProxyRuntime implements AutoCloseable {
         layers.add(layer("loading protection", guard != null, "keeps clients alive while packs load", "unavailable for this Geyser build"));
         layers.add(layer("custom blocks", blocks != null, "note block / tripwire / mushroom blocks", "off (bedrock.custom-blocks) or unavailable"));
         layers.add(layer("player head skins", skulls != null, "custom skulls", "off (bedrock.player-heads) or unavailable"));
-        layers.add(layer("entity render mode (model entities)", models != null && models.showsEntityModels(), "ModelEngine and BetterModel models as one Bedrock entity",
-                "off (bedrock.entity-models), no model definitions registered at Geyser's start yet, or unavailable for this Geyser build"));
         layers.add(layer("rider name rule", riderNames != null, "ridden mobs show no name", "unavailable for this Geyser build"));
         layers.add(layer("custom elytras on other players", wornElytra != null, "Java elytra models", "unavailable for this Geyser build"));
         layers.add(layer("Bedrock network layer", network != null, "held-back updates, per-connection limits", "off (bedrock-network.enabled) or unavailable"));

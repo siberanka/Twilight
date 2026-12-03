@@ -225,4 +225,54 @@ class ProxyModelSinkTest {
         sink.flush();
         assertEquals(0, ops(), "and then quiet again");
     }
+
+    @Test
+    void trackingSendsBothOperationsOnTheViewersConnection() {
+        proxyReady();
+        UUID carrier = UUID.randomUUID();
+        sink.mark(carrier, "twilight:m_known", "modelengine", "bear", frame(7));
+        sink.bones(carrier, Set.of(9, 10));
+        sink.update(4, carrier, frame(7), true);
+        List<String> writes = new ArrayList<>();
+        assertTrue(sink.beforeTrack(viewer, UUID.randomUUID(), 9, (recipient, body) -> {
+            assertEquals(viewer, recipient);
+            var ops = ModelWire.decode(body);
+            assertEquals(List.of(new ModelWire.Mark(carrier, 4, "twilight:m_known", "modelengine", "bear", frame(7)),
+                    new ModelWire.Bones(carrier, Set.of(9, 10))), ops);
+            writes.add("mark and bones");
+            return true;
+        }));
+        writes.add("display spawn");
+        assertEquals(List.of("mark and bones", "display spawn"), writes);
+        assertTrue(sink.beforeTrack(viewer, carrier, -1, (recipient, body) -> fail("duplicate tracking send")));
+        assertFalse(sink.beforeTrack(UUID.randomUUID(), carrier, -1, (recipient, body) -> fail("unlisted viewer")));
+    }
+
+    @Test
+    void statusFollowsCurrentNegotiation() {
+        assertTrue(sink.report().getFirst().contains("waiting for proxy model capabilities"));
+        sink.viewers(List.of(viewer));
+        assertTrue(sink.report().getFirst().contains("no current proxy model definitions"));
+        proxyReady();
+        assertTrue(sink.report().getFirst().contains("ready to send"));
+        sink.viewers(List.of());
+        assertTrue(sink.report().getFirst().contains("no eligible Bedrock viewers"));
+    }
+
+    @Test
+    void retriesFallbackAfterTheCarrierRejectsIt() {
+        proxyReady();
+        UUID model = UUID.randomUUID();
+        sink.mark(model, "twilight:m_known", "modelengine", "bear", frame(7));
+        sink.update(4, model, frame(7), true);
+        sink.flush();
+        sent.clear();
+        sink.unmark(model, 4);
+        carrier = false;
+        sink.flush();
+        assertTrue(sent.isEmpty());
+        carrier = true;
+        sink.flush();
+        assertEquals(List.of(List.of(new ModelWire.Unmark(model, 4))), sent);
+    }
 }

@@ -118,6 +118,19 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
         }
     }
 
+    /** Sends on the tracked player's backend connection, in order with their entity packets. */
+    public boolean sendModelStateTo(UUID viewer, byte[] body) {
+        Player player = Bukkit.getPlayer(viewer);
+        if (player == null || !player.isOnline()) return false;
+        try {
+            player.sendPluginMessage(plugin, PackChannel.CHANNEL, PackChannel.modelState(keys.getFirst(), System.currentTimeMillis(), body));
+            modelMessages.incrementAndGet();
+            return true;
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
     public long modelMessages() {
         return modelMessages.get();
     }
