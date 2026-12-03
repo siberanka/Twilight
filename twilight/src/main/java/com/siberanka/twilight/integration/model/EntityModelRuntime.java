@@ -32,8 +32,10 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     static final double RANGE = 160;
 
     private static final class Tracked {
+        final UUID id;
         final Entity entity;
         final ModelSource source;
+        final ModelEngineSource.LocationModel locationModel;
         EntityModelCatalog.Model definition;
         boolean entityMode, refreshQueued;
         String reason;
@@ -43,8 +45,21 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         int carrierId;
 
         Tracked(Entity entity, ModelSource source) {
+            this.id = entity.getUniqueId();
             this.entity = entity;
             this.source = source;
+            this.locationModel = null;
+        }
+
+        Tracked(ModelEngineSource source, ModelEngineSource.LocationModel model) {
+            this.id = model.id();
+            this.entity = null;
+            this.source = source;
+            this.locationModel = model;
+        }
+
+        ModelSnapshot snapshot() {
+            return locationModel == null ? source.snapshot(entity) : locationModel.snapshot();
         }
     }
 
@@ -96,6 +111,14 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         static boolean owns(Entity entity) {
             return Bukkit.isOwnedByCurrentRegion(entity);
         }
+
+        static void region(Plugin plugin, Location at, Runnable action) {
+            Bukkit.getRegionScheduler().execute(plugin, at, action);
+        }
+
+        static boolean owns(Location at) {
+            return Bukkit.isOwnedByCurrentRegion(at);
+        }
     }
 
     private void owned(Entity entity, Runnable action) {
@@ -120,7 +143,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     public EntityModelRuntime(Plugin plugin, ModelSink bridge, List<ModelSource> sources, boolean strict) {
         this.plugin = plugin;
         this.bridge = bridge;
-        this.sources = folia ? sources.stream().filter(source -> !(source instanceof ModelEngineSource)).toList() : sources;
+        this.sources = sources;
         this.strict = strict;
     }
 
@@ -173,7 +196,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             model = tracked.get(entity.getUniqueId());
         }
         if (model != null) {
-            refresh(model);
+            if (model.entity == entity) refresh(model);
             if (model.carrier != null) proxy.beforeTrack(viewer, model.carrier, -1, trackingTransport);
         } else if (entity instanceof org.bukkit.entity.Display) {
             proxy.beforeTrack(viewer, entity.getUniqueId(), entity.getEntityId(), trackingTransport);
@@ -196,18 +219,39 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         else task = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 20L, READ_TICKS);
         for (ModelSource source : sources) {
             if (!source.available()) continue;
-            source.listen(plugin, entity -> owned(entity, () -> {
-                events++;
-                consider(entity, source);
-                if (!folia) publishBeforeTracking(tracked.get(entity.getUniqueId()));
-            }), entity -> {
+            java.util.function.Consumer<Entity> added = entity -> {
+                Runnable discover = () -> owned(entity, () -> {
+                    events++;
+                    consider(entity, source);
+                    if (!folia) publishBeforeTracking(tracked.get(entity.getUniqueId()));
+                });
+                // The ModelEngine add event fires before it commits the model to the base.
+                if (folia && source instanceof ModelEngineSource) Folia.entity(plugin, entity, discover, null);
+                else discover.run();
+            };
+            java.util.function.Consumer<Entity> removed = entity -> {
                 Runnable refreshRemoved = () -> {
                     Tracked t = tracked.get(entity.getUniqueId());
-                    if (t != null) refresh(t);
+                    if (t != null && t.entity == entity) refresh(t);
                 };
                 if (folia) Folia.entity(plugin, entity, () -> owned(entity, refreshRemoved), null);
                 else Bukkit.getScheduler().runTask(plugin, refreshRemoved);
-            });
+            };
+            if (folia && source instanceof ModelEngineSource modelEngine) {
+                modelEngine.listen(plugin, added, removed, model -> {
+                    synchronized (this) {
+                        if (closed) return;
+                        Tracked previous = tracked.get(model.id());
+                        if (previous != null && (previous.locationModel == null
+                                || previous.locationModel.modeled() == model.modeled())) return;
+                        if (previous != null) drop(previous);
+                        tracked.put(model.id(), new Tracked(modelEngine, model));
+                        events++;
+                    }
+                });
+            } else {
+                source.listen(plugin, added, removed);
+            }
         }
         if (folia) Folia.scan(this);
         else scanLoaded();
@@ -219,19 +263,21 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         if (closed) return;
         tick += READ_TICKS;
         if (tick % 10 == 0) refreshBedrock();
-        for (var entry : tracked.entrySet()) {
-            UUID uuid = entry.getKey();
-            Tracked t = entry.getValue();
+        for (Tracked t : tracked.values()) {
             if (t.refreshQueued) continue;
+            if (t.locationModel != null) {
+                queueLocationRefresh(t);
+                continue;
+            }
             t.refreshQueued = true;
             Runnable retired = () -> {
                 synchronized (this) {
-                    if (tracked.remove(uuid, t) && t.carrier != null) bridge.forget(t.carrier);
+                    if (tracked.remove(t.id, t) && t.carrier != null) bridge.forget(t.carrier);
                 }
             };
             if (!Folia.entity(plugin, t.entity, () -> owned(t.entity, () -> {
                 t.refreshQueued = false;
-                if (tracked.get(uuid) != t) return;
+                if (tracked.get(t.id) != t) return;
                 if (!t.entity.isValid() && !modelOutlivesEntity(t)) drop(t);
                 else refresh(t);
             }), retired)) retired.run();
@@ -252,6 +298,39 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
                 }
             });
         }
+    }
+
+    private void queueLocationRefresh(Tracked t) {
+        Location at = t.locationModel.location();
+        if (at == null) return;
+        t.refreshQueued = true;
+        try {
+            Folia.region(plugin, at, () -> {
+                synchronized (this) {
+                    t.refreshQueued = false;
+                    if (closed || tracked.get(t.id) != t) return;
+                    refreshAtOwnedLocation(t.locationModel::location, Folia::owns, t::snapshot,
+                            snapshot -> applySnapshot(t, snapshot));
+                }
+            });
+        } catch (RuntimeException failure) {
+            t.refreshQueued = false;
+            if (reported.add("ModelEngine region scheduling")) {
+                plugin.getLogger().log(Level.WARNING, "Could not schedule a ModelEngine region update.", failure);
+            }
+        }
+    }
+
+    static void refreshAtOwnedLocation(java.util.function.Supplier<Location> location,
+                                       java.util.function.Predicate<Location> owns,
+                                       java.util.function.Supplier<ModelSnapshot> read,
+                                       java.util.function.Consumer<ModelSnapshot> publish) {
+        // A model can move while its callback is queued. The next tick routes to its new location.
+        Location current = location.get();
+        if (current == null || !owns.test(current)) return;
+        ModelSnapshot snapshot = readSnapshot(read);
+        current = location.get();
+        if (current != null && owns.test(current)) publish.accept(snapshot);
     }
 
     private void scanLoaded() {
@@ -351,32 +430,37 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     }
 
     private void consider(Entity entity, ModelSource source) {
-        if (!entity.isValid() || tracked.containsKey(entity.getUniqueId())) {
-            Tracked existing = tracked.get(entity.getUniqueId());
-            if (existing != null) {
-                refresh(existing);
-                // The plugin announced the model again (reload): its entity data was sent again too.
-                if (existing.carrier != null) bridge.reveal(existing.carrier);
-            }
+        Tracked existing = tracked.get(entity.getUniqueId());
+        if (existing != null && existing.entity == entity) {
+            refresh(existing);
+            // The plugin announced the model again (reload): its entity data was sent again too.
+            if (existing.carrier != null) bridge.reveal(existing.carrier);
             return;
         }
-        if (entity instanceof Player) return;
-        tracked.put(entity.getUniqueId(), new Tracked(entity, source));
-        Tracked t = tracked.get(entity.getUniqueId());
+        if (!entity.isValid() || entity instanceof Player) return;
+        if (existing != null) drop(existing);
+        Tracked t = new Tracked(entity, source);
+        tracked.put(t.id, t);
         refresh(t);
     }
 
     /** Reads the model once and applies the result: frame to the bridge, or a switch of mode. */
     private void refresh(Tracked t) {
-        ModelSnapshot snapshot;
+        applySnapshot(t, readSnapshot(t::snapshot));
+    }
+
+    private static ModelSnapshot readSnapshot(java.util.function.Supplier<ModelSnapshot> read) {
         try {
-            snapshot = t.source.snapshot(t.entity);
+            return read.get();
         } catch (RuntimeException failure) {
-            snapshot = null;
+            return null;
         }
+    }
+
+    private void applySnapshot(Tracked t, ModelSnapshot snapshot) {
         if (snapshot == null) {
             fallback(t, "model-removed");
-            tracked.remove(t.entity.getUniqueId(), t);
+            tracked.remove(t.id, t);
             return;
         }
         EntityModelCatalog.Model definition = pick(t, snapshot);
@@ -432,7 +516,8 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         t.entityMode = false;
         if (!reason.equals(t.reason)) {
             t.reason = reason;
-            String key = (t.definition != null ? t.definition.key() : t.entity.getType().name()) + ": " + reason;
+            String key = (t.definition != null ? t.definition.key()
+                    : t.entity != null ? t.entity.getType().name() : t.source.provider()) + ": " + reason;
             reasons.merge(reason, 1, Integer::sum);
             if (reported.add(key)) {
                 String text = "Model " + key + ": shown in display mode.";
@@ -444,7 +529,12 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             bridge.unmark(t.carrier, t.carrierId);
             t.carrier = null;
             // The bone displays were never created for these viewers: have the model plugin send them.
-            if (!folia) for (Player viewer : bedrock) t.source.resend(t.entity, viewer.getUniqueId());
+            if (!folia || t.source instanceof ModelEngineSource) {
+                for (Player viewer : bedrock) {
+                    if (t.locationModel == null) t.source.resend(t.entity, viewer.getUniqueId());
+                    else t.locationModel.resend(viewer.getUniqueId());
+                }
+            }
         }
     }
 
@@ -461,7 +551,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     }
 
     private void drop(Tracked t) {
-        tracked.remove(t.entity.getUniqueId());
+        tracked.remove(t.id, t);
         if (t.carrier != null) bridge.forget(t.carrier);
     }
 

@@ -2,6 +2,7 @@
 package com.siberanka.twilight.integration.model;
 
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.entity.Entity;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
@@ -60,9 +61,14 @@ public final class ModelEngineSource implements ModelSource {
         } catch (ReflectiveOperationException | RuntimeException failure) {
             return null;
         }
-        if (modeled == null || Reflect.bool(Reflect.call(modeled, "isDestroyed"))) return null;
+        if (modeled == null) return null;
         // The hitbox and bone entities of a model answer with the same modeled entity: only the base entity itself is swapped.
         if (!(Reflect.call(Reflect.call(modeled, "getBase"), "getOriginal") instanceof Entity base) || !base.getUniqueId().equals(entity.getUniqueId())) return null;
+        return snapshot(modeled, entity.getBoundingBox());
+    }
+
+    private static ModelSnapshot snapshot(Object modeled, org.bukkit.util.BoundingBox box) {
+        if (Reflect.bool(Reflect.call(modeled, "isDestroyed"))) return null;
         if (!(Reflect.call(modeled, "getModels") instanceof Map<?, ?> models) || models.isEmpty()) return null;
         String unsupported = models.size() > 1 ? "multiple-models" : null;
         Object model = models.values().iterator().next();
@@ -86,8 +92,8 @@ public final class ModelEngineSource implements ModelSource {
         float pitch = Reflect.number(Reflect.call(modeled, "getXHeadRot"), 0f);
         float scale = 1f;
         if (Reflect.call(model, "getScale") != null) scale = Reflect.number(Reflect.call(Reflect.call(model, "getScale"), "x"), 1f);
-        var box = entity.getBoundingBox();
-        float width = (float) box.getWidthX(), height = (float) box.getHeight();
+        float width = box == null ? 0 : (float) box.getWidthX();
+        float height = box == null ? 0 : (float) box.getHeight();
         Object main = Reflect.call(blueprint, "getMainHitbox");
         if (main != null) {
             float hitboxScale = Reflect.number(Reflect.call(Reflect.call(model, "getHitboxScale"), "x"), 1f);
@@ -147,29 +153,53 @@ public final class ModelEngineSource implements ModelSource {
     @Override public void resend(Entity entity, UUID viewer) {
         if (!available()) return;
         try {
-            Object modeled = modeledEntity.invoke(null, entity);
-            if (!(Reflect.call(modeled, "getModels") instanceof Map<?, ?> models)) return;
-            for (Object model : models.values()) Reflect.call(Reflect.call(model, "getModelRenderer"), "pushFullUpdate", viewer);
+            resendModel(modeledEntity.invoke(null, entity), viewer);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
             // The model went away meanwhile.
         }
     }
 
+    private static void resendModel(Object modeled, UUID viewer) {
+        if (!(Reflect.call(modeled, "getModels") instanceof Map<?, ?> models)) return;
+        for (Object model : models.values()) Reflect.call(Reflect.call(model, "getModelRenderer"), "pushFullUpdate", viewer);
+    }
+
     @Override public void listen(Plugin owner, Consumer<Entity> added, Consumer<Entity> removed) {
+        listen(owner, added, removed, model -> {});
+    }
+
+    void listen(Plugin owner, Consumer<Entity> added, Consumer<Entity> removed, Consumer<LocationModel> synthetic) {
         if (!available()) return;
         Listener marker = new Listener() {};
-        register(owner, marker, "com.ticxo.modelengine.api.events.AddModelEvent", added);
-        register(owner, marker, "com.ticxo.modelengine.api.events.RemoveModelEvent", removed);
+        register(owner, marker, "com.ticxo.modelengine.api.events.AddModelEvent", added, synthetic);
+        register(owner, marker, "com.ticxo.modelengine.api.events.RemoveModelEvent", removed, model -> {});
+    }
+
+    record LocationModel(UUID id, Object modeled, Object base) {
+        Location location() {
+            return Reflect.call(base, "getLocation") instanceof Location at && at.getWorld() != null ? at.clone() : null;
+        }
+
+        ModelSnapshot snapshot() {
+            var box = Reflect.call(base, "getBoundingBox");
+            return ModelEngineSource.snapshot(modeled, box instanceof org.bukkit.util.BoundingBox bounds ? bounds : null);
+        }
+
+        void resend(UUID viewer) {
+            resendModel(modeled, viewer);
+        }
     }
 
     @SuppressWarnings("unchecked")
-    private void register(Plugin owner, Listener marker, String eventName, Consumer<Entity> consumer) {
+    private void register(Plugin owner, Listener marker, String eventName, Consumer<Entity> consumer, Consumer<LocationModel> synthetic) {
         try {
             Class<? extends Event> type = (Class<? extends Event>) Class.forName(eventName, false, engine.getClass().getClassLoader());
             Bukkit.getPluginManager().registerEvent(type, marker, EventPriority.MONITOR, (listener, event) -> {
                 if (!type.isInstance(event)) return;
-                Object base = Reflect.call(Reflect.call(event, "getTarget"), "getBase");
+                Object modeled = Reflect.call(event, "getTarget");
+                Object base = Reflect.call(modeled, "getBase");
                 if (Reflect.call(base, "getOriginal") instanceof Entity entity) consumer.accept(entity);
+                else if (Reflect.call(base, "getUUID") instanceof UUID id) synthetic.accept(new LocationModel(id, modeled, base));
             }, owner, true);
         } catch (ReflectiveOperationException | LinkageError missing) {
             owner.getLogger().warning("ModelEngine event " + eventName + " is unavailable; models are found by scanning only.");

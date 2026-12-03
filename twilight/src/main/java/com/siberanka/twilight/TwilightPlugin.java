@@ -269,9 +269,7 @@ public final class TwilightPlugin extends JavaPlugin {
                     return;
                 }
                 var sources = new java.util.ArrayList<com.siberanka.twilight.integration.model.ModelSource>();
-                var modelEngine = new com.siberanka.twilight.integration.model.ModelEngineSource();
-                if (!com.siberanka.twilight.integration.model.EntityModelRuntime.isFolia()) sources.add(modelEngine);
-                else if (modelEngine.available()) getLogger().warning("ModelEngine stays in display mode on Folia because its synthetic carrier has no Bukkit entity scheduler.");
+                sources.add(new com.siberanka.twilight.integration.model.ModelEngineSource());
                 sources.add(new com.siberanka.twilight.integration.model.BetterModelSource());
                 if (sources.stream().noneMatch(com.siberanka.twilight.integration.model.ModelSource::available)) {
                     entityModelStatus = "display mode (no supported model provider is available)";
@@ -318,9 +316,7 @@ public final class TwilightPlugin extends JavaPlugin {
             scheduler.delayed(() -> {
                 if (proxyModels != sink) return;
                 var sources = new java.util.ArrayList<com.siberanka.twilight.integration.model.ModelSource>();
-                var modelEngine = new com.siberanka.twilight.integration.model.ModelEngineSource();
-                if (!com.siberanka.twilight.integration.model.EntityModelRuntime.isFolia()) sources.add(modelEngine);
-                else if (modelEngine.available()) getLogger().warning("ModelEngine stays in display mode on Folia because its synthetic carrier has no Bukkit entity scheduler.");
+                sources.add(new com.siberanka.twilight.integration.model.ModelEngineSource());
                 sources.add(new com.siberanka.twilight.integration.model.BetterModelSource());
                 if (sources.stream().noneMatch(com.siberanka.twilight.integration.model.ModelSource::available)) {
                     proxyModels = null;
