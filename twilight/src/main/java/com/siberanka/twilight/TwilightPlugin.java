@@ -155,12 +155,19 @@ public final class TwilightPlugin extends JavaPlugin {
         }
     }
 
+    /** The remembered statement of a proxy only matters while this server is set up to sit behind one. */
+    private boolean behindProxy() {
+        java.io.File plugins = getDataFolder().getAbsoluteFile().getParentFile();
+        java.io.File root = plugins == null ? null : plugins.getParentFile();
+        return root == null || com.siberanka.twilight.integration.proxy.ProxyForwarding.behindProxy(root.toPath());
+    }
+
     /** What twilight-proxy in front of this server announced: its version code and whether it shows item displays. */
     private com.siberanka.twilight.conflicts.Environment conflictEnvironment() {
         var features = proxyFeatures();
         long now = System.currentTimeMillis();
         return com.siberanka.twilight.integration.ConflictProbe.environment(getServer(), geyserFolderOrNull(),
-                features == null ? 0 : features.proxyVersionCode(now), features != null && features.itemDisplays(now));
+                features == null ? 0 : features.proxyVersionCode(now), features != null && features.itemDisplays(now) && behindProxy());
     }
 
     /**
@@ -748,8 +755,14 @@ public final class TwilightPlugin extends JavaPlugin {
         operationLog.info("runtime-items", liveItems.size());
         for (String issue : runtimeCollection.issues()) operationLog.warn("provider-api", issue);
         for (String notice : runtimeCollection.notices()) {
-            operationLog.warn("runtime-items", notice);
-            if (reportedRuntimeNotices.add(notice)) getLogger().warning(notice);
+            boolean expected = notice.startsWith(com.siberanka.twilight.source.BukkitItemCollector.INFO);
+            String text = expected ? notice.substring(com.siberanka.twilight.source.BukkitItemCollector.INFO.length()) : notice;
+            if (expected) operationLog.info("runtime-items", text);
+            else operationLog.warn("runtime-items", text);
+            if (reportedRuntimeNotices.add(notice)) {
+                if (expected) getLogger().info(text);
+                else getLogger().warning(text);
+            }
         }
         operationLog.info("runtime-worlds", runtimeWorlds);
         send(sender, (buildRequested ? "Build" : "Scan") + " started off the server thread.");

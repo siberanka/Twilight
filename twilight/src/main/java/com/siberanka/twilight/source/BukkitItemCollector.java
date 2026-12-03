@@ -46,15 +46,25 @@ public final class BukkitItemCollector {
         return new CollectionResult(List.copyOf(descriptors.values()), List.copyOf(issues), List.copyOf(notices));
     }
 
+    /** A notice with this prefix is expected content, not a problem: it is logged at info level without the prefix. */
+    public static final String INFO = "info: ";
+
     /**
-     * Recipe results. The server converts each recipe while iterating, and a plugin's broken recipe (one with no
-     * result) makes that throw; such recipes are skipped instead of stopping the whole build.
+     * Recipe results. The server converts each recipe while iterating, and a plugin's or data pack's broken recipe
+     * (one with an empty result, for example when an ingredient tag it overrides holds no item) makes that throw;
+     * such a recipe has no item Twilight could show, so it is skipped (and named once) instead of stopping the build.
      */
     static void collectRecipes(Map<String, CustomItemDescriptor> descriptors, Set<String> notices) {
+        collectRecipes(Bukkit::recipeIterator, descriptors, notices);
+    }
+
+    static void collectRecipes(java.util.function.Supplier<java.util.Iterator<org.bukkit.inventory.Recipe>> source,
+                               Map<String, CustomItemDescriptor> descriptors, Set<String> notices) {
         int skipped = 0;
+        Set<String> causes = new java.util.LinkedHashSet<>(), names = new java.util.LinkedHashSet<>();
         java.util.Iterator<org.bukkit.inventory.Recipe> recipes;
         try {
-            recipes = Bukkit.recipeIterator();
+            recipes = source.get();
         } catch (RuntimeException | LinkageError unavailable) {
             notices.add("recipes could not be read: " + describe(unavailable));
             return;
@@ -66,12 +76,33 @@ public final class BukkitItemCollector {
                 add("recipe", recipes.next().getResult(), descriptors);
             } catch (RuntimeException | LinkageError broken) {
                 skipped++;
+                if (causes.size() < 3) causes.add(describe(broken));
+                String name = failingRecipe(recipes);
+                if (name != null && names.size() < 5) names.add(name);
                 if (skipped > 10_000) break;
             }
         }
         if (skipped > 0) {
-            notices.add(skipped + " recipe(s) could not be read (a plugin registered a recipe the server cannot convert,"
-                    + " such as one without a result); their results are skipped");
+            notices.add(INFO + skipped + " recipe(s) skipped: " + (names.isEmpty() ? "" : String.join(", ", names) + " ")
+                    + "cannot be converted (" + String.join("; ", causes) + "), so it has no result item to show."
+                    + " Not a Twilight problem; check the plugin or data pack that registers it.");
+        }
+    }
+
+    /** The recipe the server's iterator was converting when it failed (its holder is kept in a field), or null. */
+    private static String failingRecipe(java.util.Iterator<?> iterator) {
+        try {
+            java.lang.reflect.Field field = iterator.getClass().getDeclaredField("currentRecipe");
+            field.setAccessible(true);
+            Object holder = field.get(iterator);
+            if (holder == null) return null;
+            Object id = holder.getClass().getMethod("id").invoke(holder);
+            String text = String.valueOf(id);
+            int slash = text.lastIndexOf(" / ");
+            if (slash >= 0) text = text.substring(slash + 3, text.endsWith("]") ? text.length() - 1 : text.length());
+            return text.isBlank() ? null : text;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return null;
         }
     }
 
