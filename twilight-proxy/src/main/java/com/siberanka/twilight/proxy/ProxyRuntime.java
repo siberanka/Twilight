@@ -12,6 +12,7 @@ import com.siberanka.twilight.integration.display.GeyserRiderNames;
 import com.siberanka.twilight.integration.display.GeyserWornElytra;
 import com.siberanka.twilight.integration.text.GeyserLanguageBridge;
 import com.siberanka.twilight.integration.text.GeyserTextLayoutBridge;
+import org.geysermc.geyser.api.GeyserApi;
 import org.geysermc.geyser.session.GeyserSession;
 
 import java.io.IOException;
@@ -125,7 +126,7 @@ final class ProxyRuntime implements AutoCloseable {
         }
         if (config.itemDisplays() && decision.registerDisplays()) {
             try {
-                SessionDisplays variants = new SessionDisplays(packOf);
+                SessionDisplays variants = new SessionDisplays(packOf, platform::info);
                 runtime.sessionDisplays = variants;
                 if (earlyDisplays != null) {
                     earlyDisplays.variants = variants;
@@ -133,6 +134,11 @@ final class ProxyRuntime implements AutoCloseable {
                 } else {
                     runtime.displays = new GeyserDisplayBridge(owner, variants, logger, true).modelBones(decision.showModelBones());
                 }
+                runtime.displays.scopes(session -> {
+                    java.util.UUID player = session.javaUuid();
+                    return player == null ? null : platform.currentServer(player)
+                            .map(server -> server.toLowerCase(java.util.Locale.ROOT)).orElse(null);
+                });
                 DisplaySightings sightings = runtime.sightings;
                 runtime.displays.onUnshown((session, keys) -> {
                     java.util.UUID player = session.javaUuid();
@@ -179,6 +185,13 @@ final class ProxyRuntime implements AutoCloseable {
         var running = network;
         return running == null ? java.util.List.of("The Bedrock network layer is not running (bedrock-network.enabled: false,"
                 + " or this Geyser build cannot take it).") : running.report();
+    }
+
+    void displayScopeChanged(java.util.UUID player) {
+        var bridge = displays;
+        if (bridge != null && GeyserApi.api().connectionByUuid(player) instanceof GeyserSession session) {
+            bridge.sessionChanged(session);
+        }
     }
 
     /** Whether Java item displays are shown: Geyser registered the display entity with this runtime. */
@@ -315,8 +328,16 @@ final class ProxyRuntime implements AutoCloseable {
         private final Function<String, Optional<Path>> packOf;
         private final Map<Path, DisplayIndex> variants = new ConcurrentHashMap<>();
 
+        private final java.util.function.Consumer<String> log;
+        private final java.util.concurrent.atomic.AtomicBoolean legacyReported = new java.util.concurrent.atomic.AtomicBoolean();
+
         SessionDisplays(Function<String, Optional<Path>> packOf) {
+            this(packOf, ignored -> {});
+        }
+
+        SessionDisplays(Function<String, Optional<Path>> packOf, java.util.function.Consumer<String> log) {
             this.packOf = packOf;
+            this.log = log;
         }
 
         @Override public DisplayIndex of(GeyserSession session) {
@@ -332,6 +353,11 @@ final class ProxyRuntime implements AutoCloseable {
             DisplayIndex read;
             try {
                 read = DisplayIndex.read(pack);
+                if (DisplayIndex.legacy(pack) && legacyReported.compareAndSet(false, true)) {
+                    log.accept("An older Twilight pack is in use. Restart the backend to rebuild it with the default settings, "
+                            + "or rebuild and deploy it manually. Restart the proxy after its packs arrive if entity definitions changed, "
+                            + "then reconnect Bedrock players with the updated pack.");
+                }
             } catch (IOException | RuntimeException unreadable) {
                 // A malformed or hostile index shows nothing rather than wrong models.
                 read = DisplayIndex.EMPTY;

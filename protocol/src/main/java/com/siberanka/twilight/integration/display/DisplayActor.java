@@ -13,6 +13,11 @@ final class DisplayActor {
         withheld = suppress;
     }
 
+    /** Odd revisions import a pose, including the full pose of a restored actor. */
+    static int revision(int sequence, boolean sendsPose) {
+        return sequence * 2 + (sendsPose ? 1 : 0);
+    }
+
     boolean withheld() {
         return withheld;
     }

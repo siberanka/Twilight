@@ -32,7 +32,7 @@ import java.util.zip.ZipFile;
  * Geyser starts serves every pack a session loads later.
  */
 public final class GeyserDisplayBridge implements AutoCloseable {
-    static final Identifier ID = Identifier.of("twilight:item_display");
+    static final Identifier ID = Identifier.of(DisplayWire.ACTOR_ID);
 
     /** The variants of the pack a session loaded. */
     @FunctionalInterface
@@ -71,6 +71,10 @@ public final class GeyserDisplayBridge implements AutoCloseable {
      */
     public static GeyserDisplayBridge forPack(Object owner, Path deployedPack, Logger logger, boolean learn) throws IOException {
         DisplayIndex variants = DisplayIndex.read(deployedPack);
+        if (DisplayIndex.legacy(deployedPack)) {
+            logger.warning("The deployed Twilight pack uses an older display contract. Restart with automatic pack building enabled, "
+                    + "or rebuild and deploy the pack manually, then restart Geyser and reconnect Bedrock players.");
+        }
         return new GeyserDisplayBridge(owner, session -> variants, logger, learn || !variants.isEmpty());
     }
 
@@ -95,24 +99,43 @@ public final class GeyserDisplayBridge implements AutoCloseable {
     private final Map<org.geysermc.geyser.session.GeyserSession, Set<TwilightItemDisplay>> modelDisplays =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    private volatile java.util.function.Function<org.geysermc.geyser.session.GeyserSession, String> scopes;
+
+    /** Tracks the backend owning each display, including when no entity models are installed. */
+    public void scopes(java.util.function.Function<org.geysermc.geyser.session.GeyserSession, String> scopes) {
+        this.scopes = scopes;
+    }
+
     /** Reconciles Bedrock actors with model marks on the session's event loop. */
     public GeyserDisplayBridge entityModels(com.siberanka.twilight.integration.model.EntityModelBridge models) {
         entityModels = models;
-        if (models != null) models.onDisplayRecheck(session -> session.ensureInEventLoop(() -> {
-            Set<TwilightItemDisplay> displays = modelDisplays.get(session);
-            if (displays != null) {
-                displays.removeIf(display -> !display.current());
-                displays.forEach(TwilightItemDisplay::recheck);
-            }
-        }));
+        if (models != null) models.onDisplayRecheck(this::sessionChanged);
         return this;
     }
 
-    String track(TwilightItemDisplay display) {
+    public void sessionChanged(org.geysermc.geyser.session.GeyserSession session) {
+        session.ensureInEventLoop(() -> {
+            Set<TwilightItemDisplay> displays = modelDisplays.get(session);
+            if (displays != null) {
+                displays.removeIf(TwilightItemDisplay::prune);
+                displays.forEach(TwilightItemDisplay::recheck);
+                if (displays.isEmpty()) modelDisplays.remove(session, displays);
+            }
+        });
+    }
+
+    private String scope(org.geysermc.geyser.session.GeyserSession session) {
+        var source = scopes;
+        if (source != null) return source.apply(session);
         var models = entityModels;
-        if (models == null) return null;
-        modelDisplays.computeIfAbsent(display.getSession(), ignored -> new HashSet<>()).add(display);
-        return models.displayScope(display.getSession());
+        return models == null ? null : models.displayScope(session);
+    }
+
+    String track(TwilightItemDisplay display) {
+        if (scopes == null && entityModels == null) return null;
+        var session = display.getSession();
+        modelDisplays.computeIfAbsent(session, ignored -> new HashSet<>()).add(display);
+        return scope(session);
     }
 
     void forget(TwilightItemDisplay display) {
@@ -121,8 +144,7 @@ public final class GeyserDisplayBridge implements AutoCloseable {
     }
 
     boolean sameScope(TwilightItemDisplay display, String scope) {
-        var models = entityModels;
-        return models == null || Objects.equals(scope, models.displayScope(display.getSession()));
+        return Objects.equals(scope, scope(display.getSession()));
     }
 
     boolean suppresses(TwilightItemDisplay display, String scope) {
@@ -203,7 +225,7 @@ public final class GeyserDisplayBridge implements AutoCloseable {
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, event -> {
             if (definition == null) return;
             for (int i = 0; i < DisplayWire.SIZE; i++) {
-                to[i] = event.registerFloatProperty(ID, Identifier.of("twilight:b" + i), -1_000_000, 1_000_000, DisplayWire.IDENTITY[i]);
+                to[i] = event.registerFloatProperty(ID, Identifier.of(DisplayWire.POSE_PROPERTY_PREFIX + i), -1_000_000, 1_000_000, DisplayWire.IDENTITY[i]);
             }
             for (int i = 0; i < 9; i++) {
                 context[i] = event.registerFloatProperty(ID, Identifier.of("twilight:c" + i), -1_000_000, 1_000_000, i >= 6 ? 1f : 0f);

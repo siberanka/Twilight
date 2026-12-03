@@ -39,6 +39,20 @@ class EntityModelConverterTest {
     }
 
     @Test
+    void contentFingerprintIsStableAndChangesWhenGeometryChanges() {
+        byte[] source = simple().bytes();
+        byte[] different = new String(source, StandardCharsets.UTF_8)
+                .replace("0.5", "0.75").getBytes(StandardCharsets.UTF_8);
+        var original = EntityModelConverter.convert("", "modelengine/test.bbmodel", source);
+        var changed = EntityModelConverter.convert("", "modelengine/test.bbmodel", different);
+        assertTrue(original.entity(), original.reason());
+        assertTrue(changed.entity(), changed.reason());
+        assertEquals(original.id(), EntityModelConverter.convert("", "modelengine/test.bbmodel", source).id());
+        assertNotEquals(original.id(), changed.id());
+        assertTrue(original.id().matches("twilight:m_[0-9a-f]{32}"));
+    }
+
+    @Test
     void bonesHiddenInTheBlueprintStartHiddenAndSeatsAreMetadata() {
         BbFixture f = new BbFixture(16).texture(16, 16, 16);
         String c1 = f.cube(new double[]{-1, 0, -2}, new double[]{3, 8, 2}, 0, "");
@@ -81,7 +95,7 @@ class EntityModelConverterTest {
         assertEquals(0.5, arm.getAsJsonArray("cubes").get(0).getAsJsonObject().get("inflate").getAsDouble());
         JsonObject description = geometry.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonObject("description");
         assertEquals(16, description.get("texture_width").getAsInt());
-        assertTrue(r.id().startsWith("twilight:m_") && r.id().length() == "twilight:m_".length() + 10);
+        assertTrue(r.id().startsWith("twilight:m_") && r.id().length() == "twilight:m_".length() + 32);
     }
 
     @Test

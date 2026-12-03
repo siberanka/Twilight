@@ -18,7 +18,7 @@ import java.util.Set;
 import java.util.zip.ZipFile;
 
 /**
- * A pack's display variants ({@code twilight/display-index-v2.json}): items by their Bedrock identifier, model
+ * A pack's display variants ({@code twilight/display-index-v3.json}): items by their Bedrock identifier, model
  * bones (which have no Bedrock item) by their Java {@code item_model}, and the display transforms they send. A pack
  * is input from a backend or a file a proxy owner placed, so nothing in it is trusted.
  *
@@ -36,8 +36,9 @@ public record DisplayIndex(Map<String, Variant> items, Map<String, Variant> mode
         this(items, models, Map.of(), Map.of(), Set.of(), Map.of());
     }
 
-    /** The pack entry that lists the display variants (format 2: variants in sheets of geometries). */
-    public static final String INDEX = "twilight/display-index-v2.json";
+    /** The pack entry that lists the display variants (format 3: variants in sheets of geometries). */
+    public static final int FORMAT = 3;
+    public static final String INDEX = "twilight/display-index-v3.json";
     /** Variant ordinals stay below this: the packed appearance (ordinal * 9 + context) stays within the +-1,000,000 Geyser recommends for int properties. */
     public static final int MAX_VARIANTS = 1736 * 64;
     private static final int MAX_INDEX_CHARS = 16 * 1024 * 1024;
@@ -51,6 +52,14 @@ public record DisplayIndex(Map<String, Variant> items, Map<String, Variant> mode
 
     public boolean isEmpty() {
         return items.isEmpty() && models.isEmpty() && vanilla.isEmpty() && blocks.isEmpty() && heads.isEmpty();
+    }
+
+    /** Whether the pack was built for the old quaternion display actor. */
+    public static boolean legacy(Path path) throws IOException {
+        if (!Files.isRegularFile(path)) return false;
+        try (ZipFile zip = new ZipFile(path.toFile())) {
+            return zip.getEntry("twilight/display-index-v2.json") != null && zip.getEntry(INDEX) == null;
+        }
     }
 
     /**
@@ -77,13 +86,13 @@ public record DisplayIndex(Map<String, Variant> items, Map<String, Variant> mode
     }
 
     /**
-     * Validates an index: format 2, Bedrock identifiers, distinct ordinals within range, finite transforms within
+     * Validates an index: format 3, Bedrock identifiers, distinct ordinals within range, finite transforms within
      * Java's limits. A pack is input from a backend (or a file a proxy owner placed), so nothing is trusted.
      */
     static DisplayIndex parse(String json) throws IOException {
         try {
             var object = JsonParser.parseString(json).getAsJsonObject();
-            if (!object.has("format") || object.get("format").getAsInt() != 2) return EMPTY;
+            if (!object.has("format") || object.get("format").getAsInt() != FORMAT) return EMPTY;
             var table = object.getAsJsonArray("transforms");
             if (table.size() > MAX_VARIANTS) throw new IOException("Invalid display transforms");
             List<float[]> transforms = new ArrayList<>(table.size());

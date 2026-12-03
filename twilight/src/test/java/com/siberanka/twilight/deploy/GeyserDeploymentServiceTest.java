@@ -151,7 +151,7 @@ class GeyserDeploymentServiceTest {
             zip.write(texture.getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
             if (index != null) {
-                zip.putNextEntry(new ZipEntry("twilight/display-index-v2.json"));
+                zip.putNextEntry(new ZipEntry("twilight/display-index-v3.json"));
                 zip.write(index.getBytes(StandardCharsets.UTF_8));
                 zip.closeEntry();
             }

@@ -116,7 +116,7 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
 
     @Override public void spawnEntity() {
         modelScope = bridge.track(this);
-        actor.initialize(bridge.suppresses(this, modelScope));
+        actor.initialize(bridge.variants(session).isEmpty() || bridge.suppresses(this, modelScope));
         if (actor.withheld()) {
             setValid(true);
             bridge.displayWithheld();
@@ -136,9 +136,17 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
                 && session.getEntityCache().getEntityByJavaId(javaId()) == this;
     }
 
+    boolean prune() {
+        if (current()) return false;
+        if (isValid() && session.getEntityCache().getEntityByJavaId(javaId()) == this) {
+            actor.reconcile(true, true, geyserId(), session::sendUpstreamPacket, () -> {});
+        }
+        return true;
+    }
+
     /** Changes only the Bedrock actor. The Java display keeps its identity, metadata and mount graph. */
     void recheck() {
-        actor.reconcile(current(), bridge.suppresses(this, modelScope), geyserId(), packet -> {
+        actor.reconcile(current(), bridge.variants(session).isEmpty() || bridge.suppresses(this, modelScope), geyserId(), packet -> {
             session.sendUpstreamPacket(packet);
             bridge.displayRemoved();
         }, () -> {
@@ -280,7 +288,7 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
         bridge.queue(session).mark(slot, distance);
     }
 
-    @Override public boolean alive() { return isValid(); }
+    @Override public boolean alive() { return current(); }
 
     /**
      * Sends what differs from what the client has: the item and its display transform together, the style and tint,
@@ -288,7 +296,7 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
      * over the tick's budget): its interpolation then lasts at least that long, so the motion stays continuous.
      */
     @Override public boolean flush(int lagTicks) {
-        return !actor.withheld() && flush(lagTicks, false);
+        return !actor.withheld() && !bridge.variants(session).isEmpty() && flush(lagTicks, false);
     }
 
     private boolean flush(int lagTicks, boolean respawn) {
@@ -333,12 +341,14 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
         boolean appearanceChanged = packed != sentAppearance, styleChanged = style != sentStyle, tintChanged = tint != sentTint;
         if (!appearanceChanged && !contextChanged && !styleChanged && !tintChanged && !sendTiming) return false;
 
-        boolean newPose = posed && (poseChanged || respawn), newContext = contextChanged || respawn;
+        boolean newPose = respawn || posed && poseChanged;
+        boolean newContext = contextChanged || respawn;
+        float[] outgoingPose = posed ? wire : sentTo;
         float newSeconds = seconds, newDelay = delay;
         int revision = 0;
         if (sendTiming) {
             sequence = (sequence + 1) % SEQUENCES;
-            revision = sequence * 2 + (poseChanged ? 1 : 0);
+            revision = DisplayActor.revision(sequence, newPose);
         }
         int newRevision = revision;
         // The transform and the item change together, so the client never shows one with the other's values.
@@ -348,7 +358,7 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
             if ((respawn || styleChanged) && bridge.style != null) batch.update(bridge.style, style);
             if ((respawn || tintChanged) && bridge.tint != null) batch.update(bridge.tint, tint);
             if (sendTiming) {
-                if (newPose) for (int i = 0; i < DisplayWire.SIZE; i++) if (respawn || wire[i] != sentTo[i]) batch.update(bridge.to[i], wire[i]);
+                if (newPose) for (int i = 0; i < DisplayWire.SIZE; i++) if (respawn || wire[i] != sentTo[i]) batch.update(bridge.to[i], outgoingPose[i]);
                 if (respawn || newSeconds != sentSeconds) batch.update(bridge.seconds, newSeconds);
                 if (respawn || newDelay != sentDelay) batch.update(bridge.delay, newDelay);
                 batch.update(bridge.revision, newRevision);

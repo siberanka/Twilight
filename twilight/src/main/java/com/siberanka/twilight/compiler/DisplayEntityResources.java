@@ -32,7 +32,7 @@ final class DisplayEntityResources {
     static final int PARTS = 4;
     /** Largest texture side a sheet grows to (an item larger than this gets a sheet of its own). */
     static final int MAX_SHEET_SIDE = 4096;
-    static final String INDEX = "twilight/display-index-v2.json";
+    static final String INDEX = "twilight/display-index-v3.json";
     /** Java ItemDisplayContext network ordinals, including NONE. */
     static final String[] CONTEXTS = {"none", "thirdperson_lefthand", "thirdperson_righthand", "firstperson_lefthand",
             "firstperson_righthand", "head", "gui", "ground", "fixed"};
@@ -277,7 +277,7 @@ final class DisplayEntityResources {
             }
         }
         JsonObject index = new JsonObject();
-        index.addProperty("format", 2);
+        index.addProperty("format", com.siberanka.twilight.integration.display.DisplayIndex.FORMAT);
         index.addProperty("parts", PARTS);
         for (Section section : Section.values()) {
             if (section.ordinal() < 2 || !sections.get(section).isEmpty()) index.add(section.json, sections.get(section));
@@ -537,7 +537,7 @@ final class DisplayEntityResources {
                                     JsonObject animations, JsonArray animate) {
         int sheetCount = sheets.size();
         JsonObject description = new JsonObject();
-        description.addProperty("identifier", "twilight:item_display");
+        description.addProperty("identifier", com.siberanka.twilight.integration.display.DisplayWire.ACTOR_ID);
         JsonObject entityMaterials = stringProperty("default", "entity_alphatest");
         entityMaterials.addProperty("one_sided", BedrockPackCompiler.ONE_SIDED);
         description.add("materials", entityMaterials);
@@ -706,7 +706,7 @@ final class DisplayEntityResources {
         for (int i = 0; i < DisplayPoseValues.SIZE; i++) capture.append("v.a").append(i).append("=math.lerp(v.a").append(i).append(",v.b").append(i).append(",v.p);");
         script.add(capture.append("};").toString());
         StringBuilder target = new StringBuilder("v.posed?{");
-        for (int i = 0; i < DisplayPoseValues.SIZE; i++) target.append("v.b").append(i).append("=q.property('twilight:b").append(i).append("');");
+        for (int i = 0; i < DisplayPoseValues.SIZE; i++) target.append("v.b").append(i).append("=q.property('").append(com.siberanka.twilight.integration.display.DisplayWire.POSE_PROPERTY_PREFIX).append(i).append("');");
         script.add(target.append("};").toString());
         StringBuilder jump = new StringBuilder("v.posed&&!v.cap?{");
         for (int i = 0; i < DisplayPoseValues.SIZE; i++) jump.append("v.a").append(i).append("=v.b").append(i).append(';');

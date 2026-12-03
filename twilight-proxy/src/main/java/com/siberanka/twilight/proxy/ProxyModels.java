@@ -88,9 +88,9 @@ final class ProxyModels implements AutoCloseable {
         this.host = host;
         this.late = late;
         this.poolFile = host.dataDirectory().resolve(ModelPool.FILE);
-        this.mirror = new ModelMirror(new BridgeTarget(), this::refuse, this::refused, System::currentTimeMillis);
         this.sessions = new SessionScope();
         this.bridge = new EntityModelBridge(owner, EntityModelCatalog.EMPTY, logger, sessions, this::define);
+        this.mirror = new ModelMirror(new BridgeTarget(), id -> bridge.catalog().byId(id), this::refuse, this::refused, System::currentTimeMillis);
     }
 
     /**
@@ -231,19 +231,17 @@ final class ProxyModels implements AutoCloseable {
 
     /** A verified-or-not message: returns whether it was accepted (false: rejected, counted). */
     void onState(String server, PackChannel.ModelState state) {
-        List<ModelWire.Op> ops = ModelWire.decode(state.body());
-        if (ops == null) {
+        ModelWire.State decoded = ModelWire.decodeState(state.body());
+        if (decoded == null) {
             rejected++;
-            if (state.body().length != 0 && Byte.toUnsignedInt(state.body()[0]) != ModelWire.REVISION) mirror.clear(server);
             if (reported.add("malformed:" + server)) {
                 host.warn("Rejected a malformed or incompatible entity model message from " + server
-                        + " (model protocol " + ModelWire.REVISION + "; are Twilight and twilight-proxy on the same version?). Logged once per server.");
+                        + " (model protocol " + ModelWire.STATE_VERSION + "; are Twilight and twilight-proxy on the same version?). Logged once per server.");
             }
             return;
         }
-        if (!mirror.apply(server, ops) && reported.add("rate:" + server)) {
-            host.warn("Entity model updates from " + server + " exceed " + ModelMirror.OPS_PER_SECOND
-                    + " operations per second; the excess is dropped (the next full resend repairs it). Logged once per server.");
+        if (!mirror.apply(server, decoded, state.time()) && reported.add("rate:" + server)) {
+            host.warn("Entity model updates from " + server + " were rejected by the publisher ordering or rate limit; the next full resend repairs dropped state. Logged once per server.");
         }
     }
 
@@ -334,6 +332,7 @@ final class ProxyModels implements AutoCloseable {
                 }
             }
         }
+        mirror.expire();
         reaped += bridge.reap(); // models of a backend the session left, and entities of sessions that are gone
     }
 

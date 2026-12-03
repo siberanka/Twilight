@@ -9,6 +9,11 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DisplayActorTest {
+    @Test void fullRestorationUsesAPoseRevisionEvenWhenThePoseDidNotChange() {
+        assertEquals(9, DisplayActor.revision(4, true));
+        assertEquals(8, DisplayActor.revision(4, false));
+    }
+
     @Test
     void lateMarkRemovesTheActorAndFallbackRestoresTheLatestState() {
         var actor = new DisplayActor();

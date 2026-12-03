@@ -41,7 +41,7 @@ class DisplayEntityResourcesTest {
         assertEquals(before, original.toString(), "the item's own geometry is not changed");
 
         JsonObject index = json(files, DisplayEntityResources.INDEX);
-        assertEquals(2, index.get("format").getAsInt());
+        assertEquals(3, index.get("format").getAsInt());
         JsonObject variants = index.getAsJsonObject("variants");
         assertEquals(0, variants.getAsJsonArray("twilight:first").get(0).getAsInt());
         assertEquals(-1, variants.getAsJsonArray("twilight:first").get(1).getAsInt(), "untransformed items send nothing");
@@ -224,7 +224,7 @@ class DisplayEntityResourcesTest {
     private static void set(Map<String, Double> properties, DisplayPose pose, double seconds, double delay, int revision) {
         float[] wire = new float[DisplayWire.SIZE];
         DisplayWire.encode(pose.values(), null, wire);
-        for (int i = 0; i < DisplayWire.SIZE; i++) properties.put("twilight:b" + i, (double) wire[i]);
+        for (int i = 0; i < DisplayWire.SIZE; i++) properties.put("twilight:pose_v3_" + i, (double) wire[i]);
         properties.put("twilight:seconds", seconds);
         properties.put("twilight:delay", delay);
         properties.put("twilight:revision", (double) revision);

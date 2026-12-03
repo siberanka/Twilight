@@ -12,6 +12,8 @@ package com.siberanka.twilight.integration.display;
  * one axis and differs only slightly for short segments about several (display interpolations last a few ticks).
  */
 public final class DisplayWire {
+    public static final String ACTOR_ID = "twilight:item_display_v3";
+    public static final String POSE_PROPERTY_PREFIX = "twilight:pose_v3_";
     public static final int SIZE = 12;
     public static final float[] IDENTITY = {0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0};
 
@@ -39,13 +41,23 @@ public final class DisplayWire {
         z /= n;
         w /= n;
         double sy = Math.clamp(2 * (w * y - z * x), -1.0, 1.0);
-        // At +-90 degrees X and Z are not individually determined: keep X at 0 and fold the rest into Z.
-        boolean singular = Math.abs(sy) > 0.9999999;
+        // At the pole, Z - sign(Y) * X is fixed. Split its change between X and Z.
+        boolean singular = Math.abs(sy) > 1 - 1e-14;
         double ex = singular ? 0 : Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y));
         double ez = singular ? Math.atan2(2 * (w * z - x * y), 1 - 2 * (x * x + z * z))
                 : Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
         double[] angles = {Math.toDegrees(ex), Math.toDegrees(Math.asin(sy)), Math.toDegrees(ez)};
-        if (previous != null) {
+        if (singular) {
+            angles[1] = Math.copySign(90, sy);
+            if (previous != null) {
+                double sign = Math.copySign(1, sy);
+                double before = previous[to + 2] - sign * previous[to];
+                double delta = Math.IEEEremainder(angles[2] - before, 360);
+                angles[0] = previous[to] - sign * delta / 2;
+                angles[2] = previous[to + 2] + delta / 2;
+                angles = nearest(angles, previous, to);
+            }
+        } else if (previous != null) {
             // (x, y, z) and (x + 180, 180 - y, z + 180) are the same rotation; take the one nearest what was sent
             // before, each angle shifted by whole turns, so a rotation past +-90 or +-180 does not swing the long way.
             double[] alternative = {angles[0] + 180, 180 - angles[1], angles[2] + 180};

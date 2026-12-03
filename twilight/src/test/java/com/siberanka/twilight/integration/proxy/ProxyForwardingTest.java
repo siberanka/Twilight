@@ -25,7 +25,7 @@ class ProxyForwardingTest {
     }
 
     @Test void bungeeCordForwardingCounts() throws Exception {
-        write("spigot.yml", "settings:\n  bungeecord: true\n");
+        write("spigot.yml", "settings: {bungeecord: true}\n");
         assertTrue(ProxyForwarding.behindProxy(root));
     }
 

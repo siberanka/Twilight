@@ -98,15 +98,17 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
             Player carrier = null;
             for (UUID id : via) {
                 Player candidate = Bukkit.getPlayer(id);
-                if (candidate != null && candidate.isOnline()) {
+                if (candidate != null && canSendModelState(candidate) && candidate.isOnline()) {
                     carrier = candidate;
                     break;
                 }
             }
             if (carrier == null) {
                 for (Player any : Bukkit.getOnlinePlayers()) {
-                    carrier = any;
-                    break;
+                    if (canSendModelState(any)) {
+                        carrier = any;
+                        break;
+                    }
                 }
             }
             if (carrier == null) return false;
@@ -118,10 +120,20 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
         }
     }
 
+    private static boolean canSendModelState(Player player) {
+        return !com.siberanka.twilight.integration.model.EntityModelRuntime.isFolia() || Folia.owns(player);
+    }
+
+    private static final class Folia {
+        static boolean owns(Player player) {
+            return Bukkit.isOwnedByCurrentRegion(player);
+        }
+    }
+
     /** Sends on the tracked player's backend connection, in order with their entity packets. */
     public boolean sendModelStateTo(UUID viewer, byte[] body) {
         Player player = Bukkit.getPlayer(viewer);
-        if (player == null || !player.isOnline()) return false;
+        if (player == null || !canSendModelState(player) || !player.isOnline()) return false;
         try {
             player.sendPluginMessage(plugin, PackChannel.CHANNEL, PackChannel.modelState(keys.getFirst(), System.currentTimeMillis(), body));
             modelMessages.incrementAndGet();

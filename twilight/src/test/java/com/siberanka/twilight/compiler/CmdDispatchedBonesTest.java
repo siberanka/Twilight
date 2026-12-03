@@ -83,7 +83,7 @@ class CmdDispatchedBonesTest {
 
     private static JsonObject index(BuildResult result) throws Exception {
         try (ZipFile zip = new ZipFile(result.outputDirectory().resolve("pack.zip").toFile())) {
-            var entry = zip.getEntry("twilight/display-index-v2.json");
+            var entry = zip.getEntry("twilight/display-index-v3.json");
             return entry == null ? null : JsonParser.parseString(new String(zip.getInputStream(entry).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
         }
     }

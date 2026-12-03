@@ -30,12 +30,56 @@ class ModelMirrorTest {
     final Recorder target = new Recorder();
     final List<ModelMirror.Refusal> refusals = new ArrayList<>();
     final AtomicLong clock = new AtomicLong(1000);
-    final ModelMirror mirror = new ModelMirror(target, id -> id.equals("twilight:m_known") ? null : id.equals("twilight:m_new") ? "needs-restart" : "unknown-model",
+    final ModelMirror mirror = new ModelMirror(target, id -> new com.siberanka.twilight.integration.model.EntityModelCatalog.Model(
+            id, "", "", "", List.of(
+                    new com.siberanka.twilight.integration.model.EntityModelCatalog.Prop("twilight:a0", false, 0, 255, 0),
+                    new com.siberanka.twilight.integration.model.EntityModelCatalog.Prop("twilight:hx", true, -180, 180, 0)),
+            List.of(), List.of()), id -> id.equals("twilight:m_known") ? null : id.equals("twilight:m_new") ? "needs-restart" : "unknown-model",
             refusals::add, clock::get);
     final UUID uuid = UUID.randomUUID();
 
     ModelWire.Mark mark(String id, int javaId) {
         return new ModelWire.Mark(uuid, javaId, id, "modelengine", "bear", new ModelFrame(Map.of("twilight:a0", 1, "twilight:hx", 0.5f), 1f, 0.6f, 1.8f));
+    }
+
+    @Test
+    void replayAndOlderMarksCannotResurrectARemovedActor() {
+        var create = new ModelWire.State(100, 1, List.of(mark("twilight:m_known", 42)));
+        var remove = new ModelWire.State(100, 3, List.of(new ModelWire.Unmark(uuid, 42)));
+        assertTrue(mirror.apply("sky", create, 1000));
+        assertTrue(mirror.apply("sky", remove, 1000));
+        assertFalse(mirror.apply("sky", create, 1000));
+        assertFalse(mirror.apply("sky", new ModelWire.State(100, 2, create.ops()), 1000));
+        assertEquals(0, mirror.marks("sky"));
+        assertTrue(mirror.apply("sky", new ModelWire.State(200, 1, create.ops()), 1000));
+        assertFalse(mirror.apply("sky", remove, 1000));
+        assertEquals(1, mirror.marks("sky"));
+    }
+
+    @Test
+    void publisherLeaseRestoresActorsWhenShutdownHasNoCarrier() {
+        assertTrue(mirror.apply("sky", new ModelWire.State(100, 1, List.of(mark("twilight:m_known", 42))), 1000));
+        clock.addAndGet(10_000);
+        assertTrue(mirror.apply("sky", new ModelWire.State(100, 2, List.of(new ModelWire.Heartbeat())), clock.get()));
+        clock.addAndGet(10_000);
+        mirror.expire();
+        assertEquals(1, mirror.marks("sky"));
+        clock.addAndGet(5001);
+        mirror.expire();
+        assertEquals(0, mirror.marks("sky"));
+        assertTrue(target.calls.contains("unmark sky 42"));
+    }
+
+    @Test
+    void invalidPropertiesNeverMergeIntoTheLiveFrame() {
+        mirror.apply("sky", List.of(mark("twilight:m_known", 42)));
+        for (var properties : List.<Map<String, Number>>of(
+                Map.of("twilight:unknown", 1), Map.of("twilight:a0", 1f),
+                Map.of("twilight:a0", 256), Map.of("twilight:hx", 1))) {
+            mirror.apply("sky", List.of(new ModelWire.Frame(uuid, 42, false, false, 0, 0, 0, properties)));
+        }
+        assertEquals(List.of("mark sky twilight:m_known", "update sky 42 full"), target.calls);
+        assertEquals(Map.of("twilight:a0", 1, "twilight:hx", 0.5f), target.lastFrame.values());
     }
 
     @Test

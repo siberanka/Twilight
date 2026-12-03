@@ -24,9 +24,13 @@ public final class ModelWire {
     public static final byte REVISION = 1;
     public static final int MAX_OPS = 128, MAX_VALUES = 128, MAX_BONES = 1024, MAX_NAME = 64;
 
-    public sealed interface Op permits Reset, Mark, Frame, Bones, Unmark, Forget, Reveal {}
+    public sealed interface Op permits Reset, Heartbeat, Mark, Frame, Bones, Unmark, Forget, Reveal {
+        default UUID uuid() { return null; }
+    }
 
     public record Reset() implements Op {}
+
+    public record Heartbeat() implements Op {}
 
     /** A model carrier: the entity and the model it shows, with the full frame. */
     public record Mark(UUID uuid, int javaId, String modelId, String provider, String key, ModelFrame frame) implements Op {}
@@ -43,7 +47,28 @@ public final class ModelWire {
 
     public record Reveal(UUID uuid) implements Op {}
 
-    private static final byte RESET = 1, MARK = 2, FRAME = 3, BONES = 4, UNMARK = 5, FORGET = 6, REVEAL = 7;
+    private static final byte RESET = 1, MARK = 2, FRAME = 3, BONES = 4, UNMARK = 5, FORGET = 6, REVEAL = 7, HEARTBEAT = 8;
+
+    public static final byte STATE_VERSION = 2;
+    public static final int STATE_HEADER = 17;
+
+    public record State(long epoch, long revision, List<Op> ops) {}
+
+    /** The signed body includes the publisher lifetime and sequence number. */
+    public static byte[] encodeState(long epoch, long revision, List<Op> ops, int limit) {
+        byte[] operations = encode(ops, limit - STATE_HEADER);
+        return ByteBuffer.allocate(STATE_HEADER + operations.length)
+                .put(STATE_VERSION).putLong(epoch).putLong(revision).put(operations).array();
+    }
+
+    public static State decodeState(byte[] body) {
+        if (body == null || body.length <= STATE_HEADER) return null;
+        ByteBuffer input = ByteBuffer.wrap(body);
+        if (input.get() != STATE_VERSION) return null;
+        long epoch = input.getLong(), revision = input.getLong();
+        List<Op> ops = decode(java.util.Arrays.copyOfRange(body, STATE_HEADER, body.length));
+        return epoch > 0 && revision > 0 && ops != null ? new State(epoch, revision, ops) : null;
+    }
 
     private ModelWire() {}
 
@@ -58,6 +83,7 @@ public final class ModelWire {
             for (Op op : ops) {
                 switch (op) {
                     case Reset ignored -> out.writeByte(RESET);
+                    case Heartbeat ignored -> out.writeByte(HEARTBEAT);
                     case Mark m -> {
                         out.writeByte(MARK);
                         uuid(out, m.uuid());
@@ -123,6 +149,7 @@ public final class ModelWire {
             for (int i = 0; i < count; i++) {
                 Op op = switch (in.get()) {
                     case RESET -> new Reset();
+                    case HEARTBEAT -> new Heartbeat();
                     case MARK -> {
                         UUID uuid = uuid(in);
                         int javaId = in.getInt();

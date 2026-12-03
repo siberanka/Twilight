@@ -25,9 +25,15 @@ class DisplayIndexTest {
     }
 
     /** Items with their own model and block states have sections of their own; flat ordinals are listed. */
+    @Test void legacyQuaternionIndexIsIgnored() throws Exception {
+        assertTrue(DisplayIndex.parse("""
+                {"format":2,"variants":{"twilight:a":[3,-1]},"transforms":[]}
+                """).isEmpty());
+    }
+
     @Test void readsOwnModelsBlockStatesAndFlatVariants() throws IOException {
         DisplayIndex index = DisplayIndex.parse("""
-                {"format":2,"parts":64,"variants":{},"models":{},"vanilla":{"minecraft:apple":[3,-1]},
+                {"format":3,"parts":64,"variants":{},"models":{},"vanilla":{"minecraft:apple":[3,-1]},
                  "blocks":{"block=minecraft:oak_stairs[facing=east,half=bottom]":[4,-1]},"flat":[3],"transforms":[]}
                 """);
         assertEquals(3, index.vanilla().get("minecraft:apple").ordinal());
@@ -35,10 +41,10 @@ class DisplayIndexTest {
         assertTrue(index.flat().contains(3));
         assertFalse(index.isEmpty());
         assertThrows(IOException.class, () -> DisplayIndex.parse("""
-                {"format":2,"variants":{},"blocks":{"block=Bad Key":[1,-1]},"transforms":[]}
+                {"format":3,"variants":{},"blocks":{"block=Bad Key":[1,-1]},"transforms":[]}
                 """));
         assertThrows(IOException.class, () -> DisplayIndex.parse("""
-                {"format":2,"variants":{"a:b":[1,-1]},"flat":[9],"transforms":[]}
+                {"format":3,"variants":{"a:b":[1,-1]},"flat":[9],"transforms":[]}
                 """), "a flat ordinal must name a variant");
     }
 
@@ -58,7 +64,7 @@ class DisplayIndexTest {
     /** Bones told apart by custom model data (BetterModel 3.3) are keyed by their item model and the number or text. */
     @Test void readsModelBonesKeyedByCustomModelData() throws IOException {
         DisplayIndex index = DisplayIndex.parse("""
-                {"format":2,"parts":64,"variants":{},"models":{"bettermodel:bm_models|cmd=437":[0,-1],
+                {"format":3,"parts":64,"variants":{},"models":{"bettermodel:bm_models|cmd=437":[0,-1],
                  "bettermodel:bm_models|str=wing":[1,-1],"modelengine:crab/body":[2,-1]},"transforms":[]}
                 """);
         assertEquals(0, index.models().get("bettermodel:bm_models|cmd=437").ordinal());
@@ -69,13 +75,13 @@ class DisplayIndexTest {
         assertFalse(DisplayKeys.validModelVariant("bettermodel:bm_models|cmd=x"));
         assertFalse(DisplayKeys.validModelVariant("Bad Key|cmd=1"));
         assertThrows(IOException.class, () -> DisplayIndex.parse("""
-                {"format":2,"variants":{},"models":{"bettermodel:bm_models|cmd=1.5":[1,-1]},"transforms":[]}
+                {"format":3,"variants":{},"models":{"bettermodel:bm_models|cmd=1.5":[1,-1]},"transforms":[]}
                 """));
     }
 
     @Test void readsItemsModelsAndTheirTransforms() throws IOException {
         DisplayIndex index = DisplayIndex.parse("""
-                {"format":2,"parts":64,"variants":{"twilight:chair":[0,0],"twilight:lamp":[1,-1]},
+                {"format":3,"parts":64,"variants":{"twilight:chair":[0,0],"twilight:lamp":[1,-1]},
                  "models":{"modelengine:crab/left_leg":[64,-1]},"transforms":[%s]}
                 """.formatted(transform(-90)));
         assertEquals(0, index.items().get("twilight:chair").ordinal());
@@ -91,15 +97,15 @@ class DisplayIndexTest {
 
     @Test void rejectsHostileOrBrokenIndexes() {
         for (String broken : new String[]{
-                "{\"format\":2,\"variants\":{\"twilight:a\":[0,-1],\"twilight:b\":[0,-1]},\"transforms\":[]}",
-                "{\"format\":2,\"variants\":{\"twilight:a\":[111104,-1]},\"transforms\":[]}",
-                "{\"format\":2,\"variants\":{\"twilight:a\":[-1,-1]},\"transforms\":[]}",
-                "{\"format\":2,\"variants\":{\"Twilight:A B\":[0,-1]},\"transforms\":[]}",
-                "{\"format\":2,\"variants\":{\"twilight:a\":[0,1]},\"transforms\":[]}",
-                "{\"format\":2,\"variants\":{\"twilight:a\":[0,0,5]},\"transforms\":[" + transform(0) + "]}",
-                "{\"format\":2,\"variants\":{},\"transforms\":[[1,2,3]]}",
-                "{\"format\":2,\"variants\":{},\"transforms\":[" + transform(0).replaceFirst("^\\[0", "[81") + "]}",
-                "{\"format\":2,\"variants\":{},\"transforms\":[" + transform(0).replace("[0,", "[\"NaN\",") + "]}",
+                "{\"format\":3,\"variants\":{\"twilight:a\":[0,-1],\"twilight:b\":[0,-1]},\"transforms\":[]}",
+                "{\"format\":3,\"variants\":{\"twilight:a\":[111104,-1]},\"transforms\":[]}",
+                "{\"format\":3,\"variants\":{\"twilight:a\":[-1,-1]},\"transforms\":[]}",
+                "{\"format\":3,\"variants\":{\"Twilight:A B\":[0,-1]},\"transforms\":[]}",
+                "{\"format\":3,\"variants\":{\"twilight:a\":[0,1]},\"transforms\":[]}",
+                "{\"format\":3,\"variants\":{\"twilight:a\":[0,0,5]},\"transforms\":[" + transform(0) + "]}",
+                "{\"format\":3,\"variants\":{},\"transforms\":[[1,2,3]]}",
+                "{\"format\":3,\"variants\":{},\"transforms\":[" + transform(0).replaceFirst("^\\[0", "[81") + "]}",
+                "{\"format\":3,\"variants\":{},\"transforms\":[" + transform(0).replace("[0,", "[\"NaN\",") + "]}",
                 "not json"}) {
             assertThrows(IOException.class, () -> DisplayIndex.parse(broken), broken);
         }
@@ -109,7 +115,7 @@ class DisplayIndexTest {
         Path pack = root.resolve("pack.mcpack");
         try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(pack))) {
             zip.putNextEntry(new ZipEntry(DisplayIndex.INDEX));
-            zip.write("{\"format\":2,\"variants\":{\"twilight:a\":[3,-1]},\"transforms\":[]}".getBytes(StandardCharsets.UTF_8));
+            zip.write("{\"format\":3,\"variants\":{\"twilight:a\":[3,-1]},\"transforms\":[]}".getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }
         assertEquals(3, DisplayIndex.read(pack).items().get("twilight:a").ordinal());

@@ -1160,6 +1160,9 @@ public final class ProxyCore implements TwilightProxyApi {
         if (shown != null) {
             shown.switched(player);
             platform.later(shown::connected, 1_000);
+        } else {
+            ProxyRuntime bedrock = runtime;
+            if (bedrock != null) bedrock.displayScopeChanged(player);
         }
         boolean first = seated.size() < MAX_TRACKED && seated.add(player);
         Switches.Connected state = switches.connected(xuid.get(), server, now);

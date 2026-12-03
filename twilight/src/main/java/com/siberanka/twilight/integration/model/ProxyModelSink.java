@@ -61,6 +61,9 @@ public final class ProxyModelSink implements ModelSink {
     private final EntityModelCatalog catalog;
     private final Transport transport;
     private final LongSupplier clock;
+    private static final AtomicLong LAST_EPOCH = new AtomicLong();
+    private final long epoch;
+    private long revision;
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
     /** Tombstones to send: uuid to the java id (unmark) or -1 (forget). */
     private final Map<UUID, Integer> removals = new LinkedHashMap<>();
@@ -69,7 +72,7 @@ public final class ProxyModelSink implements ModelSink {
     private volatile Set<String> ready = Set.of();
     private volatile long readyTime;
     private boolean active;
-    private long nextRefresh;
+    private long nextRefresh, nextHeartbeat;
     private long windowStart, windowBytes;
     private final AtomicLong ops = new AtomicLong(), messages = new AtomicLong(), bytes = new AtomicLong(), deferred = new AtomicLong(), resyncs = new AtomicLong();
 
@@ -77,6 +80,7 @@ public final class ProxyModelSink implements ModelSink {
         this.catalog = catalog;
         this.transport = transport;
         this.clock = clock;
+        this.epoch = LAST_EPOCH.updateAndGet(previous -> Math.max(clock.getAsLong(), previous + 1));
     }
 
     // ---- what the proxy said (any thread) ----
@@ -168,7 +172,7 @@ public final class ProxyModelSink implements ModelSink {
                 break;
             }
         }
-        if (entry == null || entry.javaId < 0 || !has(entry.modelId)) return false;
+        if (entry == null || entry.javaId < 0 || removals.containsKey(uuid) || !has(entry.modelId)) return false;
         if (entry.bones.equals(entry.trackedViewers.get(viewer))) return true;
         long now = clock.getAsLong();
         if (now - windowStart >= 1000) {
@@ -177,7 +181,7 @@ public final class ProxyModelSink implements ModelSink {
         }
         byte[] body;
         try {
-            body = ModelWire.encode(List.of(new ModelWire.Mark(uuid, entry.javaId, entry.modelId, entry.provider,
+            body = ModelWire.encodeState(epoch, ++revision, List.of(new ModelWire.Mark(uuid, entry.javaId, entry.modelId, entry.provider,
                     entry.key, entry.frame), new ModelWire.Bones(uuid, entry.bones)), BODY_LIMIT);
         } catch (IllegalArgumentException oversized) {
             return false;
@@ -189,7 +193,6 @@ public final class ProxyModelSink implements ModelSink {
         if (!send.test(viewer, body)) return false;
         entry.trackedViewers.keySet().retainAll(viewers());
         entry.trackedViewers.put(viewer, entry.bones);
-        removals.remove(uuid);
         entry.markSent = true;
         entry.everSent = true;
         entry.sent = entry.frame;
@@ -197,6 +200,7 @@ public final class ProxyModelSink implements ModelSink {
         windowBytes += body.length;
         bytes.addAndGet(body.length);
         messages.incrementAndGet();
+        nextHeartbeat = now + 5_000;
         ops.addAndGet(2);
         return true;
     }
@@ -211,7 +215,6 @@ public final class ProxyModelSink implements ModelSink {
             if (active) {
                 active = false; // the proxy clears the backend's state by itself once nobody watches
             }
-            removals.clear();
             return;
         }
         if (!active) {
@@ -223,7 +226,6 @@ public final class ProxyModelSink implements ModelSink {
                 e.sentBones = null;
                 e.trackedViewers.clear();
             }
-            removals.clear();
             nextRefresh = now + REFRESH_MILLIS;
         } else if (now >= nextRefresh) {
             nextRefresh = now + REFRESH_MILLIS;
@@ -241,30 +243,32 @@ public final class ProxyModelSink implements ModelSink {
         List<ModelWire.Op> batch = new ArrayList<>();
         int sentMessages = 0;
         // A dropped removal can leave a viewer without its fallback bones. Keep it until the transport accepts it.
-        var pending = new HashSet<UUID>();
         for (var removal : removals.entrySet()) {
             int javaId = removal.getValue();
             UUID uuid = removal.getKey();
-            pending.add(uuid);
             batch.add(javaId >= 0 ? new ModelWire.Unmark(uuid, javaId) : new ModelWire.Forget(uuid));
             if (batch.size() == MAX_OPS_PER_MESSAGE) break;
         }
-        if (batch.size() == MAX_OPS_PER_MESSAGE) {
-            sentMessages += send(batch);
+        if (!batch.isEmpty()) {
+            sentMessages += send(batch, MAX_MESSAGES_PER_FLUSH);
             if (sentMessages == 0) return;
-            pending.clear();
             batch = new ArrayList<>();
         }
         for (Map.Entry<UUID, Entry> e : entries.entrySet()) {
             Entry entry = e.getValue();
-            if (entry.javaId < 0 || !has(entry.modelId) || (removals.containsKey(e.getKey()) && !pending.contains(e.getKey()))) continue;
+            if (entry.javaId < 0 || !has(entry.modelId) || removals.containsKey(e.getKey())) continue;
             if (sentMessages >= MAX_MESSAGES_PER_FLUSH || windowBytes >= MAX_BYTES_PER_SECOND) {
                 if (!batch.isEmpty() && sentMessages < MAX_MESSAGES_PER_FLUSH) {
-                    sentMessages += send(batch);
+                    sentMessages += send(batch, MAX_MESSAGES_PER_FLUSH - sentMessages);
                     batch = new ArrayList<>();
                 }
                 deferred.incrementAndGet();
                 continue;
+            }
+            if (batch.size() > MAX_OPS_PER_MESSAGE - 3) {
+                sentMessages += send(batch, MAX_MESSAGES_PER_FLUSH - sentMessages);
+                batch = new ArrayList<>();
+                if (sentMessages >= MAX_MESSAGES_PER_FLUSH) break;
             }
             UUID uuid = e.getKey();
             if (!entry.markSent) {
@@ -284,19 +288,20 @@ public final class ProxyModelSink implements ModelSink {
             if (entry.reveal) {
                 batch.add(new ModelWire.Reveal(uuid));
             }
-            if (batch.size() >= MAX_OPS_PER_MESSAGE) {
-                sentMessages += send(batch);
-                batch = new ArrayList<>();
-            }
         }
-        if (!batch.isEmpty()) send(batch);
+        if (!batch.isEmpty()) sentMessages += send(batch, MAX_MESSAGES_PER_FLUSH - sentMessages);
+        if (sentMessages == 0 && nextHeartbeat != 0 && now >= nextHeartbeat) send(List.of(new ModelWire.Heartbeat()), MAX_MESSAGES_PER_FLUSH);
     }
 
     /** Encodes and sends a batch, splitting it when it does not fit one message; returns the messages sent. */
-    private int send(List<ModelWire.Op> batch) {
-        if (batch.isEmpty()) return 0;
+    private int send(List<ModelWire.Op> batch, int messagesLeft) {
+        if (batch.isEmpty() || messagesLeft <= 0) return 0;
+        if (batch.size() > MAX_OPS_PER_MESSAGE) {
+            int sent = send(batch.subList(0, MAX_OPS_PER_MESSAGE), messagesLeft);
+            return sent + send(batch.subList(MAX_OPS_PER_MESSAGE, batch.size()), messagesLeft - sent);
+        }
         try {
-            byte[] body = ModelWire.encode(batch, BODY_LIMIT);
+            byte[] body = ModelWire.encodeState(epoch, ++revision, batch, BODY_LIMIT);
             if (body.length + windowBytes > MAX_BYTES_PER_SECOND) return 0;
             if (!transport.send(body)) return 0;
             for (var op : batch) {
@@ -332,14 +337,31 @@ public final class ProxyModelSink implements ModelSink {
             }
             ops.addAndGet(batch.size());
             messages.incrementAndGet();
+            nextHeartbeat = clock.getAsLong() + 5_000;
             bytes.addAndGet(body.length);
             windowBytes += body.length;
             return 1;
         } catch (IllegalArgumentException tooBig) {
             if (batch.size() == 1) return 0; // a single operation that breaks a bound is dropped
             int half = batch.size() / 2;
-            return send(new ArrayList<>(batch.subList(0, half))) + send(new ArrayList<>(batch.subList(half, batch.size())));
+            UUID carrier = batch.get(half).uuid();
+            // Keep a carrier's mark and links in the same ordered message.
+            while (half > 0 && java.util.Objects.equals(batch.get(half - 1).uuid(), carrier)) half--;
+            if (half == 0) {
+                half = 1;
+                while (half < batch.size() && java.util.Objects.equals(batch.get(half).uuid(), carrier)) half++;
+                if (half == batch.size()) return 0;
+            }
+            int sent = send(batch.subList(0, half), messagesLeft);
+            return sent == 0 ? 0 : sent + send(batch.subList(half, batch.size()), messagesLeft - sent);
         }
+    }
+
+    public void close() {
+        windowBytes = 0;
+        send(List.of(new ModelWire.Reset()), 1);
+        entries.clear();
+        removals.clear();
     }
 
     // ---- diagnostics ----

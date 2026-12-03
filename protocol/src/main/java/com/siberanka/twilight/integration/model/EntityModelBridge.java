@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
 
 /**
@@ -74,10 +75,12 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     private static final class Live {
         final org.geysermc.geyser.entity.type.Entity entity;
         final Entry entry;
+        final org.geysermc.geyser.session.GeyserSession session;
 
         Live(org.geysermc.geyser.entity.type.Entity entity, Entry entry) {
             this.entity = entity;
             this.entry = entry;
+            this.session = entity.getSession();
         }
     }
 
@@ -89,7 +92,10 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     private final Map<String, Map<String, GeyserEntityProperty<?>>> properties = new ConcurrentHashMap<>();
     private final Scoping scoping;
     private final Map<Key, Entry> marked = new ConcurrentHashMap<>();
-    private final Set<Live> live = ConcurrentHashMap.newKeySet();
+    private final Map<org.geysermc.geyser.entity.type.Entity, Live> live = new ConcurrentHashMap<>();
+    private final Set<org.geysermc.geyser.session.GeyserSession> pendingReaps = ConcurrentHashMap.newKeySet();
+    private final AtomicInteger reaped = new AtomicInteger();
+    private long nextLocalReap;
     private final java.util.concurrent.atomic.AtomicInteger removedDisplays = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.atomic.AtomicInteger withheldSpawns = new java.util.concurrent.atomic.AtomicInteger();
     private volatile boolean retainProxyDisplays;
@@ -102,7 +108,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     private volatile java.util.function.Consumer<org.geysermc.geyser.session.GeyserSession> displayRecheck = session -> { };
 
     public void onDisplayRecheck(java.util.function.Consumer<org.geysermc.geyser.session.GeyserSession> listener) {
-        retainProxyDisplays = listener != null && scoping != DIRECT;
+        retainProxyDisplays = listener != null;
         displayRecheck = listener == null ? session -> { } : listener;
     }
 
@@ -184,34 +190,48 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
      * Returns how many were removed.
      */
     public int reap() {
-        int n = 0;
-        for (Live l : live) {
-            if (!l.entity.isValid()) {
-                live.remove(l);
-                continue;
-            }
-            String now = scoping.scope(l.entity.getSession());
-            if (now != null && now.equals(l.entry.scope)) continue;
-            live.remove(l);
-            n++;
-            org.geysermc.geyser.session.GeyserSession session = l.entity.getSession();
+        var bySession = new java.util.HashMap<org.geysermc.geyser.session.GeyserSession, java.util.List<Live>>();
+        for (Live actor : live.values()) {
+            bySession.computeIfAbsent(actor.session, ignored -> new java.util.ArrayList<>()).add(actor);
+        }
+        bySession.forEach((session, actors) -> {
+            if (!pendingReaps.add(session)) return;
             session.ensureInEventLoop(() -> {
                 try {
-                    if (!l.entry.scope.equals(scoping.scope(session))
-                            && session.getEntityCache().getEntityByJavaId(l.entity.javaId()) == l.entity) {
-                        session.getEntityCache().removeEntity(l.entity);
+                    String scope = scoping.scope(session);
+                    for (Live actor : actors) {
+                        var entity = actor.entity;
+                        if (live.get(entity) != actor) continue;
+                        if (!entity.isValid() || session.getEntityCache().getEntityByJavaId(entity.javaId()) != entity) {
+                            live.remove(entity, actor);
+                        } else if (!actor.entry.scope.equals(scope)) {
+                            live.remove(entity, actor);
+                            session.getEntityCache().removeEntity(entity);
+                            reaped.incrementAndGet();
+                        }
                     }
                 } catch (RuntimeException failure) {
-                    logger.log(java.util.logging.Level.WARNING, "A model entity of another server could not be removed", failure);
+                    logger.log(java.util.logging.Level.WARNING, "A stale entity model actor could not be removed", failure);
+                } finally {
+                    pendingReaps.remove(session);
                 }
             });
+        });
+        return reaped.getAndSet(0);
+    }
+
+    @Override public void flush() {
+        long now = System.nanoTime();
+        if (nextLocalReap == 0 || now - nextLocalReap >= 0) {
+            nextLocalReap = now + TimeUnit.SECONDS.toNanos(1);
+            reap();
         }
-        return n;
     }
 
     /** Forgets the Bedrock entities of a session that left (nothing is sent to it any more). */
     public void dropSession(GeyserConnection connection) {
-        live.removeIf(l -> l.entity.getSession() == connection || !l.entity.isValid());
+        live.values().removeIf(l -> l.session == connection);
+        pendingReaps.remove(connection);
     }
 
     /** Whether Geyser has started with definitions for these models (they cannot be added later). */
@@ -271,9 +291,11 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         }
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
             if (!scope.equals(scoping.scope(connection))) continue;
-            connection.entities().entityByJavaId(javaId).thenAccept(entity -> {
+            if (!(connection instanceof org.geysermc.geyser.session.GeyserSession session)) continue;
+            session.ensureInEventLoop(() -> {
+                var entity = session.getEntityCache().getEntityByJavaId(javaId);
                 if (entity == null || !EntityTargets.same(scope, scoping.scope(connection), uuid, entity.uuid())) return;
-                if (!(entity instanceof org.geysermc.geyser.entity.type.Entity internal)) return;
+                var internal = entity;
                 if (!entity.definition().identifier().toString().equals(entry.modelId)) return;
                 var original = internal.getJavaDefinition().defaultBedrockDefinition();
                 retarget(internal, original, () -> scope.equals(scoping.scope(connection))
@@ -283,7 +305,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                     entity.override(GeyserEntityDataTypes.HEIGHT, null);
                     entity.override(GeyserEntityDataTypes.SEAT_OFFSET, null);
                 });
-                live.removeIf(l -> l.entity == internal);
+                live.remove(internal);
             });
         }
         recheckScope(scope);
@@ -296,15 +318,29 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
             try {
                 if (!stillCurrent.getAsBoolean() || !entity.isValid()
                         || entity.getSession().getEntityCache().getEntityByJavaId(entity.javaId()) != entity) return;
-                entity.despawnEntity();
+                if (!swapProperties(entity, target)) return;
+                var remove = new org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket();
+                remove.setUniqueEntityId(entity.geyserId());
+                entity.getSession().sendUpstreamPacket(remove);
                 entity.bedrockDefinition(target);
-                swapProperties(entity, target);
                 beforeSpawn.run();
                 entity.spawnEntity();
+                var vehicle = entity.getVehicle();
+                if (vehicle != null) resendLink(vehicle, entity, vehicle.getPassengers().indexOf(entity));
+                var passengers = entity.getPassengers();
+                for (int seat = 0; seat < passengers.size(); seat++) resendLink(entity, passengers.get(seat), seat);
             } catch (RuntimeException failure) {
                 logger.log(java.util.logging.Level.WARNING, "Entity model could not be swapped for a viewer", failure);
             }
         });
+    }
+
+    private static void resendLink(org.geysermc.geyser.entity.type.Entity vehicle,
+                                   org.geysermc.geyser.entity.type.Entity passenger, int seat) {
+        if (seat < 0 || !vehicle.isValid() || !passenger.isValid()) return;
+        var packet = new org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket();
+        packet.setEntityLink(EntityTargets.ridingLink(vehicle.geyserId(), passenger.geyserId(), seat));
+        vehicle.getSession().sendUpstreamPacket(packet);
     }
 
     private static volatile java.lang.reflect.Field propertyManagerField;
@@ -313,7 +349,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
      * Geyser builds an entity's property manager when it is constructed, from its definition. An entity that changes definition
      * (retarget) needs the new definition's, or its properties cannot be set ("no registered properties").
      */
-    private void swapProperties(org.geysermc.geyser.entity.type.Entity entity, org.geysermc.geyser.entity.BedrockEntityDefinition target) {
+    private boolean swapProperties(org.geysermc.geyser.entity.type.Entity entity, org.geysermc.geyser.entity.BedrockEntityDefinition target) {
         try {
             java.lang.reflect.Field field = propertyManagerField;
             if (field == null) {
@@ -323,8 +359,10 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
             }
             var registered = target.registeredProperties();
             field.set(entity, registered == null || registered.isEmpty() ? null : new org.geysermc.geyser.entity.properties.GeyserEntityPropertyManager(registered));
+            return true;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
             logger.warning("Entity model properties could not be swapped for " + target.identifier() + ": " + failure);
+            return false;
         }
     }
 
@@ -394,10 +432,10 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     public void reveal(String scope, UUID uuid) {
         Entry entry = marked.get(new Key(scope, uuid));
         if (entry == null) return;
-        for (Live l : live) {
+        for (Live l : live.values()) {
             if (l.entry != entry) continue;
             for (long delay : new long[]{50, 150, 400, 1000}) {
-                l.entity.getSession().scheduleInEventLoop(() -> unhideCurrent(l.entity, uuid, entry), delay, TimeUnit.MILLISECONDS);
+                l.session.scheduleInEventLoop(() -> unhideCurrent(l.entity, uuid, entry), delay, TimeUnit.MILLISECONDS);
             }
         }
     }
@@ -434,7 +472,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
             spawned++;
             if (entity instanceof org.geysermc.geyser.entity.type.Entity internal) {
                 Live record = new Live(internal, entry);
-                live.add(record);
+                live.put(internal, record);
                 // The Java metadata that carries the invisible flag arrives after the spawn: clear it a few times.
                 for (long delay : new long[]{50, 150, 400, 1000, 2500}) {
                     internal.getSession().scheduleInEventLoop(() -> {
@@ -515,7 +553,9 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         }
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
             if (!scope.equals(scoping.scope(connection))) continue;
-            connection.entities().entityByJavaId(javaId).thenAccept(entity -> {
+            if (!(connection instanceof org.geysermc.geyser.session.GeyserSession session)) continue;
+            session.ensureInEventLoop(() -> {
+                var entity = session.getEntityCache().getEntityByJavaId(javaId);
                 if (marked.get(new Key(scope, uuid)) != entry || entity == null
                         || !EntityTargets.same(scope, scoping.scope(connection), uuid, entity.uuid())) return;
                 if (!entity.definition().identifier().toString().equals(entry.modelId)) {
@@ -524,11 +564,11 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                 }
                 if (body) {
                     applyBody(entity, frame, entry);
-                    if (entity instanceof org.geysermc.geyser.entity.type.Entity internal) internal.updateBedrockMetadata();
+                    entity.updateBedrockMetadata();
                 }
                 applyProperties(entity, entry.modelId, changed);
                 // Safety net: a model plugin that re-sends its entity data hides the base entity again.
-                if (full && entity instanceof org.geysermc.geyser.entity.type.Entity internal) internal.getSession().ensureInEventLoop(() -> unhideCurrent(internal, uuid, entry));
+                if (full) unhideCurrent(entity, uuid, entry);
             });
         }
     }
@@ -546,7 +586,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                 && marked.get(new Key(entry.scope, uuid)) == entry, () -> {
             applyBody(entity, frame, entry);
             applyProperties(entity, entry.modelId, frame.values());
-            live.add(new Live(internal, entry));
+            live.put(internal, new Live(internal, entry));
             for (long delay : new long[]{50, 150, 400, 1000, 2500}) {
                 internal.getSession().scheduleInEventLoop(() -> {
                     unhideCurrent(internal, uuid, entry);
@@ -589,7 +629,6 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
 
     /** The Bedrock model entities currently alive across sessions (diagnostics). */
     public int liveEntities() {
-        live.removeIf(l -> !l.entity.isValid());
         return live.size();
     }
 
@@ -597,6 +636,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         GeyserApi.api().eventBus().unregisterAll(registrar);
         marked.clear();
         live.clear();
+        pendingReaps.clear();
         boneLinks.clear();
     }
 }

@@ -214,7 +214,7 @@ class BedrockPackCompilerTest {
         }
         try (ZipFile zip = new ZipFile(proxy.outputDirectory().resolve("pack.zip").toFile())) {
             assertNull(zip.getEntry("entity/twilight_display.entity.json"));
-            assertNull(zip.getEntry("twilight/display-index-v2.json"));
+            assertNull(zip.getEntry("twilight/display-index-v3.json"));
             assertTrue(zip.stream().noneMatch(entry -> entry.getName().contains("display.")), "no display geometry or animation");
             assertEquals(1, zip.stream().filter(entry -> entry.getName().startsWith("attachables/")).count(), "held items keep their model");
             for (ZipEntry entry : zip.stream().filter(entry -> entry.getName().endsWith(".json")).toList()) {
@@ -261,7 +261,7 @@ class BedrockPackCompilerTest {
                 .withDisplayedOwnModels(java.util.Set.of("item=demo:wand", "block=demo:lamp[facing=east]", "block=demo:none"))
                 .build(List.of(pack), List.of());
         try (ZipFile zip = new ZipFile(result.outputDirectory().resolve("pack.zip").toFile())) {
-            JsonObject index = read(zip, "twilight/display-index-v2.json");
+            JsonObject index = read(zip, "twilight/display-index-v3.json");
             assertEquals(1, index.getAsJsonObject("variants").size(), index.toString());
             assertTrue(index.getAsJsonObject("vanilla").has("demo:wand"));
             assertTrue(index.getAsJsonObject("blocks").has("block=demo:lamp[facing=east]"));
@@ -310,7 +310,7 @@ class BedrockPackCompilerTest {
             assertEquals("Notch", heads.getAsJsonArray("names").get(0).getAsString());
             JsonObject players = read(zip, com.siberanka.twilight.geyser.CustomSkulls.PLAYERS_PATH);
             assertEquals("bbbbbbbbbbbbbbbb", players.getAsJsonArray("skins").get(0).getAsString(), "most recent first");
-            JsonObject index = read(zip, "twilight/display-index-v2.json");
+            JsonObject index = read(zip, "twilight/display-index-v3.json");
             assertTrue(index.getAsJsonObject("heads").has(skin), index.toString());
             assertEquals(1, index.getAsJsonObject("heads").size(), "a skin that cannot be read gets no model");
         }
