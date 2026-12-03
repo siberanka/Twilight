@@ -261,6 +261,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
             if (!scope.equals(scoping.scope(connection))) continue;
             connection.entities().entityByJavaId(javaId).thenAccept(entity -> {
+                if (entity == null || !EntityTargets.same(scope, scoping.scope(connection), uuid, entity.uuid())) return;
                 if (!(entity instanceof org.geysermc.geyser.entity.type.Entity internal)) return;
                 if (!entity.definition().identifier().toString().equals(entry.modelId)) return;
                 var original = internal.getJavaDefinition().defaultBedrockDefinition();
@@ -491,7 +492,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
             if (!scope.equals(scoping.scope(connection))) continue;
             connection.entities().entityByJavaId(javaId).thenAccept(entity -> {
-                if (entity == null) return;
+                if (entity == null || !EntityTargets.same(scope, scoping.scope(connection), uuid, entity.uuid())) return;
                 if (!entity.definition().identifier().toString().equals(entry.modelId)) {
                     if (scoping.usable(connection, entry.modelId)) promote(entity, entry, frame);
                     return;
