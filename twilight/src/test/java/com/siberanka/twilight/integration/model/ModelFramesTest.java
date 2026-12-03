@@ -165,6 +165,16 @@ class ModelFramesTest {
         assertNull(EntityModelRuntime.preferred(both.byKey("bear_black"), "bettermodel", id -> false));
     }
 
+    @Test
+    void aProxyThatNeverSaidItShowsModelsKeepsEveryModelInDisplayMode() throws IOException {
+        // twilight-proxy with bedrock.entity-models: false never sends its ready ids, so no model is "defined" for the sink.
+        var catalog = EntityModelCatalog.parse(MANIFEST);
+        var sink = new ProxyModelSink(catalog, body -> true, () -> 1_000_000L);
+        assertNull(EntityModelRuntime.preferred(catalog.byKey("bear_black"), "modelengine", sink::has), "no definition: display mode");
+        sink.ready(true, java.util.List.of("twilight:m_abc"));
+        assertNotNull(EntityModelRuntime.preferred(catalog.byKey("bear_black"), "modelengine", sink::has), "a proxy that opts in shows it");
+    }
+
     public interface Registry { String remove(String name); String remove(Integer id); }
 
     private static final class Registries implements Registry {
