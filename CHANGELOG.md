@@ -29,6 +29,17 @@ All notable changes in Twilight are documented here.
   diffed property updates, its bone displays are hidden for those players, and models fall back to display mode (and back) when
   they gain several models or a manual animator. `/twilight diagnose` lists them. Entity-mode models are marked before any Bedrock player is near and their bone displays are not created for Bedrock players, which removed the packet bursts that ViaVersion's limiter kicked Bedrock players for in scenes with ~90 models; a dead model plays its death animation until ModelEngine removes it. BetterModel 3.3.x and 3.4.x models work the same way (their base entity is the carrier, bone displays are linked by the ids the tracker reports); dummy trackers, proxies and mounts stay
   display models in this step. Tested on ModelEngine and BetterModel models of real servers: 304 of 374 convert fully.
+- Experimental: entity models now also work when Geyser runs on Velocity or BungeeCord (`models.render: entity` or `auto` on the
+  backends, `bedrock.entity-models: true` on the proxy, the default). The backend sends the model state (animations, bone
+  visibility and tint, scale, hitbox, head and body rotation, only the changes) to twilight-proxy over the signed plugin-message
+  channel, only for Bedrock players the proxy can show entity models to, with the same diffing and batching as on a direct
+  Geyser (at most 96 operations per message, 6 messages per flush, 192 KiB/s). The proxy registers the definitions of all
+  backends once, when its Geyser starts (persisted in `entity-model-pool.json`); a changed set needs one proxy restart, like
+  custom items, and until then those models stay item displays with one log line and a line in `/twilightproxy diagnose`.
+  Model ids now include the Bedrock property layout, so two backends with different blueprints at the same path never share an
+  id (state is kept per backend). A model the proxy cannot show, a Java player, a missing pack or an unsigned or malformed
+  message falls back to display mode (never invisible or doubled, logged once per reason), the state of a backend is cleared
+  when a player switches server (with or without transfer) and when its last Bedrock viewer leaves.
 
 ## 1.0.2-pre.1 - 2026-11-28
 
@@ -306,6 +317,17 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
   oyuncular için gizlenir; birden çok model ya da elle animatör olunca model görüntü moduna (ve geri) geçer. `/twilight diagnose`
   bunları listeler. Varlık kipindeki modeller, yakında hiçbir Bedrock oyuncusu yokken işaretlenir ve kemik görüntüleri Bedrock oyuncuları için oluşturulmaz; bu, yaklaşık 90 modelli sahnelerde ViaVersion sınırlayıcısının Bedrock oyuncularını attığı paket patlamalarını ortadan kaldırdı; ölen model, ModelEngine kaldırana kadar ölüm animasyonunu oynar. BetterModel 3.3.x ve 3.4.x modelleri aynı şekilde çalışır (temel varlıkları taşıyıcıdır, kemik görüntüleri izleyicinin bildirdiği kimliklerle bağlanır); sahte izleyiciler, vekil sunucular ve binekler bu adımda görüntü modeli olarak kalır. Gerçek sunucuların
   ModelEngine ve BetterModel modelleriyle denendi: 374 modelin 304'ü tam dönüşür.
+- Deneysel: varlık modelleri artık Geyser'ın Velocity veya BungeeCord üzerinde çalıştığı kurulumlarda da çalışır (arka uçlarda
+  `models.render: entity` veya `auto`, vekilde varsayılan olan `bedrock.entity-models: true`). Arka uç, model durumunu (animasyonlar,
+  kemik görünürlüğü ve rengi, ölçek, isabet kutusu, kafa ve gövde dönüşü; yalnızca değişenler) imzalı eklenti-mesajı kanalı
+  üzerinden twilight-proxy'ye gönderir; yalnızca vekilin varlık modeli gösterebildiği Bedrock oyuncuları için, doğrudan Geyser'daki
+  ile aynı fark alma ve gruplama ile (mesaj başına en fazla 96 işlem, akıtma başına 6 mesaj, 192 KiB/sn). Vekil, tüm arka uçların
+  tanımlarını Geyser'ı başlarken bir kez kaydeder (`entity-model-pool.json` içinde saklanır); küme değişirse eşyalardaki gibi bir
+  vekil yeniden başlatması gerekir ve o zamana dek bu modeller eşya görüntüsü olarak kalır (bir günlük satırı ve
+  `/twilightproxy diagnose` içinde bir satır). Model kimlikleri artık Bedrock özellik düzenini de içerir; aynı yolda farklı plana
+  sahip iki arka uç hiç aynı kimliği paylaşmaz (durum arka uç başına tutulur). Vekilin gösteremediği model, Java oyuncusu, eksik paket
+  veya imzasız ya da bozuk mesaj görüntü moduna düşer (asla görünmez ya da çift olmaz, neden başına bir kez günlüklenir); oyuncu sunucu
+  değiştirince (aktarmalı veya aktarmasız) ve son Bedrock izleyicisi ayrılınca arka ucun durumu temizlenir.
 
 #### 1.0.2-pre.1 - 2026-11-28
 
