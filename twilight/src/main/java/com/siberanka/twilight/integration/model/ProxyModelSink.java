@@ -148,6 +148,10 @@ public final class ProxyModelSink implements ModelSink {
     @Override public void update(int javaId, UUID uuid, ModelFrame frame, boolean full) {
         Entry entry = entries.get(uuid);
         if (entry == null) return;
+        if (entry.javaId != javaId) {
+            entry.markSent = false;
+            entry.trackedViewers.clear();
+        }
         entry.javaId = javaId;
         entry.frame = frame;
         entry.full |= full;
@@ -353,7 +357,7 @@ public final class ProxyModelSink implements ModelSink {
                 if (half == batch.size()) return 0;
             }
             int sent = send(batch.subList(0, half), messagesLeft);
-            return sent == 0 ? 0 : sent + send(batch.subList(half, batch.size()), messagesLeft - sent);
+            return sent + send(batch.subList(half, batch.size()), messagesLeft - sent);
         }
     }
 

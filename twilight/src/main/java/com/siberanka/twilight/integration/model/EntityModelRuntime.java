@@ -10,7 +10,6 @@ import org.bukkit.scheduler.BukkitTask;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,15 +65,18 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     private final Plugin plugin;
     private final ModelSink bridge;
     private volatile java.util.function.Supplier<List<Player>> viewerSource;
-    private final List<ModelSource> sources;
+    private final Map<String, ModelSource> sources = new java.util.LinkedHashMap<>();
+    private final Map<String, Plugin> providers = new HashMap<>();
     private final boolean strict;
+    private final java.util.function.Function<Plugin, ModelSource> sourceFactory;
     private final Map<UUID, Tracked> tracked = new ConcurrentHashMap<>();
     private final Set<String> reported = ConcurrentHashMap.newKeySet();
     private final Map<String, Integer> reasons = new ConcurrentHashMap<>();
     private BukkitTask task;
     private final boolean folia = isFolia();
     private Runnable cancelFolia;
-    private boolean closed, flushQueued;
+    private volatile boolean closed;
+    private boolean flushQueued;
 
     public static boolean isFolia() {
         try {
@@ -97,15 +99,12 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         }
 
         static void scan(EntityModelRuntime runtime) {
-            for (var world : Bukkit.getWorlds()) {
-                for (var chunk : world.getLoadedChunks()) {
-                    int x = chunk.getX(), z = chunk.getZ();
-                    Bukkit.getRegionScheduler().execute(runtime.plugin, world, x, z, () -> {
-                        if (!world.isChunkLoaded(x, z)) return;
-                        for (Entity entity : chunk.getEntities()) runtime.owned(entity, () -> runtime.probe(entity));
-                    });
-                }
-            }
+            Bukkit.getGlobalRegionScheduler().execute(runtime.plugin, () -> {
+                if (runtime.closed) return;
+                scheduleLoadedChunks(Bukkit.getWorlds(),
+                        (world, x, z, action) -> Bukkit.getRegionScheduler().execute(runtime.plugin, world, x, z, action),
+                        () -> !runtime.closed, entity -> runtime.owned(entity, () -> runtime.probe(entity)));
+            });
         }
 
         static boolean owns(Entity entity) {
@@ -122,16 +121,19 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     }
 
     private void owned(Entity entity, Runnable action) {
-        if (!folia || Folia.owns(entity)) {
+        Runnable guarded = () -> {
             synchronized (this) {
                 if (!closed) action.run();
             }
+        };
+        if (closed) return;
+        if (folia) {
+            if (Folia.owns(entity)) guarded.run();
+            else Folia.entity(plugin, entity, guarded, null);
+        } else if (Bukkit.isPrimaryThread()) {
+            guarded.run();
         } else {
-            Folia.entity(plugin, entity, () -> {
-                synchronized (this) {
-                    if (!closed) action.run();
-                }
-            }, null);
+            Bukkit.getScheduler().runTask(plugin, guarded);
         }
     }
 
@@ -140,11 +142,17 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     private int scanned, events, respawns, hurtFrames;
 
     /** @param strict {@code models.render: entity}: fallbacks are warnings instead of notes */
-    public EntityModelRuntime(Plugin plugin, ModelSink bridge, List<ModelSource> sources, boolean strict) {
+    public EntityModelRuntime(Plugin plugin, ModelSink bridge, boolean strict) {
+        this(plugin, bridge, strict, provider -> provider.getName().equals("ModelEngine")
+                ? new ModelEngineSource(provider) : new BetterModelSource(provider));
+    }
+
+    EntityModelRuntime(Plugin plugin, ModelSink bridge, boolean strict,
+                       java.util.function.Function<Plugin, ModelSource> sourceFactory) {
         this.plugin = plugin;
         this.bridge = bridge;
-        this.sources = sources;
         this.strict = strict;
+        this.sourceFactory = sourceFactory;
     }
 
     /** Where the Bedrock viewers come from when Geyser is not on this server (the proxy says who they are). */
@@ -214,55 +222,116 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         }
     }
 
-    private void startScheduled() {
-        if (folia) cancelFolia = Folia.repeat(plugin, this::runFolia);
-        else task = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 20L, READ_TICKS);
-        for (ModelSource source : sources) {
-            if (!source.available()) continue;
-            java.util.function.Consumer<Entity> added = entity -> {
-                Runnable discover = () -> owned(entity, () -> {
-                    events++;
-                    consider(entity, source);
-                    if (!folia) publishBeforeTracking(tracked.get(entity.getUniqueId()));
-                });
-                // The ModelEngine add event fires before it commits the model to the base.
-                if (folia && source instanceof ModelEngineSource) Folia.entity(plugin, entity, discover, null);
-                else discover.run();
-            };
-            java.util.function.Consumer<Entity> removed = entity -> {
-                Runnable refreshRemoved = () -> {
-                    Tracked t = tracked.get(entity.getUniqueId());
-                    if (t != null && t.entity == entity) refresh(t);
-                };
-                if (folia) Folia.entity(plugin, entity, () -> owned(entity, refreshRemoved), null);
-                else Bukkit.getScheduler().runTask(plugin, refreshRemoved);
-            };
-            if (folia && source instanceof ModelEngineSource modelEngine) {
-                modelEngine.listen(plugin, added, removed, model -> {
-                    synchronized (this) {
-                        if (closed) return;
-                        Tracked previous = tracked.get(model.id());
-                        if (previous != null && (previous.locationModel == null
-                                || previous.locationModel.modeled() == model.modeled())) return;
-                        if (previous != null) drop(previous);
-                        tracked.put(model.id(), new Tracked(modelEngine, model));
-                        events++;
-                    }
-                });
-            } else {
-                source.listen(plugin, added, removed);
-            }
-        }
-        if (folia) Folia.scan(this);
-        else scanLoaded();
+    private synchronized void startScheduled() {
         Bukkit.getPluginManager().registerEvents(this, plugin);
         if (trackingTransport != null && paperTrackEvent()) Bukkit.getPluginManager().registerEvents(new PaperTrackListener(this), plugin);
+        for (String name : List.of("ModelEngine", "BetterModel")) {
+            Plugin provider = Bukkit.getPluginManager().getPlugin(name);
+            if (provider != null && provider.isEnabled()) attach(provider);
+        }
+        scan();
+        if (folia) cancelFolia = Folia.repeat(plugin, this::runFolia);
+        else task = Bukkit.getScheduler().runTaskTimer(plugin, this::run, 20L, READ_TICKS);
+    }
+
+    boolean attach(Plugin provider) {
+        String name = provider.getName();
+        if (!name.equals("ModelEngine") && !name.equals("BetterModel")) return false;
+        if (providers.get(name) == provider) return true;
+        ModelSource source = sourceFactory.apply(provider);
+        if (!source.available()) return false;
+        ModelSource previous = sources.put(source.provider(), source);
+        if (previous != null) detach(previous);
+        providers.put(name, provider);
+
+        java.util.function.Consumer<Entity> added = entity -> {
+            Runnable discover = () -> owned(entity, () -> {
+                if (!current(source)) return;
+                events++;
+                discover(entity, source, true);
+                if (!folia) publishBeforeTracking(tracked.get(entity.getUniqueId()));
+            });
+            // ModelEngine fires AddModelEvent before it commits the new model.
+            if (!(source instanceof ModelEngineSource)) discover.run();
+            else if (folia) Folia.entity(plugin, entity, discover, null);
+            else Bukkit.getScheduler().runTask(plugin, discover);
+        };
+        java.util.function.Consumer<Entity> removed = entity -> {
+            Runnable refreshRemoved = () -> owned(entity, () -> {
+                Tracked t = tracked.get(entity.getUniqueId());
+                if (current(source) && t != null && t.entity == entity && t.source == source) refresh(t);
+            });
+            if (folia) Folia.entity(plugin, entity, refreshRemoved, null);
+            else Bukkit.getScheduler().runTask(plugin, refreshRemoved);
+        };
+        if (source instanceof ModelEngineSource engine) {
+            engine.listen(plugin, added, removed, model -> {
+                synchronized (this) {
+                    if (!closed && current(source)) trackLocation(engine, model);
+                }
+            });
+        } else {
+            source.listen(plugin, added, removed);
+        }
+        return true;
+    }
+
+    private boolean current(ModelSource source) {
+        return sources.get(source.provider()) == source && source.available();
+    }
+
+    private void trackLocation(ModelEngineSource engine, ModelEngineSource.LocationModel model) {
+        Tracked previous = tracked.get(model.id());
+        if (previous != null && (previous.locationModel == null
+                || previous.source == engine && previous.locationModel.modeled() == model.modeled())) return;
+        if (previous != null) retire(previous);
+        tracked.put(model.id(), new Tracked(engine, model));
+    }
+
+    @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
+    public synchronized void onPluginEnable(org.bukkit.event.server.PluginEnableEvent event) {
+        if (closed || !attach(event.getPlugin())) return;
+        if (folia) scan();
+        else Bukkit.getScheduler().runTask(plugin, () -> {
+            if (!closed) scan();
+        });
+    }
+
+    private void scan() {
+        if (sources.values().stream().noneMatch(ModelSource::available)) return;
+        if (sources.get("modelengine") instanceof ModelEngineSource engine) {
+            engine.locations(model -> trackLocation(engine, model));
+        }
+        if (folia) Folia.scan(this);
+        else scanLoaded(Bukkit.getWorlds());
+    }
+
+    @FunctionalInterface
+    interface ChunkScheduler {
+        void execute(org.bukkit.World world, int x, int z, Runnable action);
+    }
+
+    static void scheduleLoadedChunks(Iterable<org.bukkit.World> worlds, ChunkScheduler scheduler,
+                                     java.util.function.BooleanSupplier active, java.util.function.Consumer<Entity> probe) {
+        for (var world : worlds) {
+            for (var loaded : world.getLoadedChunks()) {
+                int x = loaded.getX(), z = loaded.getZ();
+                scheduler.execute(world, x, z, () -> {
+                    if (!active.getAsBoolean() || !world.isChunkLoaded(x, z)) return;
+                    var chunk = world.getChunkAt(x, z);
+                    if (chunk.isEntitiesLoaded()) {
+                        for (Entity entity : chunk.getEntities()) probe.accept(entity);
+                    }
+                });
+            }
+        }
     }
 
     private synchronized void runFolia() {
         if (closed) return;
         tick += READ_TICKS;
         if (tick % 10 == 0) refreshBedrock();
+        if (tick % SCAN_TICKS == 0) scan();
         for (Tracked t : tracked.values()) {
             if (t.refreshQueued) continue;
             if (t.locationModel != null) {
@@ -278,7 +347,8 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             if (!Folia.entity(plugin, t.entity, () -> owned(t.entity, () -> {
                 t.refreshQueued = false;
                 if (tracked.get(t.id) != t) return;
-                if (!t.entity.isValid() && !modelOutlivesEntity(t)) drop(t);
+                if (!current(t.source)) refresh(t);
+                else if (!t.entity.isValid() && !modelOutlivesEntity(t)) drop(t);
                 else refresh(t);
             }), retired)) retired.run();
         }
@@ -301,6 +371,10 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     }
 
     private void queueLocationRefresh(Tracked t) {
+        if (!current(t.source)) {
+            retire(t);
+            return;
+        }
         Location at = t.locationModel.location();
         if (at == null) return;
         t.refreshQueued = true;
@@ -321,6 +395,11 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         }
     }
 
+    private void retire(Tracked t) {
+        tracked.remove(t.id, t);
+        if (t.carrier != null) bridge.unmark(t.carrier, t.carrierId);
+    }
+
     static void refreshAtOwnedLocation(java.util.function.Supplier<Location> location,
                                        java.util.function.Predicate<Location> owns,
                                        java.util.function.Supplier<ModelSnapshot> read,
@@ -333,8 +412,8 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         if (current != null && owns.test(current)) publish.accept(snapshot);
     }
 
-    private void scanLoaded() {
-        for (org.bukkit.World world : Bukkit.getWorlds()) {
+    void scanLoaded(Iterable<org.bukkit.World> worlds) {
+        for (org.bukkit.World world : worlds) {
             for (Entity e : world.getEntities()) probe(e);
         }
     }
@@ -354,22 +433,51 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         for (UUID viewer : proxy.viewers()) proxy.beforeTrack(viewer, model.carrier, -1, trackingTransport);
     }
 
-    private void probe(Entity e) {
-        if (e instanceof Player || tracked.containsKey(e.getUniqueId())) return;
-        for (ModelSource source : sources) {
-            if (source.available() && source.snapshot(e) != null) {
-                consider(e, source);
-                return;
-            }
+    void probe(Entity e) {
+        if (e instanceof Player || !e.isValid()) return;
+        Tracked existing = tracked.get(e.getUniqueId());
+        if (existing != null && existing.entity == e && current(existing.source)) return;
+        scanned++;
+        for (ModelSource source : sources.values()) {
+            if (discover(e, source, false)) return;
         }
     }
 
-    private void run() {
+    boolean discover(Entity entity, ModelSource source, boolean added) {
+        if (entity instanceof Player || !entity.isValid() || !current(source)) return false;
+        ModelSnapshot snapshot = readSnapshot(() -> source.snapshot(entity));
+        if (snapshot == null) return false;
+        UUID id = entity.getUniqueId();
+        Tracked existing = tracked.get(id);
+        if (existing != null && (existing.entity != entity || existing.source != source)) {
+            if (existing.carrier != null) bridge.unmark(existing.carrier, existing.carrierId);
+            existing = null;
+        }
+        if (existing == null) {
+            existing = new Tracked(entity, source);
+            tracked.put(id, existing);
+        }
+        applySnapshot(existing, snapshot);
+        if (added && existing.carrier != null) bridge.reveal(existing.carrier);
+        return true;
+    }
+
+    private synchronized void run() {
+        if (closed) return;
         tick += READ_TICKS;
         try {
             if (tick % 10 == 0) refreshBedrock();
-            if (tick % SCAN_TICKS == 0) rescan();
+            if (tick % SCAN_TICKS == 0) scan();
             for (Tracked t : tracked.values().toArray(new Tracked[0])) {
+                if (t.locationModel != null) {
+                    if (current(t.source)) refresh(t);
+                    else retire(t);
+                    continue;
+                }
+                if (!current(t.source)) {
+                    refresh(t);
+                    continue;
+                }
                 if (!t.entity.isValid() && !modelOutlivesEntity(t)) {
                     drop(t);
                     continue;
@@ -413,40 +521,9 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         return false;
     }
 
-    /** Safety net for models whose add event was missed (restored with their chunk, plugins that skip events). */
-    private void rescan() {
-        for (Player p : bedrock) {
-            for (Entity e : p.getNearbyEntities(RANGE, RANGE, RANGE)) {
-                if (tracked.containsKey(e.getUniqueId()) || e instanceof Player) continue;
-                scanned++;
-                for (ModelSource source : sources) {
-                    if (source.available() && source.snapshot(e) != null) {
-                        consider(e, source);
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    private void consider(Entity entity, ModelSource source) {
-        Tracked existing = tracked.get(entity.getUniqueId());
-        if (existing != null && existing.entity == entity) {
-            refresh(existing);
-            // The plugin announced the model again (reload): its entity data was sent again too.
-            if (existing.carrier != null) bridge.reveal(existing.carrier);
-            return;
-        }
-        if (!entity.isValid() || entity instanceof Player) return;
-        if (existing != null) drop(existing);
-        Tracked t = new Tracked(entity, source);
-        tracked.put(t.id, t);
-        refresh(t);
-    }
-
     /** Reads the model once and applies the result: frame to the bridge, or a switch of mode. */
     private void refresh(Tracked t) {
-        applySnapshot(t, readSnapshot(t::snapshot));
+        applySnapshot(t, current(t.source) ? readSnapshot(t::snapshot) : null);
     }
 
     private static ModelSnapshot readSnapshot(java.util.function.Supplier<ModelSnapshot> read) {
@@ -463,7 +540,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             tracked.remove(t.id, t);
             return;
         }
-        EntityModelCatalog.Model definition = pick(t, snapshot);
+        EntityModelCatalog.Model definition = pick(snapshot);
         if (definition == null) {
             fallback(t, bridge.catalog().byKey(snapshot.key()).isEmpty() ? "not-converted" : "no-bedrock-definition");
             return;
@@ -476,12 +553,14 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         if (snapshot.carrierUuid() == null) {
             // The model plugin has not created its hitbox entity yet: look again on the next read.
             t.definition = definition;
-            if (t.reason == null) t.reason = "pending";
+            if (t.entityMode) fallback(t, "pending");
+            else if (t.reason == null) t.reason = "pending";
             return;
         }
         ModelFrame frame = ModelFrames.map(definition, snapshot);
         if (snapshot.hurt()) hurtFrames++;
-        boolean fresh = !t.entityMode || t.definition != definition || !snapshot.carrierUuid().equals(t.carrier);
+        boolean fresh = !t.entityMode || t.definition != definition || !snapshot.carrierUuid().equals(t.carrier)
+                || snapshot.carrierId() != t.carrierId;
         t.definition = definition;
         if (fresh) {
             if (t.carrier != null && !t.carrier.equals(snapshot.carrierUuid())) bridge.unmark(t.carrier, t.carrierId);
@@ -496,7 +575,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         t.last = frame;
     }
 
-    private EntityModelCatalog.Model pick(Tracked t, ModelSnapshot snapshot) {
+    private EntityModelCatalog.Model pick(ModelSnapshot snapshot) {
         return preferred(bridge.catalog().byKey(snapshot.key()), snapshot.provider(), bridge::has);
     }
 
@@ -529,7 +608,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             bridge.unmark(t.carrier, t.carrierId);
             t.carrier = null;
             // The bone displays were never created for these viewers: have the model plugin send them.
-            if (!folia || t.source instanceof ModelEngineSource) {
+            if (current(t.source) && (!folia || t.source instanceof ModelEngineSource)) {
                 for (Player viewer : bedrock) {
                     if (t.locationModel == null) t.source.resend(t.entity, viewer.getUniqueId());
                     else t.locationModel.resend(viewer.getUniqueId());
@@ -600,13 +679,13 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             int others = 0;
             for (Entity e : bedrock.get(0).getNearbyEntities(48, 48, 48)) {
                 String key = null;
-                for (ModelSource source : sources) {
+                for (ModelSource source : sources.values()) {
                     ModelSnapshot snapshot = source.available() ? source.snapshot(e) : null;
                     if (snapshot != null) key = snapshot.provider() + ":" + snapshot.key();
                 }
                 if (key == null) {
                     others++;
-                    for (ModelSource source : sources) {
+                    for (ModelSource source : sources.values()) {
                         if (others > 3) break;
                         if (source instanceof ModelEngineSource me) lines.add("  probe " + e.getType() + ": " + me.probe(e));
                         else if (source instanceof BetterModelSource bm) lines.add("  probe " + e.getType() + ": bettermodel " + bm.probe(e));
@@ -630,7 +709,25 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
 
     @org.bukkit.event.EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
     public void onPluginDisable(org.bukkit.event.server.PluginDisableEvent event) {
-        if (event.getPlugin() == plugin && bridge instanceof ProxyModelSink) close();
+        detachProvider(event.getPlugin());
+    }
+
+    synchronized void detachProvider(Plugin disabled) {
+        if (disabled == plugin) {
+            if (bridge instanceof ProxyModelSink) close();
+            return;
+        }
+        if (!providers.remove(disabled.getName(), disabled)) return;
+        String key = disabled.getName().toLowerCase(java.util.Locale.ROOT);
+        ModelSource source = sources.remove(key);
+        if (source != null) detach(source);
+    }
+
+    private void detach(ModelSource source) {
+        source.unlisten();
+        for (Tracked model : tracked.values()) {
+            if (model.source == source) retire(model);
+        }
     }
 
     @Override public synchronized void close() {
@@ -638,6 +735,9 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         closed = true;
         if (cancelFolia != null) cancelFolia.run();
         if (task != null) task.cancel();
+        sources.values().forEach(ModelSource::unlisten);
+        sources.clear();
+        providers.clear();
         for (Tracked t : tracked.values()) if (t.carrier != null) bridge.unmark(t.carrier, t.carrierId);
         tracked.clear();
         if (bridge instanceof ProxyModelSink proxy) proxy.close();

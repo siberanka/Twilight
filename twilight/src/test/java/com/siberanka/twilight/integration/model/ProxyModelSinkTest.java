@@ -298,6 +298,37 @@ class ProxyModelSinkTest {
     }
 
     @Test
+    void changingTheJavaIdPublishesANewBaselineForTheSameUuid() {
+        proxyReady();
+        UUID model = UUID.randomUUID();
+        sink.mark(model, "twilight:m_known", "modelengine", "bear", frame(7));
+        sink.update(4, model, frame(7), true);
+        sink.flush();
+        sent.clear();
+
+        sink.update(9, model, frame(7), false);
+        sink.flush();
+
+        assertEquals(new ModelWire.Mark(model, 9, "twilight:m_known", "modelengine", "bear", frame(7)),
+                sent.getFirst().getFirst());
+    }
+
+    @Test
+    void unencodableCarrierDoesNotBlockOtherModelsInTheBatch() {
+        proxyReady();
+        UUID bad = UUID.randomUUID(), good = UUID.randomUUID();
+        sink.mark(bad, "twilight:m_known", "modelengine", "a".repeat(ModelWire.MAX_NAME + 1), frame(1));
+        sink.update(1, bad, frame(1), true);
+        sink.mark(good, "twilight:m_known", "modelengine", "bear", frame(7));
+        sink.update(2, good, frame(7), true);
+
+        sink.flush();
+
+        assertEquals(List.of(List.of(new ModelWire.Mark(good, 2, "twilight:m_known", "modelengine", "bear", frame(7)),
+                new ModelWire.Bones(good, Set.of()))), sent);
+    }
+
+    @Test
     void statusFollowsCurrentNegotiation() {
         assertTrue(sink.report().getFirst().contains("waiting for proxy model capabilities"));
         sink.viewers(List.of(viewer));

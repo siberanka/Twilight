@@ -23,16 +23,30 @@ import java.util.function.Consumer;
  * its active model, bone visibility and tints, the animation handler's playing animations and the head rotation.
  */
 public final class ModelEngineSource implements ModelSource {
-    private final Plugin engine = Bukkit.getPluginManager().getPlugin("ModelEngine");
+    private final Plugin engine;
+    private final Listener marker = new Listener() {};
+    private Method getApi;
+    private Method getUpdaters;
+    private java.lang.reflect.Field uuidLookup;
     private Method modeledEntity;
 
-    public ModelEngineSource() {
-        if (engine == null) return;
+    ModelEngineSource(Plugin engine) {
+        this.engine = engine;
         try {
             Class<?> api = Class.forName("com.ticxo.modelengine.api.ModelEngineAPI", false, engine.getClass().getClassLoader());
             modeledEntity = api.getMethod("getModeledEntity", Entity.class);
         } catch (ReflectiveOperationException | LinkageError unavailable) {
             modeledEntity = null;
+        }
+        if (modeledEntity == null) return;
+        try {
+            Class<?> api = modeledEntity.getDeclaringClass();
+            getApi = api.getMethod("getAPI");
+            getUpdaters = api.getMethod("getModelUpdaters");
+            var lookup = getUpdaters.getReturnType().getDeclaredField("uuidLookup");
+            if (lookup.trySetAccessible()) uuidLookup = lookup;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // Bukkit-backed models remain discoverable on builds without the R4 location-model index.
         }
     }
 
@@ -170,9 +184,33 @@ public final class ModelEngineSource implements ModelSource {
 
     void listen(Plugin owner, Consumer<Entity> added, Consumer<Entity> removed, Consumer<LocationModel> synthetic) {
         if (!available()) return;
-        Listener marker = new Listener() {};
         register(owner, marker, "com.ticxo.modelengine.api.events.AddModelEvent", added, synthetic);
         register(owner, marker, "com.ticxo.modelengine.api.events.RemoveModelEvent", removed, model -> {});
+    }
+
+    @Override public void unlisten() {
+        org.bukkit.event.HandlerList.unregisterAll(marker);
+    }
+
+    void locations(Consumer<LocationModel> discover) {
+        if (uuidLookup == null || !available()) return;
+        try {
+            Object api = getApi.invoke(null);
+            if (api != null && uuidLookup.get(getUpdaters.invoke(api)) instanceof java.util.concurrent.ConcurrentMap<?, ?> models) {
+                locationModels(models, discover);
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // Location-model events provide discovery when the index is unavailable.
+        }
+    }
+
+    static void locationModels(java.util.concurrent.ConcurrentMap<?, ?> models, Consumer<LocationModel> discover) {
+        models.forEach((id, modeled) -> {
+            Object base = Reflect.call(modeled, "getBase");
+            if (id instanceof UUID uuid && base != null && !(Reflect.call(base, "getOriginal") instanceof Entity)) {
+                discover.accept(new LocationModel(uuid, modeled, base));
+            }
+        });
     }
 
     record LocationModel(UUID id, Object modeled, Object base) {

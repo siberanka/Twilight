@@ -262,21 +262,14 @@ public final class TwilightPlugin extends JavaPlugin {
             boolean strict = config.modelsRender().equals("entity");
             scheduler.delayed(() -> {
                 if (entityModelBridge == null) return;
+                if (!entityModelBridge.defined()) entityModelBridge.reuseRegisteredDefinitions();
                 if (!entityModelBridge.defined()) {
                     entityModelStatus = "display mode (Geyser registered no model definitions; restart after the pack is ready)";
                     getLogger().warning("Entity models: Geyser started without the model entities of this pack; models stay in display mode "
                             + "until the server restarts (a changed model set needs a restart, like items).");
                     return;
                 }
-                var sources = new java.util.ArrayList<com.siberanka.twilight.integration.model.ModelSource>();
-                sources.add(new com.siberanka.twilight.integration.model.ModelEngineSource());
-                sources.add(new com.siberanka.twilight.integration.model.BetterModelSource());
-                if (sources.stream().noneMatch(com.siberanka.twilight.integration.model.ModelSource::available)) {
-                    entityModelStatus = "display mode (no supported model provider is available)";
-                    getLogger().info("Entity models: " + entityModelStatus);
-                    return;
-                }
-                entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, entityModelBridge, sources, strict);
+                entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, entityModelBridge, strict);
                 if (entityModels.start()) {
                     getLogger().info("Entity models: active through local Geyser.");
                 } else {
@@ -315,16 +308,7 @@ public final class TwilightPlugin extends JavaPlugin {
             boolean strict = config.modelsRender().equals("entity");
             scheduler.delayed(() -> {
                 if (proxyModels != sink) return;
-                var sources = new java.util.ArrayList<com.siberanka.twilight.integration.model.ModelSource>();
-                sources.add(new com.siberanka.twilight.integration.model.ModelEngineSource());
-                sources.add(new com.siberanka.twilight.integration.model.BetterModelSource());
-                if (sources.stream().noneMatch(com.siberanka.twilight.integration.model.ModelSource::available)) {
-                    proxyModels = null;
-                    entityModelStatus = "display mode (no supported model provider is available)";
-                    getLogger().info("Entity models: " + entityModelStatus);
-                    return;
-                }
-                entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, sink, sources, strict)
+                entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, sink, strict)
                         .trackingTransport(channel::sendModelStateTo).viewers(() -> {
                     var found = new java.util.ArrayList<org.bukkit.entity.Player>();
                     for (java.util.UUID id : sink.viewers()) {
@@ -1346,7 +1330,7 @@ public final class TwilightPlugin extends JavaPlugin {
     }
 
     void send(CommandSender sender, String message) {
-        scheduler.execute(() -> sender.sendMessage("§5[Twilight] §f" + message));
+        scheduler.execute(() -> sender.sendMessage("Ã‚Â§5[Twilight] Ã‚Â§f" + message));
     }
 
     /**
@@ -1385,7 +1369,7 @@ public final class TwilightPlugin extends JavaPlugin {
         getLogger().warning(restartNotice());
         scheduler.execute(() -> {
             for (org.bukkit.entity.Player online : Bukkit.getOnlinePlayers()) {
-                if (online.hasPermission("twilight.admin")) online.sendMessage("§5[Twilight] §f" + restartNotice());
+                if (online.hasPermission("twilight.admin")) online.sendMessage("Ã‚Â§5[Twilight] Ã‚Â§f" + restartNotice());
             }
         });
         if (first && automatic) scheduler.delayed(this::restartIfEmpty, 600L);
@@ -1548,7 +1532,7 @@ public final class TwilightPlugin extends JavaPlugin {
             org.bukkit.entity.Player joined = event.getPlayer();
             if (restartPendingSince != 0 && joined.hasPermission("twilight.admin")) {
                 scheduler.delayed(() -> {
-                    if (joined.isOnline()) joined.sendMessage("§5[Twilight] §f" + restartNotice());
+                    if (joined.isOnline()) joined.sendMessage("Ã‚Â§5[Twilight] Ã‚Â§f" + restartNotice());
                 }, 70L);
             }
             var check = updates;

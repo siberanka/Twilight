@@ -178,6 +178,23 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         }
     }
 
+    /** Reattaches to definitions that survived a Twilight-only reload. */
+    public void reuseRegisteredDefinitions() {
+        for (EntityModelCatalog.Model model : catalog.models().values()) {
+            try {
+                var definition = CustomEntityDefinition.of(Identifier.of(model.id()));
+                if (!(definition instanceof org.geysermc.geyser.entity.BedrockEntityDefinition)
+                        || !definition.registered() || definition.vanilla()) continue;
+                Map<String, GeyserEntityProperty<?>> handles = ModelPropertyHandles.match(model, definition.properties());
+                if (handles == null) continue;
+                definitions.put(model.id(), definition);
+                properties.put(model.id(), handles);
+            } catch (RuntimeException | LinkageError ignored) {
+                // Geyser has not registered this definition, or exposes a different definition API.
+            }
+        }
+    }
+
     /** Whether Geyser has asked for entity definitions yet (it does once, when it starts). */
     public boolean fired() { return fired; }
 

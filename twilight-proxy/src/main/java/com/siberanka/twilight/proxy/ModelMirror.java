@@ -118,6 +118,8 @@ final class ModelMirror {
             publisher.received.headSet(floor, true).clear();
         }
         var ops = new java.util.ArrayList<ModelWire.Op>();
+        Map<UUID, Integer> markedInBatch = new HashMap<>();
+        Map<UUID, Mark> table = marks.getOrDefault(scope, Map.of());
         for (ModelWire.Op op : state.ops()) {
             UUID uuid = op.uuid();
             if (op instanceof ModelWire.Heartbeat) {
@@ -130,6 +132,15 @@ final class ModelMirror {
                     ops.add(op);
                 }
             } else if (revision >= publisher.revisions.getOrDefault(uuid, 0L)) {
+                // The pre-track baseline may travel on a different player connection. A delta
+                // that cannot be applied must not prevent that baseline from arriving later.
+                if (op instanceof ModelWire.Frame || op instanceof ModelWire.Bones || op instanceof ModelWire.Reveal) {
+                    Mark baseline = table.get(uuid);
+                    int javaId = markedInBatch.getOrDefault(uuid, baseline == null ? -1 : baseline.javaId);
+                    if (javaId < 0 || op instanceof ModelWire.Frame frame && frame.javaId() != javaId) continue;
+                } else if (op instanceof ModelWire.Mark mark) {
+                    markedInBatch.put(uuid, mark.javaId());
+                }
                 publisher.revisions.put(uuid, revision);
                 ops.add(op);
             }

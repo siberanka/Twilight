@@ -57,6 +57,28 @@ class ModelMirrorTest {
     }
 
     @Test
+    void aFrameOnAnotherConnectionCannotBlockTheFirstMark() {
+        var frame = new ModelWire.Frame(uuid, 42, false, false, 0, 0, 0, Map.of("twilight:a0", 12));
+        assertFalse(mirror.apply("sky", new ModelWire.State(100, 2, List.of(frame)), 1000));
+        var baseline = new ModelWire.State(100, 1, List.of(mark("twilight:m_known", 42),
+                new ModelWire.Bones(uuid, Set.of(101))));
+        assertTrue(mirror.apply("sky", baseline, 1000));
+        assertEquals(1, mirror.marks("sky"));
+        assertTrue(target.calls.contains("bones 1"));
+        assertTrue(mirror.apply("sky", new ModelWire.State(100, 3, List.of(frame)), 1000));
+        assertEquals(12, target.lastFrame.values().get("twilight:a0"));
+    }
+
+    @Test
+    void aFrameForANewJavaIdDoesNotBlockItsLateBaseline() {
+        assertTrue(mirror.apply("sky", new ModelWire.State(100, 1, List.of(mark("twilight:m_known", 4))), 1000));
+        var newFrame = new ModelWire.Frame(uuid, 9, false, false, 0, 0, 0, Map.of("twilight:a0", 12));
+        assertFalse(mirror.apply("sky", new ModelWire.State(100, 3, List.of(newFrame)), 1000));
+        assertTrue(mirror.apply("sky", new ModelWire.State(100, 2, List.of(mark("twilight:m_known", 9))), 1000));
+        assertTrue(target.calls.contains("update sky 9 full"));
+    }
+
+    @Test
     void publisherLeaseRestoresActorsWhenShutdownHasNoCarrier() {
         assertTrue(mirror.apply("sky", new ModelWire.State(100, 1, List.of(mark("twilight:m_known", 42))), 1000));
         clock.addAndGet(10_000);
