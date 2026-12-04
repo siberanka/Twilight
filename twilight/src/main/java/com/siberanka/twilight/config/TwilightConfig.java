@@ -43,7 +43,7 @@ public record TwilightConfig(
 ) {
     /** How animated {@code .mcmeta} textures are exported: everything within limits, a cheaper subset, or not at all. */
     public static final Set<String> ANIMATED_TEXTURES = Set.of("full", "simple", "off");
-    /** {@code models.render}: how ModelEngine and BetterModel models are shown to Bedrock players (experimental). */
+    /** {@code models.render}: how ModelEngine and BetterModel models are shown to Bedrock players. */
     public static final Set<String> MODELS_RENDER = Set.of("auto", "entity", "display");
 
 
@@ -229,7 +229,7 @@ public record TwilightConfig(
                 source.getBoolean("sources.datapacks", true),
                 source.getBoolean("geyser.send-pack-to-bedrock", true),
                 animatedTextures(source),
-                source.getString("models.render", "display").trim().toLowerCase(java.util.Locale.ROOT)
+                source.getString("models.render", "auto").trim().toLowerCase(java.util.Locale.ROOT)
         );
     }
 

@@ -24,14 +24,14 @@ generation:
   animated-textures: full
 
 models:
-  # (Experimental) How ModelEngine and BetterModel models reach Bedrock players.
-  #   display: every bone is a display entity (the default, works everywhere).
-  #   entity:  every model Twilight can convert is built as one Bedrock custom entity (animations run on the
-  #            player's device); the rest stay display models.
-  #   auto:    like entity, for models that convert fully.
-  # ModelEngine models that convert fully are shown to Bedrock players as one entity (Geyser on the same server); the rest and
-  # BetterModel models stay display models. Changing it needs a rebuild and a restart.
-  render: display
+  # How ModelEngine and BetterModel models reach Bedrock players.
+  #   auto:    every model that converts fully is one Bedrock custom entity (animations run on the player's device,
+  #            far fewer entities and packets); the console lists the models that stay display models and why.
+  #   entity:  like auto, and every model that stays a display model is reported as a warning.
+  #   display: every bone is a display entity (works with any Geyser version).
+  # Entity models need Geyser 2.11.3 or newer on this server or, behind a proxy, twilight-proxy with Geyser there.
+  # Changing it rebuilds the pack on the next start; one restart is enough.
+  render: auto
 
 sources:
   # Find the content Java players receive without any setup: every installed
