@@ -357,7 +357,7 @@ final class ProxyModels implements AutoCloseable {
         Optional<Path> pack = host.pack(server);
         Set<String> ids = compatibleIds(pack.map(this::catalog).orElse(EntityModelCatalog.EMPTY),
                 bridge.catalog(), bridge.definedIds());
-        ids.add(ModelWire.INTERACTION);
+        if (bridge.ensureInteractions()) ids.add(ModelWire.INTERACTION);
         String text = ids.toString();
         Sent last = readySent.get(server);
         if (last != null && last.what.equals(text) && now - last.time < READY_REFRESH_MILLIS) return;
@@ -377,6 +377,7 @@ final class ProxyModels implements AutoCloseable {
 
     /** The server's viewers changed right now (a Bedrock player connected): do not wait for the next sweep. */
     void connected() {
+        bridge.ensureInteractions();
         sweep();
     }
 
@@ -390,6 +391,7 @@ final class ProxyModels implements AutoCloseable {
     /** Lines for {@code /twilightproxy diagnose}. */
     List<String> report(String restartPending) {
         List<String> lines = new ArrayList<>();
+        lines.addAll(bridge.interactionReport());
         ModelPool.Merged pool = current;
         if (!bridge.fired() && !late) {
             lines.add("Entity models: waiting for Geyser to define its entities (" + pool.catalog().models().size() + " model(s) known).");

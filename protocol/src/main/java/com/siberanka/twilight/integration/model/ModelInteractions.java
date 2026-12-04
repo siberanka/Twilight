@@ -1,7 +1,6 @@
 /* Copyright (c) 2026 siberanka. Twilight License (PolyForm Noncommercial 1.0.0 + terms), see LICENSE. */
 package com.siberanka.twilight.integration.model;
 
-import org.cloudburstmc.math.vector.Vector3d;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
@@ -22,6 +21,9 @@ import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
+import java.util.function.ObjLongConsumer;
+import java.util.function.BooleanSupplier;
+import java.util.concurrent.atomic.AtomicLongArray;
 
 /** Resolves the model carrier before Geyser translates an entity interaction. */
 final class ModelInteractions {
@@ -33,8 +35,42 @@ final class ModelInteractions {
     }
 
     private final BiFunction<GeyserSession, Source, ScopedTarget> markedTarget;
-    private Runnable restoreTransaction;
-    private Runnable restoreInteract;
+    enum Outcome {
+        SEEN("seen"), ROUTED("routed"), NATIVE("native"), NO_MARK("no mark"), STALE("stale"),
+        WRONG_SESSION("wrong session"), BONE_NOT_LINKED("bone not linked"), NOT_EXPOSED("not exposed"),
+        CHANNEL_INACTIVE("channel inactive");
+        final String label;
+        Outcome(String label) { this.label = label; }
+    }
+
+    record Registration(BooleanSupplier installed, Runnable restore) {
+        static <T> Registration replace(java.util.function.Supplier<T> current, java.util.function.Consumer<T> register,
+                                        T original, T wrapper) {
+            register.accept(wrapper);
+            return new Registration(() -> current.get() == wrapper, () -> {
+                if (current.get() == wrapper) register.accept(original);
+            });
+        }
+    }
+
+    static final class Counters {
+        private final AtomicLongArray counts = new AtomicLongArray(Outcome.values().length);
+
+        void count(Outcome outcome) {
+            counts.incrementAndGet(outcome.ordinal());
+        }
+
+        String report(boolean installed) {
+            var line = new StringBuilder("  Model interactions translator ").append(installed ? "installed" : "unavailable");
+            for (Outcome outcome : Outcome.values()) {
+                line.append("; ").append(outcome.label).append('=').append(counts.get(outcome.ordinal()));
+            }
+            return line.toString();
+        }
+    }
+
+    private Registration transaction, interact;
+    private final Counters counters = new Counters();
     private boolean closed;
 
     ModelInteractions(BiFunction<GeyserSession, Source, ScopedTarget> markedTarget) {
@@ -43,82 +79,138 @@ final class ModelInteractions {
 
     synchronized void install() {
         if (closed) return;
-        if (restoreTransaction == null) restoreTransaction = wrap(InventoryTransactionPacket.class,
-                packet -> packet.getTransactionType() == InventoryTransactionType.ITEM_USE_ON_ENTITY
-                        && (packet.getActionType() == 0 || packet.getActionType() == 1),
-                InventoryTransactionPacket::getRuntimeEntityId);
-        if (restoreInteract == null) restoreInteract = wrap(InteractPacket.class,
-                packet -> packet.getAction() == InteractPacket.Action.INTERACT
-                        || packet.getAction() == InteractPacket.Action.DAMAGE,
-                InteractPacket::getRuntimeEntityId);
+        if (transaction == null || !transaction.installed().getAsBoolean()) {
+            transaction = wrap(InventoryTransactionPacket.class,
+                    packet -> packet.getTransactionType() == InventoryTransactionType.ITEM_USE_ON_ENTITY
+                            && (packet.getActionType() == 0 || packet.getActionType() == 1),
+                    InventoryTransactionPacket::getRuntimeEntityId, InventoryTransactionPacket::setRuntimeEntityId);
+        }
+        if (interact == null || !interact.installed().getAsBoolean()) {
+            interact = wrap(InteractPacket.class,
+                    packet -> packet.getAction() == InteractPacket.Action.INTERACT
+                            || packet.getAction() == InteractPacket.Action.DAMAGE,
+                    InteractPacket::getRuntimeEntityId, InteractPacket::setRuntimeEntityId);
+        }
     }
 
-    private <P extends BedrockPacket> Runnable wrap(Class<P> type, Predicate<P> eligible,
-                                                    ToLongFunction<P> id) {
+    synchronized boolean installed() {
+        return transaction != null && transaction.installed().getAsBoolean()
+                && interact != null && interact.installed().getAsBoolean();
+    }
+
+    void count(Outcome outcome) {
+        counters.count(outcome);
+    }
+
+    String report() {
+        return counters.report(installed());
+    }
+
+    private boolean rejected(Outcome outcome) {
+        count(outcome);
+        return false;
+    }
+
+    private <P extends BedrockPacket> Registration wrap(Class<P> type, Predicate<P> eligible,
+                                                        ToLongFunction<P> id, ObjLongConsumer<P> setId) {
         var registry = Registries.BEDROCK_PACKET_TRANSLATORS;
         @SuppressWarnings("unchecked")
         var original = (PacketTranslator<P>) registry.get(type);
         if (original == null) return null;
         var wrapper = new PacketTranslator<P>() {
             @Override public void translate(GeyserSession session, P packet) {
-                if (!eligible.test(packet) || !retarget(session, id.applyAsLong(packet),
-                        packet instanceof InventoryTransactionPacket, () -> original.translate(session, packet))) {
+                if (!eligible.test(packet)) {
+                    original.translate(session, packet);
+                } else if (session.getTickEventLoop().inEventLoop()) {
+                    translateInteraction(session, packet);
+                } else {
+                    session.executeInEventLoop(() -> translateInteraction(session, packet));
+                }
+            }
+
+            private void translateInteraction(GeyserSession session, P packet) {
+                long originalId = id.applyAsLong(packet);
+                if (!retarget(session, originalId, packet, setId, original)) {
                     original.translate(session, packet);
                 }
             }
         };
-        registry.register(type, wrapper);
-        return () -> {
-            if (registry.get(type) == wrapper) registry.register(type, original);
-        };
+        return Registration.replace(() -> registry.get(type), translator -> registry.register(type, translator), original, wrapper);
     }
 
-    private boolean retarget(GeyserSession session, long id, boolean hasClickPosition, Runnable translate) {
-        if (!session.getTickEventLoop().inEventLoop() || session.isClosed()) return false;
+    private <P extends BedrockPacket> boolean retarget(GeyserSession session, long id, P input,
+                                                      ObjLongConsumer<P> setId, PacketTranslator<P> original) {
+        count(Outcome.SEEN);
+        if (session.isClosed()) return rejected(Outcome.WRONG_SESSION);
         var cache = session.getEntityCache();
         var carrier = cache.getEntityByGeyserId(id);
-        if (carrier == null || carrier.getSession() != session || carrier.uuid() == null || !carrier.isValid()
-                || carrier.javaId() < 0 || cache.getEntityByJavaId(carrier.javaId()) != carrier) return false;
+        if (carrier == null) return rejected(Outcome.STALE);
+        if (carrier.getSession() != session) return rejected(Outcome.WRONG_SESSION);
+        if (carrier.uuid() == null || !carrier.isValid() || carrier.javaId() < 0
+                || cache.getEntityByJavaId(carrier.javaId()) != carrier) return rejected(Outcome.STALE);
         boolean bone = carrier.getEntityType() == EntityType.ITEM_DISPLAY;
         var source = new Source(new ModelWire.Target(carrier.javaId(), carrier.uuid()), bone);
         ScopedTarget route = markedTarget.apply(session, source);
         if (route == null) return false;
         var hitbox = cache.getEntityByJavaId(route.hitbox().javaId());
-        if (hitbox != null && (!hitbox.isValid() || hitbox.getSession() != session
-                || !route.hitbox().uuid().equals(hitbox.uuid()))) return false;
-        if (bone && !GeyserDisplayBridge.canTargetModelBone(carrier, hitbox != null)) return false;
+        if (hitbox != null && hitbox.getSession() != session) return rejected(Outcome.WRONG_SESSION);
+        if (hitbox != null && (!hitbox.isValid() || !route.hitbox().uuid().equals(hitbox.uuid()))) return rejected(Outcome.STALE);
+        if (bone && !GeyserDisplayBridge.canTargetModelBone(carrier, hitbox != null)) return rejected(Outcome.NOT_EXPOSED);
         ModelWire.Target destination = route.destination(hitbox != null);
-        if (destination.javaId() == source.entity().javaId()) return false;
+        if (destination.javaId() == source.entity().javaId()) return rejected(Outcome.NATIVE);
         var target = cache.getEntityByJavaId(destination.javaId());
-        if (target != null && (!target.isValid() || target.getSession() != session
-                || !destination.uuid().equals(target.uuid()))) return false;
-        Vector3d positionDelta = !hasClickPosition || target == null ? null
-                : carrier.bedrockPosition().sub(target.bedrockPosition()).toDouble();
+        if (target != null && target.getSession() != session) return rejected(Outcome.WRONG_SESSION);
+        if (target != null && (!target.isValid() || !destination.uuid().equals(target.uuid()))) return rejected(Outcome.STALE);
         var downstream = session.getDownstream();
-        if (downstream == null) return false;
+        if (downstream == null) return rejected(Outcome.CHANNEL_INACTIVE);
         var connection = downstream.getSession();
         var channel = connection.getChannel();
-        if (channel == null || !channel.isActive()) return false;
+        if (channel == null || !channel.isActive()) return rejected(Outcome.CHANNEL_INACTIVE);
 
+        // Geyser can translate directly from the accepted target's runtime ID. This also
+        // makes inventory interaction positions relative to that actor in its native translator.
+        if (target != null) {
+            if (!route.equals(markedTarget.apply(session, source))) return rejected(Outcome.STALE);
+            translateWithTarget(id, target.geyserId(), value -> setId.accept(input, value), () -> original.translate(session, input));
+            count(Outcome.ROUTED);
+            return true;
+        }
         // MCProtocolLib writes on the downstream channel loop. Bracket the original
         // translator's writes on that loop so packet order and Geyser's checks stay intact.
         var loop = channel.eventLoop();
         var listener = new SessionAdapter() {
+            private boolean routed;
             @Override public void packetSending(PacketSendingEvent event) {
                 if (event.isCancelled()) return;
                 var packet = event.getPacket();
-                var replacement = retargetPacket(packet, source.entity(), route, markedTarget.apply(session, source),
-                        destination, positionDelta);
-                if (replacement != packet) event.setPacket(replacement);
+                var current = markedTarget.apply(session, source);
+                var replacement = retargetPacket(packet, source.entity(), route, current,
+                        destination);
+                if (replacement != packet) {
+                    event.setPacket(replacement);
+                    if (!routed) {
+                        routed = true;
+                        count(Outcome.ROUTED);
+                    }
+                }
             }
         };
         onLoop(loop, () -> connection.addListener(listener));
         try {
-            translate.run();
+            original.translate(session, input);
         } finally {
             onLoop(loop, () -> connection.removeListener(listener));
         }
         return true;
+    }
+
+    static void translateWithTarget(long original, long target, java.util.function.LongConsumer setId, Runnable translate) {
+        setId.accept(target);
+        try {
+            translate.run();
+        } finally {
+            setId.accept(original);
+        }
     }
 
     static ScopedTarget findTarget(String scope, Source source, String provider, UUID hitboxUuid, Integer hitboxId,
@@ -130,14 +222,13 @@ final class ModelInteractions {
     }
 
     static Packet retargetPacket(Packet packet, ModelWire.Target source, ScopedTarget expected, ScopedTarget current,
-                                 ModelWire.Target destination, Vector3d positionDelta) {
+                                 ModelWire.Target destination) {
         if (expected == null || !expected.equals(current)) return packet;
         if (packet instanceof ServerboundAttackPacket attack && attack.getEntityId() == source.javaId()) {
             return attack.withEntityId(destination.javaId());
         }
         if (packet instanceof ServerboundInteractPacket interact && interact.getEntityId() == source.javaId()) {
-            var translated = interact.withEntityId(destination.javaId());
-            return positionDelta == null ? translated : translated.withLocation(interact.getLocation().add(positionDelta));
+            return interact.withEntityId(destination.javaId());
         }
         return packet;
     }
@@ -149,8 +240,8 @@ final class ModelInteractions {
 
     synchronized void close() {
         closed = true;
-        if (restoreInteract != null) restoreInteract.run();
-        if (restoreTransaction != null) restoreTransaction.run();
+        if (interact != null) interact.restore().run();
+        if (transaction != null) transaction.restore().run();
     }
 }
 

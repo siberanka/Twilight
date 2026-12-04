@@ -23,22 +23,58 @@ class ModelInteractionsTest {
     }
 
     @Test
+    void replacedTranslatorRegistrationIsDetectedAndDoesNotOverwriteTheNewOwner() {
+        Object vanilla = new Object(), firstWrapper = new Object(), replacement = new Object(), latestWrapper = new Object();
+        var registry = new java.util.concurrent.atomic.AtomicReference<>(vanilla);
+        var first = ModelInteractions.Registration.replace(registry::get, registry::set, vanilla, firstWrapper);
+        assertTrue(first.installed().getAsBoolean());
+        registry.set(replacement);
+        assertFalse(first.installed().getAsBoolean());
+        first.restore().run();
+        assertSame(replacement, registry.get());
+        var latest = ModelInteractions.Registration.replace(registry::get, registry::set, replacement, latestWrapper);
+        assertTrue(latest.installed().getAsBoolean());
+        latest.restore().run();
+        assertSame(replacement, registry.get());
+    }
+
+    @Test
+    void nativeTranslationSeesOnlyTheValidatedRuntimeIdAndRestoresThePacketEvenIfItThrows() {
+        var packet = new org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket();
+        packet.setRuntimeEntityId(17);
+        assertThrows(IllegalArgumentException.class, () ->
+                ModelInteractions.translateWithTarget(17, 23, packet::setRuntimeEntityId, () -> {
+                    assertEquals(23, packet.getRuntimeEntityId());
+                    throw new IllegalArgumentException();
+                }));
+        assertEquals(17, packet.getRuntimeEntityId());
+    }
+
+    @Test
+    void diagnosticsIncludeEveryOutcome() {
+        var counters = new ModelInteractions.Counters();
+        for (var outcome : ModelInteractions.Outcome.values()) counters.count(outcome);
+        String report = counters.report(false);
+        assertTrue(report.contains("translator unavailable"));
+        for (var outcome : ModelInteractions.Outcome.values()) assertTrue(report.contains(outcome.label + "=1"));
+    }
+
+    @Test
     void aMarkedBoneAttackTargetsTheNativeHitbox() {
         var route = lookup("sky", "modelengine", java.util.Set.of(bone.javaId()), base);
         var packet = new ServerboundAttackPacket(bone.javaId());
         var result = assertInstanceOf(ServerboundAttackPacket.class,
-                ModelInteractions.retargetPacket(packet, bone, route, route, route.destination(true), null));
+                ModelInteractions.retargetPacket(packet, bone, route, route, route.destination(true)));
         assertEquals(hitbox.javaId(), result.getEntityId());
         assertEquals(bone.javaId(), packet.getEntityId());
     }
 
     @Test
-    void aMarkedBoneInteractionKeepsTheHandAndTranslatesTheHitPosition() {
+    void theUncachedTargetFallbackKeepsTheInteractionPayload() {
         var route = lookup("sky", "modelengine", java.util.Set.of(bone.javaId()), base);
         var packet = new ServerboundInteractPacket(bone.javaId(), Hand.OFF_HAND, Vector3d.from(0.2, 0.8, 0.1), true);
-        var delta = Vector3d.from(0, 0.5, 0);
-        assertEquals(packet.withEntityId(hitbox.javaId()).withLocation(packet.getLocation().add(delta)),
-                ModelInteractions.retargetPacket(packet, bone, route, route, route.destination(true), delta));
+        assertEquals(packet.withEntityId(base.javaId()),
+                ModelInteractions.retargetPacket(packet, bone, route, route, route.destination(false)));
     }
 
     @Test
@@ -73,10 +109,10 @@ class ModelInteractionsTest {
         var route = lookup("sky", "modelengine", bones, base);
         var packet = new ServerboundAttackPacket(bone.javaId());
         assertSame(packet, ModelInteractions.retargetPacket(packet, bone, route,
-                lookup("sky", "modelengine", java.util.Set.of(), base), hitbox, null));
+                lookup("sky", "modelengine", java.util.Set.of(), base), hitbox));
         assertSame(packet, ModelInteractions.retargetPacket(packet, bone, route,
-                lookup("other", "modelengine", bones, base), hitbox, null));
+                lookup("other", "modelengine", bones, base), hitbox));
         var otherPacket = new ServerboundAttackPacket(bone.javaId() + 1);
-        assertSame(otherPacket, ModelInteractions.retargetPacket(otherPacket, bone, route, route, hitbox, null));
+        assertSame(otherPacket, ModelInteractions.retargetPacket(otherPacket, bone, route, route, hitbox));
     }
 }
