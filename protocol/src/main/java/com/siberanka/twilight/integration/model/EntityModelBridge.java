@@ -73,6 +73,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         final Retirement retirement;
         volatile State state;
         volatile ModelWire.Target target;
+        volatile java.util.List<ModelWire.Target> pivots = java.util.List.of();
         volatile Set<Integer> bones = Set.of();
         volatile Vector3f seat;
 
@@ -98,16 +99,13 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     private static final class Live {
         final Entity entity;
         final Entry entry;
-        final boolean converted;
         final ModelReveal reveal = new ModelReveal();
         State sent;
-        boolean readyForSuppression;
 
-        Live(Entity entity, Entry entry, State sent, boolean converted) {
+        Live(Entity entity, Entry entry, State sent) {
             this.entity = entity;
             this.entry = entry;
             this.sent = sent;
-            this.converted = converted;
             reveal.request(System.nanoTime(), true);
         }
     }
@@ -139,6 +137,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     private final Map<String, Map<String, GeyserEntityProperty<?>>> properties = new ConcurrentHashMap<>();
     private final Scoping scoping;
     private final Map<Key, Entry> marked = new ConcurrentHashMap<>();
+    private final Map<Key, Entry> ownedEntities = new ConcurrentHashMap<>();
     private final Map<GeyserSession, Viewer> viewers = new ConcurrentHashMap<>();
     private final Set<GeyserSession> disconnected = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
     private volatile boolean closed;
@@ -199,6 +198,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         var links = boneLinks.get(scope);
         Entry entry = source.bone() ? (links == null ? null : links.get(source.entity().javaId()))
                 : marked.get(new Key(scope, source.entity().uuid()));
+        if (entry == null && !source.bone()) entry = ownedEntities.get(new Key(scope, source.entity().uuid()));
         if (entry == null || !"modelengine".equals(entry.provider)) {
             interactions.count(source.bone() ? ModelInteractions.Outcome.BONE_NOT_LINKED : ModelInteractions.Outcome.NO_MARK);
             return null;
@@ -208,7 +208,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
             return null;
         }
         var route = ModelInteractions.findTarget(scope, source, entry.provider, entry.uuid, entry.state.javaId(),
-                entry.bones, entry.target);
+                entry.bones, entry.target, entry.pivots);
         if (route == null) interactions.count(ModelInteractions.Outcome.STALE);
         return route;
     }
@@ -226,6 +226,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                 scopes.put(scope, new int[]{new java.util.HashSet<>(links.values()).size(), links.size()}));
         var lines = new java.util.ArrayList<String>();
         lines.add(interactions.report());
+        lines.addAll(interactions.clickSources());
         if (scopes.isEmpty()) lines.add("  Model bone links: 0 models, 0 bone IDs");
         scopes.forEach((scope, counts) -> lines.add("  Model bone links for " + (scope.isEmpty() ? "local" : scope) + ": "
                 + counts[0] + " models, " + counts[1] + " bone IDs"));
@@ -378,6 +379,12 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         mark(LOCAL, uuid, modelId, provider, key, frame, target);
     }
 
+    @Override
+    public void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame, ModelWire.Target target,
+                     java.util.List<ModelWire.Target> pivots) {
+        mark(LOCAL, uuid, modelId, provider, key, frame, target, pivots);
+    }
+
     /** A mark that exists already for the same model only takes the new frame (the live entities keep their link to it). */
     public synchronized void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
         mark(scope, uuid, modelId, provider, key, frame, null);
@@ -385,6 +392,11 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
 
     public synchronized void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
                                   ModelWire.Target target) {
+        mark(scope, uuid, modelId, provider, key, frame, target, java.util.List.of());
+    }
+
+    public synchronized void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                                  ModelWire.Target target, java.util.List<ModelWire.Target> pivots) {
         if (closed) return;
         Key model = new Key(scope, uuid);
         Entry current = marked.compute(model, (k, old) -> {
@@ -392,11 +404,23 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                 old.setFrame(frame, null, false);
                 return old;
             }
-            if (old != null) unlinkBones(old);
+            if (old != null) {
+                unlinkBones(old);
+                unlinkOwnedEntities(old);
+            }
             return new Entry(scope, uuid, modelId, provider, frame, old == null ? new Retirement() : old.retirement);
         });
+        unlinkOwnedEntities(current);
         current.target = target;
+        current.pivots = java.util.List.copyOf(pivots);
+        if (target != null) ownedEntities.put(new Key(scope, target.uuid()), current);
+        for (var pivot : current.pivots) ownedEntities.put(new Key(scope, pivot.uuid()), current);
         if (current.state.javaId() != null) forScope(scope, viewer -> viewer.work.frame(model));
+    }
+
+    private void unlinkOwnedEntities(Entry entry) {
+        if (entry.target != null) ownedEntities.remove(new Key(entry.scope, entry.target.uuid()), entry);
+        for (var pivot : entry.pivots) ownedEntities.remove(new Key(entry.scope, pivot.uuid()), entry);
     }
 
     private void unlinkBones(Entry entry) {
@@ -418,6 +442,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         discardFrame(key);
         marked.remove(key);
         unlinkBones(entry);
+        unlinkOwnedEntities(entry);
         if (javaId >= 0) requestRestore(key);
         recheckScope(scope);
     }
@@ -498,6 +523,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         Entry entry = marked.remove(key);
         if (entry != null) {
             unlinkBones(entry);
+            unlinkOwnedEntities(entry);
             requestRestore(key);
             recheckScope(scope);
         }
@@ -514,6 +540,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
             }
         }
         boneLinks.remove(scope);
+        ownedEntities.keySet().removeIf(key -> scope.equals(key.scope()));
         forScope(scope, viewer -> viewer.work.refresh());
         recheckScope(scope);
         return n;
@@ -590,21 +617,16 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         if (entry == null) return;
         matched++;
         CustomEntityDefinition definition = definitions.get(entry.modelId);
-        boolean converted = definition != null && properties.containsKey(entry.modelId) && scoping.usable(event.connection(), entry.modelId);
-        if (!converted && !"modelengine".equals(entry.provider)) return;
-        if (converted) event.definition(definition);
+        if (definition == null || !properties.containsKey(entry.modelId) || !scoping.usable(event.connection(), entry.modelId)) return;
+        event.definition(definition);
         event.preSpawnConsumer(entity -> {
             State state = entry.state;
-            if (converted) {
-                applyBody(entity, state.frame(), entry);
-                applyProperties(entity, entry.modelId, state.frame().values());
-                spawned++;
-            } else {
-                applyPickDimensions(entity, state.frame());
-            }
+            applyBody(entity, state.frame(), entry);
+            applyProperties(entity, entry.modelId, state.frame().values());
+            spawned++;
             if (entity instanceof Entity internal) {
                 Viewer viewer = viewer(internal.getSession());
-                if (viewer != null) track(viewer, new Key(scope, event.uuid()), new Live(internal, entry, state, converted), true);
+                if (viewer != null) track(viewer, new Key(scope, event.uuid()), new Live(internal, entry, state), true);
             }
         });
     }
@@ -622,13 +644,9 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
 
     private void applyBody(GeyserEntity entity, ModelFrame frame, Entry entry) {
         entity.override(GeyserEntityDataTypes.SCALE, frame.scale());
-        applyPickDimensions(entity, frame);
-        if (entry.seat != null) entity.override(GeyserEntityDataTypes.SEAT_OFFSET, entry.seat);
-    }
-
-    private static void applyPickDimensions(GeyserEntity entity, ModelFrame frame) {
         if (frame.width() > 0) entity.override(GeyserEntityDataTypes.WIDTH, frame.width());
         if (frame.height() > 0) entity.override(GeyserEntityDataTypes.HEIGHT, frame.height());
+        if (entry.seat != null) entity.override(GeyserEntityDataTypes.SEAT_OFFSET, entry.seat);
     }
 
     private void applyProperties(GeyserEntity entity, String modelId, Map<String, Number> values) {
@@ -709,12 +727,6 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         int restoreId = actor.entry.retirement.restoreId;
         if (restoreId < 0 || restoreId != entity.javaId()
                 || (desired != null && matches(session, entity, desired, desired.state))) return;
-        if (!actor.converted) {
-            clearPickDimensions(entity);
-            entity.updateBedrockMetadata();
-            viewer.remove(key, actor);
-            return;
-        }
         var original = entity.getJavaDefinition().defaultBedrockDefinition();
         if (retarget(entity, original, () -> {
             Entry latest = marked.get(key);
@@ -743,27 +755,14 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         State state = entry.state;
         Live actor = viewer.actors.get(key);
         try {
-            if (state.javaId() != null && state.javaId() != entity.javaId()) return;
-            boolean converted = matches(session, entity, entry, state);
-            if (actor != null && actor.entity == entity && actor.entry == entry && actor.converted == converted) {
+            if (actor != null && actor.entity == entity && actor.entry == entry) {
+                if (state.javaId() != null && state.javaId() != entity.javaId()) return;
                 applyFrame(entity, actor, state);
-            } else if (converted) {
-                if (!promote(entity, key, entry, state, viewer)) return;
-                actor = viewer.actors.get(key);
-            } else if ("modelengine".equals(entry.provider) && (actor == null || !actor.converted)) {
-                applyPickDimensions(entity, state.frame());
-                entity.updateBedrockMetadata();
-                actor = new Live(entity, entry, state, false);
-                track(viewer, key, actor, false);
             } else {
-                return;
+                if (!matches(session, entity, entry, state) || !promote(entity, key, entry, state, viewer)) return;
+                actor = viewer.actors.get(key);
             }
-            if (actor != null && actor.converted && !actor.readyForSuppression && current(actor.entity)
-                    && state.frame().width() > 0 && state.frame().height() > 0) {
-                actor.readyForSuppression = true;
-                if ("modelengine".equals(entry.provider)) displayRecheck.accept(session);
-            }
-            if (actor != null && actor.converted && actor.reveal.retry(System.nanoTime(), () -> unhide(entity))) viewer.retrying.add(key);
+            if (actor != null && actor.reveal.retry(System.nanoTime(), () -> unhide(entity))) viewer.retrying.add(key);
         } catch (RuntimeException failure) {
             logger.log(java.util.logging.Level.WARNING, "Could not apply a model frame to a viewer", failure);
         }
@@ -794,14 +793,11 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         ModelFrame frame = state.frame();
         boolean full = previous.refresh() != state.refresh();
         if (!frame.sameBody(previous.frame())) {
-            if (actor.converted) applyBody(entity, frame, actor.entry);
-            else applyPickDimensions(entity, frame);
+            applyBody(entity, frame, actor.entry);
             entity.updateBedrockMetadata();
         }
-        if (actor.converted) {
-            applyProperties(entity, actor.entry.modelId, frame.changes(full ? null : previous.frame()));
-            if (full) unhide(entity);
-        }
+        applyProperties(entity, actor.entry.modelId, frame.changes(full ? null : previous.frame()));
+        if (full) unhide(entity);
         actor.sent = state;
     }
 
@@ -812,19 +808,15 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
             restoreBody(entity);
             applyBody(entity, state.frame(), entry);
             applyProperties(entity, entry.modelId, state.frame().values());
-            track(viewer, key, new Live(entity, entry, state, true), false);
+            track(viewer, key, new Live(entity, entry, state), false);
         });
     }
 
     private static void restoreBody(Entity entity) {
         entity.override(GeyserEntityDataTypes.SCALE, null);
-        clearPickDimensions(entity);
-        entity.override(GeyserEntityDataTypes.SEAT_OFFSET, null);
-    }
-
-    private static void clearPickDimensions(Entity entity) {
         entity.override(GeyserEntityDataTypes.WIDTH, null);
         entity.override(GeyserEntityDataTypes.HEIGHT, null);
+        entity.override(GeyserEntityDataTypes.SEAT_OFFSET, null);
     }
 
     public void sessionChanged(GeyserConnection connection) {
@@ -843,12 +835,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         if (scope == null || !scope.equals(scoping.scope(connection))) return false;
         Map<Integer, Entry> links = boneLinks.get(scope);
         Entry entry = links == null ? null : links.get(javaId);
-        if (entry == null || !has(entry.modelId) || !scoping.usable(connection, entry.modelId)) return false;
-        if (!"modelengine".equals(entry.provider)) return true;
-        // Do not remove the viewer's pickable fallback until its replacement is in that viewer's cache.
-        Viewer viewer = viewers.get(connection);
-        Live actor = viewer == null ? null : viewer.actors.get(new Key(scope, entry.uuid));
-        return actor != null && actor.entry == entry && actor.converted && actor.readyForSuppression && current(actor.entity);
+        return entry != null && has(entry.modelId) && scoping.usable(connection, entry.modelId);
     }
 
     private void recheckScope(String scope) {
@@ -868,8 +855,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
 
     /** The Bedrock model entities currently alive across sessions (diagnostics). */
     public int liveEntities() {
-        return (int) viewers.values().stream().flatMap(viewer -> viewer.actors.values().stream())
-                .filter(actor -> actor.converted).count();
+        return viewers.values().stream().mapToInt(viewer -> viewer.actors.size()).sum();
     }
 
     @Override public synchronized void close() {
@@ -892,5 +878,6 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         });
         viewers.clear();
         boneLinks.clear();
+        ownedEntities.clear();
     }
 }

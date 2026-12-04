@@ -29,6 +29,8 @@ class EntityModelDiscoveryTest {
         default -> fail("Unexpected entity access: " + method);
     });
     private ModelWire.Target lastTarget;
+    private final List<ModelWire.Target> pivots = List.of(new ModelWire.Target(6, UUID.randomUUID()));
+    private Object lastPivots;
     private String lastModelId;
     private java.util.Set<?> lastBones;
     private final List<UUID> marked = new ArrayList<>(), unmarked = new ArrayList<>();
@@ -49,7 +51,8 @@ class EntityModelDiscoveryTest {
             case "mark" -> {
                 marked.add((UUID) args[0]);
                 lastModelId = (String) args[1];
-                lastTarget = args.length == 6 ? (ModelWire.Target) args[5] : null;
+                lastTarget = args.length >= 6 ? (ModelWire.Target) args[5] : null;
+                lastPivots = args.length >= 7 ? args[6] : null;
                 yield null;
             }
             case "unmark", "forget" -> { unmarked.add((UUID) args[0]); yield null; }
@@ -134,6 +137,7 @@ class EntityModelDiscoveryTest {
 
         assertEquals(List.of(hitbox), marked);
         assertEquals(ModelWire.INTERACTION, lastModelId);
+        assertEquals(pivots, lastPivots);
         assertEquals(java.util.Set.of(8), lastBones);
         assertEquals(new ModelWire.Target(3, id), lastTarget);
         assertEquals(0, runtime.entityCount());
@@ -239,6 +243,7 @@ class EntityModelDiscoveryTest {
         return stub(ModelSnapshot.class, (proxy, method, args) -> switch (method.getName()) {
             case "provider" -> provider;
             case "key" -> "bear";
+            case "pivots" -> provider.equals("modelengine") ? pivots : List.of();
             case "carrierUuid" -> uuid;
             case "carrierId" -> 7;
             case "boneIds" -> java.util.Set.of(8);

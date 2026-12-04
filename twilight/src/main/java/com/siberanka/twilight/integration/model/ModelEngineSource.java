@@ -81,7 +81,7 @@ public final class ModelEngineSource implements ModelSource {
         return snapshot(modeled, entity.getBoundingBox());
     }
 
-    private static ModelSnapshot snapshot(Object modeled, org.bukkit.util.BoundingBox box) {
+    static ModelSnapshot snapshot(Object modeled, org.bukkit.util.BoundingBox box) {
         if (Reflect.bool(Reflect.call(modeled, "isDestroyed"))) return null;
         if (!(Reflect.call(modeled, "getModels") instanceof Map<?, ?> models) || models.isEmpty()) return null;
         String unsupported = models.size() > 1 ? "multiple-models" : null;
@@ -121,18 +121,25 @@ public final class ModelEngineSource implements ModelSource {
         if (hitbox != null && Reflect.call(hitbox, "getHitboxUuid") instanceof UUID uuid) {
             carrier = uuid;
             carrierId = (int) Reflect.number(Reflect.call(hitbox, "getHitboxId"), -1);
-            width = hitboxDimension(Reflect.call(hitbox, "getWidth"), width);
-            height = hitboxDimension(Reflect.call(hitbox, "getHeight"), height);
         }
         var boneIds = rendererBoneIds(renderer);
         return new Snapshot(name.toLowerCase(Locale.ROOT), scale, width, height, visible, tint,
                 Reflect.bool(Reflect.call(model, "isMarkedHurt")), List.copyOf(playing), ModelFrames.wrap(head - body), pitch, body,
-                carrier, carrierId, boneIds, unsupported);
+                carrier, carrierId, boneIds, pivots(renderer, hitbox), unsupported);
     }
 
-    static float hitboxDimension(Object tracker, float fallback) {
-        float size = Reflect.number(Reflect.call(tracker, "get"), fallback);
-        return Float.isFinite(size) && size > 0 ? size : fallback;
+    static List<ModelWire.Target> pivots(Object renderer, Object hitbox) {
+        ModelWire.Target display = identity(Reflect.call(renderer, "getPivot"), "getId", "getUuid");
+        ModelWire.Target hitboxPivot = identity(hitbox, "getPivotId", "getPivotUuid");
+        if (display == null) return hitboxPivot == null ? List.of() : List.of(hitboxPivot);
+        if (hitboxPivot == null || display.equals(hitboxPivot)) return List.of(display);
+        return List.of(display, hitboxPivot);
+    }
+
+    private static ModelWire.Target identity(Object object, String idGetter, String uuidGetter) {
+        if (Reflect.call(object, idGetter) instanceof Integer id && id >= 0
+                && Reflect.call(object, uuidGetter) instanceof UUID uuid) return new ModelWire.Target(id, uuid);
+        return null;
     }
 
     /** Render data covers actual item-display IDs even when a pivot has not published its passenger list. */
@@ -140,11 +147,9 @@ public final class ModelEngineSource implements ModelSource {
         var ids = new java.util.HashSet<Integer>();
         readDisplays(Reflect.call(renderer, "getRendered"), ids);
         readDisplays(Reflect.call(renderer, "getSpawnQueue"), ids);
-        if (ids.isEmpty()) {
-            Object pivot = Reflect.call(renderer, "getPivot");
-            if (Reflect.call(pivot, "getPassengers") instanceof java.util.Collection<?> riders) {
-                for (Object id : riders) if (id instanceof Integer i && i >= 0) ids.add(i);
-            }
+        Object pivot = Reflect.call(renderer, "getPivot");
+        if (Reflect.call(pivot, "getPassengers") instanceof java.util.Collection<?> riders) {
+            for (Object id : riders) if (id instanceof Integer i && i >= 0) ids.add(i);
         }
         return java.util.Set.copyOf(ids);
     }
@@ -275,7 +280,7 @@ public final class ModelEngineSource implements ModelSource {
 
     private record Snapshot(String key, float scale, float width, float height, Map<String, Boolean> visible, Map<String, Integer> tint,
                             boolean hurt, List<String> animations, float headYaw, float headPitch, float bodyYaw,
-                            UUID carrierUuid, int carrierId, java.util.Set<Integer> boneIds, String unsupported) implements ModelSnapshot {
+                            UUID carrierUuid, int carrierId, java.util.Set<Integer> boneIds, List<ModelWire.Target> pivots, String unsupported) implements ModelSnapshot {
         @Override public String provider() { return "modelengine"; }
         @Override public float hitboxWidth() { return width; }
         @Override public float hitboxHeight() { return height; }

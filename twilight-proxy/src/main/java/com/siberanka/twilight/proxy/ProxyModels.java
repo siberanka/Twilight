@@ -357,7 +357,10 @@ final class ProxyModels implements AutoCloseable {
         Optional<Path> pack = host.pack(server);
         Set<String> ids = compatibleIds(pack.map(this::catalog).orElse(EntityModelCatalog.EMPTY),
                 bridge.catalog(), bridge.definedIds());
-        if (bridge.ensureInteractions()) ids.add(ModelWire.INTERACTION);
+        if (bridge.ensureInteractions()) {
+            ids.add(ModelWire.INTERACTION);
+            ids.add(ModelWire.PIVOT_LINKS);
+        }
         String text = ids.toString();
         Sent last = readySent.get(server);
         if (last != null && last.what.equals(text) && now - last.time < READY_REFRESH_MILLIS) return;
@@ -443,6 +446,11 @@ final class ProxyModels implements AutoCloseable {
         @Override public void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
                                    ModelWire.Target base) {
             bridge.mark(scope, uuid, modelId, provider, key, frame, base);
+        }
+
+        @Override public void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                                   ModelWire.Target base, List<ModelWire.Target> pivots) {
+            bridge.mark(scope, uuid, modelId, provider, key, frame, base, pivots);
         }
 
         @Override public void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full) {

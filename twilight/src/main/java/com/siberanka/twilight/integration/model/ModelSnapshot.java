@@ -56,6 +56,9 @@ public interface ModelSnapshot {
 
     int carrierId();
 
+    /** Exact identities of the ModelEngine display and hitbox pivots, if present. */
+    default List<ModelWire.Target> pivots() { return List.of(); }
+
     /** Java entity ids of the model's bone displays (exact link for hiding them); empty when unknown. */
     java.util.Set<Integer> boneIds();
 

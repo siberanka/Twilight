@@ -1,11 +1,15 @@
 /* Copyright (c) 2026 siberanka. Twilight License (PolyForm Noncommercial 1.0.0 + terms), see LICENSE. */
 package com.siberanka.twilight.integration.model;
 
+import com.siberanka.twilight.integration.display.GeyserDisplayBridge;
+import org.cloudburstmc.math.vector.Vector3d;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryTransactionType;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InteractPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
 import org.geysermc.geyser.registry.Registries;
+import org.geysermc.geyser.api.entity.data.GeyserEntityDataTypes;
+import org.geysermc.geyser.entity.type.Entity;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.translator.protocol.PacketTranslator;
 import org.geysermc.mcprotocollib.network.event.session.PacketSendingEvent;
@@ -15,13 +19,12 @@ import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundAttackPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.serverbound.player.ServerboundInteractPacket;
 
-import com.siberanka.twilight.integration.display.GeyserDisplayBridge;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 import java.util.function.ToLongFunction;
-import java.util.function.ObjLongConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.concurrent.atomic.AtomicLongArray;
 
@@ -31,6 +34,10 @@ final class ModelInteractions {
     record ScopedTarget(String scope, ModelWire.Target hitbox, ModelWire.Target base) {
         ModelWire.Target destination(boolean tracksHitbox) {
             return tracksHitbox || base == null ? hitbox : base;
+        }
+
+        ModelWire.Target destination(boolean tracksHitbox, Source source) {
+            return source.bone() ? destination(tracksHitbox) : hitbox;
         }
     }
 
@@ -71,6 +78,7 @@ final class ModelInteractions {
 
     private Registration transaction, interact;
     private final Counters counters = new Counters();
+    private final ModelClickTrace trace = new ModelClickTrace();
     private boolean closed;
 
     ModelInteractions(BiFunction<GeyserSession, Source, ScopedTarget> markedTarget) {
@@ -83,13 +91,13 @@ final class ModelInteractions {
             transaction = wrap(InventoryTransactionPacket.class,
                     packet -> packet.getTransactionType() == InventoryTransactionType.ITEM_USE_ON_ENTITY
                             && (packet.getActionType() == 0 || packet.getActionType() == 1),
-                    InventoryTransactionPacket::getRuntimeEntityId, InventoryTransactionPacket::setRuntimeEntityId);
+                    InventoryTransactionPacket::getRuntimeEntityId);
         }
         if (interact == null || !interact.installed().getAsBoolean()) {
             interact = wrap(InteractPacket.class,
                     packet -> packet.getAction() == InteractPacket.Action.INTERACT
                             || packet.getAction() == InteractPacket.Action.DAMAGE,
-                    InteractPacket::getRuntimeEntityId, InteractPacket::setRuntimeEntityId);
+                    InteractPacket::getRuntimeEntityId);
         }
     }
 
@@ -106,13 +114,17 @@ final class ModelInteractions {
         return counters.report(installed());
     }
 
+    List<String> clickSources() {
+        return trace.report();
+    }
+
     private boolean rejected(Outcome outcome) {
         count(outcome);
         return false;
     }
 
     private <P extends BedrockPacket> Registration wrap(Class<P> type, Predicate<P> eligible,
-                                                        ToLongFunction<P> id, ObjLongConsumer<P> setId) {
+                                                        ToLongFunction<P> id) {
         var registry = Registries.BEDROCK_PACKET_TRANSLATORS;
         @SuppressWarnings("unchecked")
         var original = (PacketTranslator<P>) registry.get(type);
@@ -130,7 +142,7 @@ final class ModelInteractions {
 
             private void translateInteraction(GeyserSession session, P packet) {
                 long originalId = id.applyAsLong(packet);
-                if (!retarget(session, originalId, packet, setId, original)) {
+                if (!retarget(session, originalId, packet, original)) {
                     original.translate(session, packet);
                 }
             }
@@ -139,24 +151,41 @@ final class ModelInteractions {
     }
 
     private <P extends BedrockPacket> boolean retarget(GeyserSession session, long id, P input,
-                                                      ObjLongConsumer<P> setId, PacketTranslator<P> original) {
+                                                      PacketTranslator<P> original) {
         count(Outcome.SEEN);
-        if (session.isClosed()) return rejected(Outcome.WRONG_SESSION);
+        if (session.isClosed()) {
+            traceUnresolved();
+            return rejected(Outcome.WRONG_SESSION);
+        }
         var cache = session.getEntityCache();
         var carrier = cache.getEntityByGeyserId(id);
-        if (carrier == null) return rejected(Outcome.STALE);
-        if (carrier.getSession() != session) return rejected(Outcome.WRONG_SESSION);
+        if (carrier == null) {
+            traceUnresolved();
+            return rejected(Outcome.STALE);
+        }
+        if (carrier.getSession() != session) {
+            traceUnresolved();
+            return rejected(Outcome.WRONG_SESSION);
+        }
         if (carrier.uuid() == null || !carrier.isValid() || carrier.javaId() < 0
-                || cache.getEntityByJavaId(carrier.javaId()) != carrier) return rejected(Outcome.STALE);
+                || cache.getEntityByJavaId(carrier.javaId()) != carrier) {
+            traceSource(carrier, ModelClickTrace.Link.UNMARKED);
+            return rejected(Outcome.STALE);
+        }
         boolean bone = carrier.getEntityType() == EntityType.ITEM_DISPLAY;
         var source = new Source(new ModelWire.Target(carrier.javaId(), carrier.uuid()), bone);
         ScopedTarget route = markedTarget.apply(session, source);
+        var link = route == null ? ModelClickTrace.Link.UNMARKED
+                : route.hitbox().equals(source.entity()) ? ModelClickTrace.Link.MARKED : ModelClickTrace.Link.LINKED;
+        traceSource(carrier, link);
         if (route == null) return false;
         var hitbox = cache.getEntityByJavaId(route.hitbox().javaId());
         if (hitbox != null && hitbox.getSession() != session) return rejected(Outcome.WRONG_SESSION);
         if (hitbox != null && (!hitbox.isValid() || !route.hitbox().uuid().equals(hitbox.uuid()))) return rejected(Outcome.STALE);
         if (bone && !GeyserDisplayBridge.canTargetModelBone(carrier, hitbox != null)) return rejected(Outcome.NOT_EXPOSED);
-        ModelWire.Target destination = route.destination(hitbox != null);
+        // A base or pivot pick always uses ModelEngine's native relay. Keep the
+        // existing Bukkit fallback when a bone was selected and the hitbox is untracked.
+        ModelWire.Target destination = route.destination(hitbox != null, source);
         if (destination.javaId() == source.entity().javaId()) return rejected(Outcome.NATIVE);
         var target = cache.getEntityByJavaId(destination.javaId());
         if (target != null && target.getSession() != session) return rejected(Outcome.WRONG_SESSION);
@@ -167,14 +196,9 @@ final class ModelInteractions {
         var channel = connection.getChannel();
         if (channel == null || !channel.isActive()) return rejected(Outcome.CHANNEL_INACTIVE);
 
-        // Geyser can translate directly from the accepted target's runtime ID. This also
-        // makes inventory interaction positions relative to that actor in its native translator.
-        if (target != null) {
-            if (!route.equals(markedTarget.apply(session, source))) return rejected(Outcome.STALE);
-            translateWithTarget(id, target.geyserId(), value -> setId.accept(input, value), () -> original.translate(session, input));
-            count(Outcome.ROUTED);
-            return true;
-        }
+        Vector3d positionDelta = !(input instanceof InventoryTransactionPacket) || target == null ? null
+                : carrier.bedrockPosition().sub(target.bedrockPosition()).toDouble();
+
         // MCProtocolLib writes on the downstream channel loop. Bracket the original
         // translator's writes on that loop so packet order and Geyser's checks stay intact.
         var loop = channel.eventLoop();
@@ -184,8 +208,7 @@ final class ModelInteractions {
                 if (event.isCancelled()) return;
                 var packet = event.getPacket();
                 var current = markedTarget.apply(session, source);
-                var replacement = retargetPacket(packet, source.entity(), route, current,
-                        destination);
+                var replacement = retargetPacket(packet, source.entity(), route, current, destination, positionDelta);
                 if (replacement != packet) {
                     event.setPacket(replacement);
                     if (!routed) {
@@ -204,31 +227,51 @@ final class ModelInteractions {
         return true;
     }
 
-    static void translateWithTarget(long original, long target, java.util.function.LongConsumer setId, Runnable translate) {
-        setId.accept(target);
-        try {
-            translate.run();
-        } finally {
-            setId.accept(original);
-        }
+    private void traceUnresolved() {
+        trace.add(null, null, -1, ModelClickTrace.Link.UNMARKED, 0, 0);
+    }
+
+    private void traceSource(Entity entity, ModelClickTrace.Link link) {
+        Float width = entity.override(GeyserEntityDataTypes.WIDTH);
+        Float height = entity.override(GeyserEntityDataTypes.HEIGHT);
+        if (width == null) width = entity.value(GeyserEntityDataTypes.WIDTH);
+        if (height == null) height = entity.value(GeyserEntityDataTypes.HEIGHT);
+        trace.add(entity.getClass(), entity.getEntityType(), entity.javaId(), link,
+                width == null ? entity.getBoundingBoxWidth() : width,
+                height == null ? entity.getBoundingBoxHeight() : height);
     }
 
     static ScopedTarget findTarget(String scope, Source source, String provider, UUID hitboxUuid, Integer hitboxId,
                                    Set<Integer> bones, ModelWire.Target base) {
+        return findTarget(scope, source, provider, hitboxUuid, hitboxId, bones, base, List.of());
+    }
+
+    static ScopedTarget findTarget(String scope, Source source, String provider, UUID hitboxUuid, Integer hitboxId,
+                                   Set<Integer> bones, ModelWire.Target base, List<ModelWire.Target> pivots) {
         if (scope == null || !"modelengine".equals(provider) || hitboxId == null || hitboxId < 0) return null;
         var hitbox = new ModelWire.Target(hitboxId, hitboxUuid);
-        if (source.bone() ? !bones.contains(source.entity().javaId()) : !hitbox.equals(source.entity())) return null;
+        if (source.bone()) {
+            if (!bones.contains(source.entity().javaId())) return null;
+        } else if (!hitbox.equals(source.entity()) && !source.entity().equals(base) && !pivots.contains(source.entity())) {
+            return null;
+        }
         return new ScopedTarget(scope, hitbox, base);
     }
 
     static Packet retargetPacket(Packet packet, ModelWire.Target source, ScopedTarget expected, ScopedTarget current,
                                  ModelWire.Target destination) {
+        return retargetPacket(packet, source, expected, current, destination, null);
+    }
+
+    static Packet retargetPacket(Packet packet, ModelWire.Target source, ScopedTarget expected, ScopedTarget current,
+                                 ModelWire.Target destination, Vector3d positionDelta) {
         if (expected == null || !expected.equals(current)) return packet;
         if (packet instanceof ServerboundAttackPacket attack && attack.getEntityId() == source.javaId()) {
             return attack.withEntityId(destination.javaId());
         }
         if (packet instanceof ServerboundInteractPacket interact && interact.getEntityId() == source.javaId()) {
-            return interact.withEntityId(destination.javaId());
+            var translated = interact.withEntityId(destination.javaId());
+            return positionDelta == null ? translated : translated.withLocation(interact.getLocation().add(positionDelta));
         }
         return packet;
     }
