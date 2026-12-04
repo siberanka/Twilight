@@ -61,4 +61,17 @@ class DisplayPoseTest {
         values[9] = 1; values[3] = Float.POSITIVE_INFINITY;
         assertFalse(DisplayPose.normalize(values, out));
     }
+
+    @Test void acceptsOnlyEncodableTranslationsAndScalesAndNormalizesLargeQuaternions() {
+        float[] values = DisplayPose.identity().values();
+        float[] out = new float[DisplayPose.SIZE];
+        values[0] = Math.nextUp(DisplayWire.PROPERTY_LIMIT);
+        assertFalse(DisplayPose.normalize(values, out));
+        values[0] = DisplayWire.PROPERTY_LIMIT;
+        values[6] = Float.MAX_VALUE;
+        values[9] = Float.MAX_VALUE;
+        assertTrue(DisplayPose.normalize(values, out));
+        assertEquals(Math.sqrt(.5), out[6], 1e-6);
+        assertEquals(Math.sqrt(.5), out[9], 1e-6);
+    }
 }

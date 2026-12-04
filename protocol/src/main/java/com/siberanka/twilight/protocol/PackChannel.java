@@ -329,6 +329,7 @@ public final class PackChannel {
     }
 
     private static boolean fresh(long time, long now) {
+        if (time <= 0 || now <= 0) return false;
         return Math.abs(now - time) <= MAX_AGE_MILLIS;
     }
 

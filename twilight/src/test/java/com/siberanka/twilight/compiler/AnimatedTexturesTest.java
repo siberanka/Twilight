@@ -43,7 +43,9 @@ class AnimatedTexturesTest {
 
         TextureAnimation.Parsed ordered = TextureAnimation.parse("demo:a", sheet,
                 "{\"animation\":{\"interpolate\":true,\"frametime\":2,\"frames\":[3,{\"index\":1,\"time\":5},0]}}", notes);
-        assertArrayEquals(new int[]{3, 1, 0}, ordered.track().image());
+        assertArrayEquals(new int[]{0, 1, 2}, ordered.track().image());
+        assertEquals(color(1), ordered.track().images().get(1).getRGB(0, 0));
+        assertEquals(color(0), ordered.track().images().get(2).getRGB(0, 0));
         assertArrayEquals(new int[]{2, 5, 2}, ordered.track().ticks());
         assertTrue(ordered.track().interpolate());
         assertEquals(color(3), ordered.first().getRGB(0, 0), "the first listed frame is the first picture");
@@ -57,7 +59,8 @@ class AnimatedTexturesTest {
 
         TextureAnimation.Parsed skipped = TextureAnimation.parse("demo:a", sheet,
                 "{\"animation\":{\"frames\":[0,9,{\"index\":1,\"time\":0},2]}}", notes);
-        assertArrayEquals(new int[]{0, 2}, skipped.track().image(), "an index outside the sheet and a time below one are skipped");
+        assertArrayEquals(new int[]{0, 1}, skipped.track().image(), "an index outside the sheet and a time below one are skipped");
+        assertEquals(color(2), skipped.track().images().get(1).getRGB(0, 0));
         assertEquals(1, notes.size());
 
         notes.clear();
@@ -80,6 +83,26 @@ class AnimatedTexturesTest {
     }
 
     @Test
+    void limitsImplicitAnimationsAndRetainsOnlyExplicitlyUsedTiles() {
+        BufferedImage image = new BufferedImage(256, 128, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(255, 127, 0xFF12AB34);
+        List<String> notes = new ArrayList<>();
+        var implicit = TextureAnimation.parse("demo:sheet", image, """
+                {"animation":{"width":1,"height":1}}
+                """, notes);
+        assertNull(implicit.track());
+        assertEquals(1, implicit.first().getWidth());
+        assertEquals(1, notes.size());
+
+        var explicit = TextureAnimation.parse("demo:sheet", image, """
+                {"animation":{"width":1,"height":1,"frames":[32767,0,32767]}}
+                """, new ArrayList<>());
+        assertEquals(2, explicit.track().images().size());
+        assertArrayEquals(new int[]{0, 1, 0}, explicit.track().image());
+        assertEquals(0xFF12AB34, explicit.first().getRGB(0, 0));
+    }
+
+    @Test
     void cutsNonSquareFramesFromWidthAndHeight() {
         BufferedImage image = new BufferedImage(32, 16, BufferedImage.TYPE_INT_ARGB);
         for (int x = 0; x < 32; x++) for (int y = 0; y < 16; y++) image.setRGB(x, y, color(x / 16));
@@ -91,6 +114,12 @@ class AnimatedTexturesTest {
     }
 
     // ------------------------------------------------------------------------------------------ planning
+
+    @Test
+    void appliesTheFlipbookBudgetBeforePaddingTheAtlas() {
+        BufferedImage narrow = new BufferedImage(1, TextureAnimation.MAX_STRIP_HEIGHT, BufferedImage.TYPE_INT_ARGB);
+        assertNull(new TextureAnimation.Animated(narrow, List.of()).squared());
+    }
 
     @Test
     void flipbookUsesTheGcdOfTheDurationsAndKeepsFrameOrder() {

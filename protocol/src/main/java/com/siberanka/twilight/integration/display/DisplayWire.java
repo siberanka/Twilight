@@ -15,6 +15,7 @@ public final class DisplayWire {
     public static final String ACTOR_ID = "twilight:item_display_v3";
     public static final String POSE_PROPERTY_PREFIX = "twilight:pose_v3_";
     public static final int SIZE = 12;
+    static final float PROPERTY_LIMIT = 1_000_000f;
     public static final float[] IDENTITY = {0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0};
 
     private DisplayWire() {}
@@ -64,7 +65,12 @@ public final class DisplayWire {
             double[] near = nearest(angles, previous, to), other = nearest(alternative, previous, to);
             angles = distance(other, previous, to) < distance(near, previous, to) ? other : near;
         }
-        for (int i = 0; i < 3; i++) out[to + i] = (float) angles[i];
+        for (int i = 0; i < 3; i++) {
+            double angle = angles[i];
+            // A display can accumulate turns for hours. Rebase at the property edge to an equivalent angle.
+            if (Math.abs(angle) > PROPERTY_LIMIT) angle -= Math.copySign(360, angle);
+            out[to + i] = (float) angle;
+        }
     }
 
     private static double[] nearest(double[] angles, float[] previous, int to) {

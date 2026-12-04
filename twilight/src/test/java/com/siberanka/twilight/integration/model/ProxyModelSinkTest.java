@@ -1,5 +1,6 @@
 package com.siberanka.twilight.integration.model;
 
+import com.siberanka.twilight.protocol.PackChannel;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -21,14 +22,79 @@ class ProxyModelSinkTest {
         return true;
     }, clock::get);
     final UUID viewer = UUID.randomUUID();
+    long viewerStatement = clock.get(), readyStatement = clock.get();
 
     ModelFrame frame(int a) {
         return new ModelFrame(Map.of("twilight:a0", a, "twilight:hx", 0.25f), 1f, 0.5f, 1f);
     }
 
     void proxyReady() {
-        sink.viewers(List.of(viewer));
-        sink.ready(true, List.of("twilight:m_known"));
+        viewers(List.of(viewer));
+        ready(true, List.of("twilight:m_known"));
+    }
+
+    void viewers(List<UUID> players) {
+        sink.viewers(new PackChannel.Viewers(++viewerStatement, players));
+    }
+
+    void ready(boolean reset, List<String> ids) {
+        if (reset) readyStatement++;
+        sink.ready(new PackChannel.ModelReady(readyStatement, reset, ids));
+    }
+
+    @Test
+    void staleViewerStatementsDoNotOverwriteCurrentViewersOrRenewTheLease() {
+        var current = new PackChannel.Viewers(viewerStatement + 1, List.of(viewer));
+        sink.viewers(current);
+        clock.addAndGet(ProxyModelSink.VIEWERS_TTL_MILLIS / 2);
+        sink.viewers(new PackChannel.Viewers(viewerStatement, List.of()));
+        sink.viewers(current);
+        assertEquals(Set.of(viewer), sink.viewers());
+        clock.addAndGet(ProxyModelSink.VIEWERS_TTL_MILLIS / 2 + 1);
+        assertTrue(sink.viewers().isEmpty());
+    }
+
+    @Test
+    void readyContinuationsBelongToTheirResetAndDoNotRenewItsLease() {
+        ready(true, List.of("twilight:m_previous"));
+        ready(true, List.of("twilight:m_known"));
+        sink.ready(new PackChannel.ModelReady(readyStatement - 1, false, List.of("twilight:m_previous")));
+        sink.ready(new PackChannel.ModelReady(readyStatement - 1, true, List.of("twilight:m_previous")));
+        assertFalse(sink.has("twilight:m_previous"));
+        clock.addAndGet(ProxyModelSink.READY_TTL_MILLIS / 2);
+        ready(false, List.of("twilight:m_second"));
+        assertTrue(sink.has("twilight:m_known"));
+        assertTrue(sink.has("twilight:m_second"));
+        clock.addAndGet(ProxyModelSink.READY_TTL_MILLIS / 2 + 1);
+        assertFalse(sink.has("twilight:m_second"));
+    }
+
+    @Test
+    void reconnectingViewerGetsANewBaseline() {
+        proxyReady();
+        UUID model = UUID.randomUUID();
+        sink.mark(model, "twilight:m_known", "p", "k", frame(1));
+        sink.update(3, model, frame(2), true);
+        assertTrue(sink.beforeTrack(viewer, model, -1, (uuid, body) -> true));
+        sink.forgetViewer(viewer);
+        assertFalse(sink.beforeTrack(viewer, model, -1, (uuid, body) -> false));
+    }
+
+    @Test
+    void accumulatedRemovalsResynchronizeWithABoundedReset() {
+        carrier = false;
+        for (int i = 0; i <= ProxyModelSink.MAX_MARKS; i++) {
+            clock.addAndGet(1000);
+            proxyReady();
+            UUID model = new UUID(0, i);
+            sink.mark(model, "twilight:m_known", "p", "k", frame(1));
+            sink.update(3, model, frame(2), true);
+            assertTrue(sink.beforeTrack(viewer, model, -1, (uuid, body) -> true));
+            sink.forget(model);
+        }
+        carrier = true;
+        sink.flush();
+        assertEquals(List.of(List.of(new ModelWire.Reset())), sent);
     }
 
     long ops() {
@@ -47,10 +113,10 @@ class ProxyModelSinkTest {
         sink.update(5, e, frame(1), true);
         sink.flush();
         assertTrue(sent.isEmpty());
-        sink.ready(true, List.of("twilight:m_known"));
+        ready(true, List.of("twilight:m_known"));
         sink.flush();
         assertTrue(sent.isEmpty(), "ready ids alone are not a viewer");
-        sink.viewers(List.of(viewer));
+        viewers(List.of(viewer));
         sink.flush();
         assertEquals(1, sent.size());
         assertInstanceOf(ModelWire.Mark.class, sent.get(0).get(0));
@@ -124,12 +190,12 @@ class ProxyModelSinkTest {
         sink.update(5, e, frame(1), true);
         sink.flush();
         sent.clear();
-        sink.viewers(List.of());
+        viewers(List.of());
         sink.flush();
         sink.update(5, e, frame(9), false);
         sink.flush();
         assertTrue(sent.isEmpty(), "nobody watches: nothing is sent");
-        sink.viewers(List.of(viewer));
+        viewers(List.of(viewer));
         sink.flush();
         assertInstanceOf(ModelWire.Mark.class, sent.get(0).get(0), "the new viewer's proxy state starts from a full mark");
         assertEquals(9, ((ModelWire.Mark) sent.get(0).get(0)).frame().values().get("twilight:a0").intValue());
@@ -142,11 +208,11 @@ class ProxyModelSinkTest {
         sink.mark(id, "twilight:m_known", "p", "k", frame(1));
         sink.update(5, id, frame(1), true);
         sink.flush();
-        sink.viewers(List.of());
+        viewers(List.of());
         sink.unmark(id, 5);
         sink.flush();
         sent.clear();
-        sink.viewers(List.of(viewer));
+        viewers(List.of(viewer));
         carrier = false;
         sink.flush();
         assertTrue(sent.isEmpty());
@@ -238,7 +304,7 @@ class ProxyModelSinkTest {
     @Test
     void markingAnEntityWithAnotherModelRetiresTheOldMark() {
         proxyReady();
-        sink.ready(false, List.of("twilight:m_second"));
+        ready(false, List.of("twilight:m_second"));
         UUID e = UUID.randomUUID();
         sink.mark(e, "twilight:m_known", "p", "k", frame(1));
         sink.update(5, e, frame(1), true);
@@ -331,11 +397,11 @@ class ProxyModelSinkTest {
     @Test
     void statusFollowsCurrentNegotiation() {
         assertTrue(sink.report().getFirst().contains("waiting for proxy model capabilities"));
-        sink.viewers(List.of(viewer));
+        viewers(List.of(viewer));
         assertTrue(sink.report().getFirst().contains("no current proxy model definitions"));
         proxyReady();
         assertTrue(sink.report().getFirst().contains("ready to send"));
-        sink.viewers(List.of());
+        viewers(List.of());
         assertTrue(sink.report().getFirst().contains("no eligible Bedrock viewers"));
     }
 

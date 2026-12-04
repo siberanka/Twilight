@@ -337,7 +337,8 @@ final class CustomBlockCompiler {
             if (atlas.animation() != null) {
                 // Bedrock flipbooks are strips of square frames: the atlas gets a square canvas for every frame.
                 TextureSet square = atlas.squared();
-                plan = TextureAnimation.plan(square.animation(), true, TextureAnimation.MAX_BLOCK_STATES);
+                if (square.animation() != null) plan = TextureAnimation.plan(square.animation(), true, TextureAnimation.MAX_BLOCK_STATES);
+                else notices.add("custom block model " + variant.model() + ": its animation atlas is too large; it shows its first frame");
                 if (plan != null) {
                     atlas = square;
                     for (String note : plan.notes()) notices.add("custom block model " + variant.model() + ": " + note);

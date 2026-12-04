@@ -5,6 +5,7 @@
 package com.siberanka.twilight.compiler;
 
 import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -22,7 +23,7 @@ import java.util.zip.Inflater;
  * a PNG, this class decodes it leniently: all colour types and bit depths, palettes,
  * {@code tRNS} transparency and Adam7 interlacing, with CRCs and the zlib checksum ignored.
  */
-final class PngImages {
+public final class PngImages {
     private static final byte[] SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
     private static final long MAX_PIXELS = 1L << 26;
     // Adam7 passes: x start, y start, x step, y step.
@@ -35,8 +36,10 @@ final class PngImages {
     static BufferedImage read(byte[] bytes) throws IOException {
         IOException strictFailure = null;
         try {
-            BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
+            BufferedImage image = readBounded(bytes, Integer.MAX_VALUE, Integer.MAX_VALUE, MAX_PIXELS);
             if (image != null) return grayAsStored(image);
+        } catch (TooLarge tooLarge) {
+            throw tooLarge;
         } catch (IOException | RuntimeException failure) {
             strictFailure = failure instanceof IOException io ? io : new IOException(failure.getMessage(), failure);
         }
@@ -52,6 +55,27 @@ final class PngImages {
             throw failure;
         }
     }
+
+    /** Checks the decoder's dimensions before it allocates a raster. */
+    public static BufferedImage readBounded(byte[] bytes, int maxWidth, int maxHeight, long maxPixels) throws IOException {
+        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+            var readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) return null;
+            var reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                int width = reader.getWidth(0), height = reader.getHeight(0);
+                if (width < 1 || height < 1 || width > maxWidth || height > maxHeight || (long) width * height > maxPixels) {
+                    throw new TooLarge();
+                }
+                return reader.read(0);
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    public static final class TooLarge extends IOException {}
 
     /**
      * ImageIO gives grayscale PNGs a linear gray colour space, so {@code getRGB} brightens them (stored 100 reads as

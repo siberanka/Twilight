@@ -7,6 +7,15 @@ import java.util.Random;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DisplayWireTest {
+    @Test void accumulatedRotationsStayInsideThePropertyRange() {
+        float[] previous = DisplayWire.IDENTITY.clone();
+        previous[6] = 999_990;
+        double[] quaternion = eulerQuaternion(-70, 0, 0);
+        float[] encoded = wire(pose(quaternion), previous);
+        assertTrue(Math.abs(encoded[6]) <= DisplayWire.PROPERTY_LIMIT);
+        assertSameRotation(quaternion, eulerQuaternion(encoded[6], encoded[7], encoded[8]), 1e-6);
+    }
+
     @Test void anglesRebuildTheRotationAtBothGimbalPolesAndAcrossRandomOrientations() {
         Random random = new Random(49187);
         for (int sample = 0; sample < 400; sample++) {

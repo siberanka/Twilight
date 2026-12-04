@@ -32,9 +32,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -98,7 +97,7 @@ public final class PackHost implements AutoCloseable {
     private final Map<String, Snapshot> snapshots = new ConcurrentHashMap<>();
     /** When a link to each snapshot was last made; snapshots unused for longer than a link lives are removed. */
     private final Map<String, Long> lastLinked = new ConcurrentHashMap<>();
-    private final Map<InetAddress, Peer> peers = new ConcurrentHashMap<>();
+    private final Map<PeerKey, Peer> peers = new java.util.HashMap<>();
     /** Player addresses whose client fell back to Geyser's transfer -> until when they get no links. */
     private final Map<InetAddress, Long> noHttp = new ConcurrentHashMap<>();
     private final AtomicInteger unreached = new AtomicInteger();
@@ -110,7 +109,7 @@ public final class PackHost implements AutoCloseable {
     /** Snapshots whose first download was logged. */
     private final java.util.Set<String> announced = ConcurrentHashMap.newKeySet();
     private long lastSummary = System.currentTimeMillis();
-    private final ScheduledExecutorService timer;
+    private final ScheduledThreadPoolExecutor timer;
     private volatile boolean closed;
 
     /** A pack copy that never changes while it is served; named by its SHA-256. */
@@ -140,12 +139,23 @@ public final class PackHost implements AutoCloseable {
 
     /** Connection and request accounting of one remote address. */
     private static final class Peer {
+        final PeerKey key;
         final AtomicInteger open = new AtomicInteger();
         long windowStart;
         int requests;
         long failureWindowStart;
         int failures;
         long bannedUntil;
+
+        Peer(PeerKey key) {
+            this.key = key;
+        }
+    }
+
+    record PeerKey(InetAddress address, boolean forwarded) {
+        PeerKey {
+            address = peerKey(address);
+        }
     }
 
     private PackHost(HostSettings settings, Path cache, Consumer<String> log, ServerSocket server) {
@@ -153,11 +163,17 @@ public final class PackHost implements AutoCloseable {
         this.cache = cache;
         this.log = log;
         this.server = server;
-        this.timer = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        this.timer = newTimer();
+    }
+
+    static ScheduledThreadPoolExecutor newTimer() {
+        var timer = new ScheduledThreadPoolExecutor(1, runnable -> {
             Thread thread = new Thread(runnable, "twilight-pack-host-timer");
             thread.setDaemon(true);
             return thread;
         });
+        timer.setRemoveOnCancelPolicy(true);
+        return timer;
     }
 
     /**
@@ -186,7 +202,7 @@ public final class PackHost implements AutoCloseable {
         accept.setDaemon(true);
         accept.start();
         host.timer.scheduleAtFixedRate(host::sweep, 1, 1, TimeUnit.MINUTES);
-        log.accept("Bedrock pack host listening on " + server.getLocalSocketAddress()
+        log.accept("Bedrock pack host listening on TCP port " + server.getLocalPort()
                 + (settings.requirePlayerAddress() ? " (links only for the player's own address)" : ""));
         return host;
     }
@@ -270,19 +286,11 @@ public final class PackHost implements AutoCloseable {
                 continue;
             }
             InetAddress remote = normalise(socket.getInetAddress());
-            InetAddress key = peerKey(remote);
-            if (!peers.containsKey(key) && peers.size() >= MAX_PEERS) {
+            Peer peer = reserveConnection(remote);
+            if (peer == null) {
                 closeQuietly(socket);
                 continue;
             }
-            Peer peer = peers.computeIfAbsent(key, ignored -> new Peer());
-            if (banned(peer) || connections.get() >= settings.maxConnections()
-                    || peer.open.get() >= settings.maxConnectionsPerAddress()) {
-                closeQuietly(socket);
-                continue;
-            }
-            connections.incrementAndGet();
-            peer.open.incrementAndGet();
             Thread.ofVirtual().name("twilight-pack-host-request").start(() -> {
                 try {
                     handle(socket, remote, peer);
@@ -295,6 +303,26 @@ public final class PackHost implements AutoCloseable {
         }
     }
 
+    private Peer reserveConnection(InetAddress remote) {
+        synchronized (peers) {
+            if (connections.get() >= settings.maxConnections()) return null;
+            Peer peer = peer(new PeerKey(remote, false));
+            if (peer == null || banned(peer) || peer.open.get() >= settings.maxConnectionsPerAddress()) return null;
+            connections.incrementAndGet();
+            peer.open.incrementAndGet();
+            return peer;
+        }
+    }
+
+    // The caller holds the peers lock until the connection or request lease has been reserved.
+    private Peer peer(PeerKey key) {
+        Peer existing = peers.get(key);
+        if (existing != null || peers.size() >= MAX_PEERS) return existing;
+        Peer added = new Peer(key);
+        peers.put(key, added);
+        return added;
+    }
+
     /**
      * Serves the requests of one connection. The client closes it: a server that closes right after its
      * response lets some network stacks (and HTTP-inspecting security software) reset the connection before
@@ -303,6 +331,7 @@ public final class PackHost implements AutoCloseable {
      */
     private void handle(Socket socket, InetAddress remote, Peer peer) {
         try {
+            boolean trusted = settings.trusted(remote);
             socket.setTcpNoDelay(true);
             InputStream in = new BufferedInputStream(socket.getInputStream(), 1024);
             OutputStream out = new BufferedOutputStream(socket.getOutputStream(), 64 * 1024);
@@ -316,21 +345,39 @@ public final class PackHost implements AutoCloseable {
                     request = Request.read(in);
                 } catch (IOException silentOrSlow) {
                     // A connection that never sends a whole first request only holds a slot: it counts as a failure.
-                    if (count == 0) fail(peer, remote);
+                    if (count == 0 && !trusted) fail(peer);
                     return;
                 } finally {
                     deadline.cancel(false);
                 }
                 if (request == Request.END) return;
-                if (request == null || !rateAllowed(peer)) {
-                    fail(peer, remote);
+                if (request == null) {
+                    if (!trusted) fail(peer);
                     return;
                 }
-                boolean last = count == REQUESTS_PER_CONNECTION - 1 || !request.keepAlive();
-                sent = serve(socket, out, request, remote, peer, last);
-                if (sent < 0 || last) {
-                    linger(socket, in, sent < 0 ? LINGER_MILLIS : drainMillis(sent));
-                    return;
+                InetAddress client = clientAddress(remote, request);
+                PeerKey forwarded = trusted ? forwardedKey(remote, client) : null;
+                Peer requestPeer;
+                synchronized (peers) {
+                    requestPeer = forwarded == null ? peer : peer(forwarded);
+                    if (requestPeer == null) return;
+                    if (forwarded != null) requestPeer.open.incrementAndGet();
+                }
+                try {
+                    if (banned(requestPeer)) return;
+                    Peer banPeer = !trusted || forwarded != null ? requestPeer : null;
+                    if (!rateAllowed(requestPeer)) {
+                        fail(banPeer);
+                        return;
+                    }
+                    boolean last = count == REQUESTS_PER_CONNECTION - 1 || !request.keepAlive();
+                    sent = serve(socket, out, request, client, banPeer, last);
+                    if (sent < 0 || last) {
+                        linger(socket, in, sent < 0 ? LINGER_MILLIS : drainMillis(sent));
+                        return;
+                    }
+                } finally {
+                    if (forwarded != null) requestPeer.open.decrementAndGet();
                 }
             }
         } catch (IOException | RuntimeException failure) {
@@ -348,12 +395,11 @@ public final class PackHost implements AutoCloseable {
      * Answers one request; returns the body bytes sent (0 for HEAD), or -1 when the connection must close
      * after it (every refusal closes it).
      */
-    private long serve(Socket socket, OutputStream out, Request request, InetAddress remote, Peer peer, boolean last)
+    private long serve(Socket socket, OutputStream out, Request request, InetAddress client, Peer peer, boolean last)
             throws IOException {
-        InetAddress client = clientAddress(remote, request);
         if (!request.method.equals("GET") && !request.method.equals("HEAD")) {
             // Record the failure (and any ban) before the refusal is written: the client may reconnect at once.
-            fail(peer, remote);
+            fail(peer);
             respond(out, 405, "Allow: GET, HEAD\r\n");
             return -1;
         }
@@ -365,7 +411,7 @@ public final class PackHost implements AutoCloseable {
         }
         if (link == null || !path.group(2).equals(link.snapshot.tag()) || link.expires < System.currentTimeMillis()
                 || link.player != null && !link.player.equals(client) || !Files.isRegularFile(link.snapshot.file())) {
-            fail(peer, remote);
+            fail(peer);
             respond(out, 404, "");
             return -1;
         }
@@ -375,20 +421,18 @@ public final class PackHost implements AutoCloseable {
         int status = 200;
         String range = request.headers.get("range");
         if (range != null) {
-            Matcher bytes = RANGE.matcher(range.strip());
-            if (bytes.matches() && size > 0) {
-                start = Long.parseLong(bytes.group(1));
-                end = bytes.group(2).isEmpty() ? size - 1 : Math.min(size - 1, Long.parseLong(bytes.group(2)));
-            }
-            if (!bytes.matches() || size == 0 || start > end) {
+            ByteRange bytes = ByteRange.parse(range, size);
+            if (bytes == null) {
                 respond(out, 416, "Content-Range: bytes */" + size + "\r\n");
                 return -1;
             }
+            start = bytes.start();
+            end = bytes.end();
             status = 206;
         }
         // Only a download that is answered uses up the link; HEAD and refused ranges do not.
         if (get && link.downloads.getAndDecrement() <= 0) {
-            fail(peer, remote);
+            fail(peer);
             respond(out, 404, "");
             return -1;
         }
@@ -428,8 +472,22 @@ public final class PackHost implements AutoCloseable {
         } finally {
             deadline.cancel(false);
         }
-        if (get) served(link.snapshot, length, client);
+        if (get) served(link.snapshot, length);
         return get ? length : 0;
+    }
+
+    record ByteRange(long start, long end) {
+        static ByteRange parse(String header, long size) {
+            Matcher bytes = RANGE.matcher(header.strip());
+            if (size <= 0 || !bytes.matches()) return null;
+            try {
+                long start = Long.parseLong(bytes.group(1));
+                long end = bytes.group(2).isEmpty() ? size - 1 : Math.min(size - 1, Long.parseLong(bytes.group(2)));
+                return start <= end ? new ByteRange(start, end) : null;
+            } catch (NumberFormatException outOfRange) {
+                return null;
+            }
+        }
     }
 
     /** After a final response: waits up to {@code millis} for the client to close (discarding a little input). */
@@ -460,6 +518,12 @@ public final class PackHost implements AutoCloseable {
         return parsed == null ? remote : normalise(parsed);
     }
 
+    // A trusted proxy multiplexes independent clients over the same transport address.
+    static PeerKey forwardedKey(InetAddress remote, InetAddress client) {
+        if (peerKey(client).equals(peerKey(remote))) return null;
+        return new PeerKey(client, true);
+    }
+
     private boolean rateAllowed(Peer peer) {
         long now = System.currentTimeMillis();
         synchronized (peer) {
@@ -471,7 +535,8 @@ public final class PackHost implements AutoCloseable {
         }
     }
 
-    private void fail(Peer peer, InetAddress remote) {
+    private void fail(Peer peer) {
+        if (peer == null) return;
         long now = System.currentTimeMillis();
         synchronized (peer) {
             if (now - peer.failureWindowStart > TimeUnit.MINUTES.toMillis(10)) {
@@ -480,10 +545,17 @@ public final class PackHost implements AutoCloseable {
             }
             if (++peer.failures >= FAILURES_BEFORE_BAN && peer.bannedUntil < now) {
                 peer.bannedUntil = now + BAN_MILLIS;
-                log.accept("Bedrock pack host: blocked " + remote.getHostAddress()
-                        + (remote instanceof java.net.Inet6Address ? " (its /64 network)" : "") + " for 15 minutes after repeated invalid requests");
+            } else {
+                return;
             }
         }
+        // Server logs already carry player addresses; the admin needs this one to tell a hostile client from a
+        // reverse proxy or NAT gateway that should be listed in trusted-proxies.
+        InetAddress address = peer.key.address();
+        log.accept("Bedrock pack host: blocked " + address.getHostAddress()
+                + (address instanceof java.net.Inet6Address ? " (its /64 network)" : "")
+                + (peer.key.forwarded() ? " (as forwarded by a trusted proxy)" : "")
+                + " for 15 minutes after repeated invalid requests");
     }
 
     private static boolean banned(Peer peer) {
@@ -504,14 +576,14 @@ public final class PackHost implements AutoCloseable {
         out.flush();
     }
 
-    private void served(Snapshot snapshot, long bytes, InetAddress client) {
+    private void served(Snapshot snapshot, long bytes) {
         servedBytes.addAndGet(bytes);
         servedDownloads.incrementAndGet();
         lastDownload = System.currentTimeMillis();
         unreached.set(0);
         if (announced.add(snapshot.sha256())) {
             log.accept("Bedrock pack host: first download of pack " + snapshot.tag() + " (" + snapshot.size() / 1024
-                    + " KiB) served to " + client.getHostAddress());
+                    + " KiB)");
         }
     }
 
@@ -526,13 +598,14 @@ public final class PackHost implements AutoCloseable {
         // Used-up links stay until they expire, so a client that falls back late is still recognised.
         links.values().removeIf(link -> link.expires < now);
         noHttp.values().removeIf(until -> until < now);
-        peers.entrySet().removeIf(entry -> {
-            Peer peer = entry.getValue();
-            synchronized (peer) {
-                return peer.open.get() == 0 && peer.bannedUntil < now && now - peer.windowStart > 600_000
-                        && now - peer.failureWindowStart > 600_000;
-            }
-        });
+        synchronized (peers) {
+            peers.values().removeIf(peer -> {
+                synchronized (peer) {
+                    return peer.open.get() == 0 && peer.bannedUntil < now && now - peer.windowStart > 600_000
+                            && now - peer.failureWindowStart > 600_000;
+                }
+            });
+        }
         long keep = TimeUnit.MINUTES.toMillis(settings.linkMinutes() + 1);
         for (Iterator<Snapshot> each = snapshots.values().iterator(); each.hasNext(); ) {
             Snapshot snapshot = each.next();
@@ -576,8 +649,9 @@ public final class PackHost implements AutoCloseable {
             if (previous != null && previous > now) return; // already reported
         }
         String reason;
-        if (link.otherAddress != null) {
-            reason = "its link was used from " + link.otherAddress.getHostAddress() + ", not from the address it plays from; "
+        InetAddress other = link.otherAddress;
+        if (other != null) {
+            reason = "its link was used from " + other.getHostAddress() + ", not from the address it plays from; "
                     + "players reach this port through a proxy or NAT that changes their address (set trusted-proxies, "
                     + "or require-player-address: false)";
         } else if (link.requested) {
@@ -593,7 +667,7 @@ public final class PackHost implements AutoCloseable {
                         + "public-address is right; until then Geyser sends the packs itself.");
             }
         }
-        log.accept("Bedrock pack host: " + player.getHostAddress() + " got its pack from Geyser instead: " + reason
+        log.accept("Bedrock pack host: " + link.player.getHostAddress() + " got its pack from Geyser instead: " + reason
                 + ". It gets Geyser's transfer for " + NO_HTTP_MILLIS / 60_000 + " minutes.");
     }
 

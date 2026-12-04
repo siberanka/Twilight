@@ -507,18 +507,12 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         if (entry.seat != null) entity.override(GeyserEntityDataTypes.SEAT_OFFSET, entry.seat);
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     private void applyProperties(GeyserEntity entity, String modelId, Map<String, Number> values) {
         if (values.isEmpty()) return;
         Map<String, GeyserEntityProperty<?>> handles = properties.get(modelId);
-        if (handles == null) return;
+        if (handles == null || handles.isEmpty()) return;
         entity.updatePropertiesBatched(batch -> {
-            for (var e : values.entrySet()) {
-                GeyserEntityProperty property = handles.get(e.getKey());
-                if (property == null) continue;
-                Object value = e.getValue() instanceof Float || e.getValue() instanceof Double ? (Object) e.getValue().floatValue() : (Object) e.getValue().intValue();
-                batch.update(property, value);
-            }
+            values.forEach((name, value) -> ModelPropertyHandles.update(batch, handles.get(name), value));
         }, false);
     }
 
@@ -631,9 +625,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         for (var connection : GeyserApi.api().onlineConnections()) {
             if (connection instanceof org.geysermc.geyser.session.GeyserSession session
                     && scope.equals(scoping.scope(session))) {
-                session.ensureInEventLoop(() -> {
-                    if (scope.equals(scoping.scope(session))) displayRecheck.accept(session);
-                });
+                displayRecheck.accept(session);
             }
         }
     }

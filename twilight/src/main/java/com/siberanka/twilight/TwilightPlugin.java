@@ -324,12 +324,14 @@ public final class TwilightPlugin extends JavaPlugin {
                     proxyModels = null;
                     channel.onViewers(ignored -> {});
                     channel.onModelReady(ignored -> {});
+                    channel.onViewerQuit(ignored -> {});
                     entityModelStatus = "display mode (entity scheduling failed)";
                 }
             }, 100L);
             proxyModels = sink;
-            channel.onViewers(viewers -> sink.viewers(viewers.players()));
-            channel.onModelReady(ready -> sink.ready(ready.reset(), ready.ids()));
+            channel.onViewers(sink::viewers);
+            channel.onModelReady(sink::ready);
+            channel.onViewerQuit(sink::forgetViewer);
         } catch (Exception | LinkageError failure) {
             entityModelStatus = "display mode (twilight-proxy integration could not start)";
             getLogger().log(Level.WARNING, "Entity models over twilight-proxy are unavailable; models stay in display mode.", failure);

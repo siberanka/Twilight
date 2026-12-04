@@ -32,7 +32,7 @@ final class TextureSet {
     TextureSet squared() {
         if (animated == null) return this;
         TextureAnimation.Animated square = animated.squared();
-        return new TextureSet(square.base(), regions, square);
+        return square == null ? new TextureSet(image, regions, null) : new TextureSet(square.base(), regions, square);
     }
 
     /** Animation notes of the current conversion (invalid frame sizes, skipped frames), like {@link #MISSING_FILES}. */

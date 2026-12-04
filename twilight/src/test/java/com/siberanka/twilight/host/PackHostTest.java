@@ -191,8 +191,36 @@ class PackHostTest {
         String other = host.link(snapshot(pack), player, "localhost").orElseThrow();
         assertEquals(404, get(path(other), "").status);
         host.fallback(other);
-        assertTrue(log.getLast().contains("used from 127.0.0.1"), log.toString());
+        assertTrue(log.getLast().contains("used from 127.0.0.1, not from the address it plays from"), log.toString());
+        assertTrue(log.getLast().startsWith("Bedrock pack host: " + player.getHostAddress() + " got its pack"), log.toString());
         assertFalse(host.usable(player));
+    }
+
+    @Test
+    void completedRequestsReleaseTheirDeadlinesImmediately() {
+        try (var timer = PackHost.newTimer()) {
+            var deadline = timer.schedule(() -> {}, 1, java.util.concurrent.TimeUnit.HOURS);
+            assertEquals(1, timer.getQueue().size());
+            deadline.cancel(false);
+            assertTrue(timer.getQueue().isEmpty());
+        }
+    }
+
+    @Test
+    void rangeBoundsAreCheckedBeforeBuildingTheResponse() {
+        assertEquals(new PackHost.ByteRange(1, 9), PackHost.ByteRange.parse("bytes=1-20", 10));
+        assertEquals(new PackHost.ByteRange(1, 9), PackHost.ByteRange.parse("bytes=1-", 10));
+        assertNull(PackHost.ByteRange.parse("bytes=10-", 10));
+        assertNull(PackHost.ByteRange.parse("bytes=9223372036854775808-", 10));
+    }
+
+    @Test
+    void forwardedRequestAccountingUsesAnIndependentIdentity() throws Exception {
+        InetAddress proxy = addr("192.0.2.1");
+        InetAddress client = addr("198.51.100.1");
+        assertNull(PackHost.forwardedKey(proxy, proxy));
+        assertNotEquals(new PackHost.PeerKey(client, false), PackHost.forwardedKey(proxy, client));
+        assertNotEquals(PackHost.forwardedKey(proxy, client), PackHost.forwardedKey(proxy, addr("198.51.100.2")));
     }
 
     @Test

@@ -5,11 +5,11 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.siberanka.twilight.compiler.PngImages;
 
 import javax.imageio.ImageIO;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -136,7 +136,15 @@ public final class EntityModelConverter {
             return fallback(id, source, "parse-error", notices);
         }
         if (!model.unsupported.isEmpty()) return fallback(id, source, model.unsupported.get(0), notices);
+        try {
+            return convertParsed(namespace, source, bbmodel, model, hash, id, notices);
+        } catch (NumberFormatException invalidNumber) {
+            return fallback(id, source, "invalid-model-number", notices);
+        }
+    }
 
+    private static Result convertParsed(String namespace, String source, byte[] bbmodel, BbModel model,
+                                        String hash, String id, List<String> notices) {
         // Bones in depth-first order; a bone that Blockbench does not export is skipped with its subtree.
         List<Node> nodes = new ArrayList<>();
         Set<String> used = new HashSet<>();
@@ -159,7 +167,7 @@ public final class EntityModelConverter {
         for (Node n : nodes) {
             for (BbModel.Cube c : n.cubes) {
                 if (!c.export) continue;
-                cubeCount++;
+                if (++cubeCount > EntityModelValidator.MAX_CUBES) return fallback(id, source, "geometry-too-large", notices);
                 for (BbModel.Face f : c.faces.values()) if (f.texture() >= 0 && f.texture() < model.textures.size()) usedTextures.add(f.texture());
             }
         }
@@ -170,9 +178,13 @@ public final class EntityModelConverter {
         int atlasWidth = 0, atlasHeight = 0;
         for (int index : usedTextures) {
             BbModel.Texture t = model.textures.get(index);
+            if (t.uvWidth() < 1 || t.uvHeight() < 1) return fallback(id, source, "invalid-model-number", notices);
             BufferedImage image = null;
             try {
-                if (t.png() != null) image = ImageIO.read(new ByteArrayInputStream(t.png()));
+                int side = EntityModelValidator.MAX_TEXTURE_SIDE;
+                if (t.png() != null) image = PngImages.readBounded(t.png(), side, side - atlasHeight, (long) side * side);
+            } catch (PngImages.TooLarge oversized) {
+                return fallback(id, source, "texture-too-large", notices);
             } catch (java.io.IOException | RuntimeException ignored) {
                 image = null;
             }
@@ -455,6 +467,7 @@ public final class EntityModelConverter {
             notices.add("bone '" + g.name + "' is not exported by Blockbench and is skipped");
             return null;
         }
+        if (nodes.size() >= EntityModelValidator.MAX_BONES) return "geometry-too-large";
         Node node = new Node();
         node.group = g;
         node.kind = BoneKind.of(g.name);
@@ -526,7 +539,7 @@ public final class EntityModelConverter {
             box.put("west", new double[]{u + d + w, v + d, u + 2 * d + w, v + d + h});
             box.put("up", new double[]{u + d, v, u + d + w, v + d});
             box.put("down", new double[]{u + d + w, v + d, u + d + 2 * w, v});
-            int texture = c.faces.values().stream().mapToInt(BbModel.Face::texture).filter(t -> t >= 0).findFirst().orElse(-1);
+            int texture = c.faces.values().stream().mapToInt(BbModel.Face::texture).filter(images::containsKey).findFirst().orElse(-1);
             for (String face : FACES) {
                 double[] uv = box.get(face).clone();
                 if (mirror) {
@@ -536,7 +549,7 @@ public final class EntityModelConverter {
                 }
                 String target = mirror && face.equals("east") ? "west" : mirror && face.equals("west") ? "east" : face;
                 BbModel.Face source = c.faces.get(face);
-                int tex = source != null && source.texture() >= 0 ? source.texture() : texture;
+                int tex = source != null && images.containsKey(source.texture()) ? source.texture() : texture;
                 if (tex < 0) continue;
                 uvs.put(target, uv);
                 textures.put(target, tex);

@@ -19,7 +19,7 @@ import java.util.zip.ZipFile;
 /** Checks and fingerprints Bedrock pack archives before Geyser ever sees them. */
 final class PackFiles {
     private static final int MAX_ENTRIES = 200_000;
-    private static final long MAX_MANIFEST = 1_048_576;
+    private static final int MAX_MANIFEST = 1_048_576;
 
     private PackFiles() {}
 
@@ -42,12 +42,28 @@ final class PackFiles {
             if (zip.size() > MAX_ENTRIES) throw new IOException(file.getFileName() + " has too many entries");
             ZipEntry manifest = zip.getEntry("manifest.json");
             if (manifest == null || manifest.isDirectory()) throw new IOException(file.getFileName() + " has no manifest.json at its root");
-            if (manifest.getSize() > MAX_MANIFEST) throw new IOException(file.getFileName() + " has an oversized manifest.json");
+            boolean manifestSeen = false;
             var entries = zip.entries();
             while (entries.hasMoreElements()) {
-                String name = entries.nextElement().getName();
-                if (name.startsWith("/") || name.contains("\\") || name.contains("../") || name.contains(":")) {
+                ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (name.startsWith("/") || name.contains("\\") || name.contains("../") || name.equals("..")
+                        || name.endsWith("/..") || name.contains(":") || name.chars().anyMatch(Character::isISOControl)) {
                     throw new IOException(file.getFileName() + " has an unsafe entry name");
+                }
+                // Geyser's reader considers every entry whose name contains this string.
+                if (name.contains("manifest.json")) {
+                    if (!name.equals("manifest.json") || manifestSeen) {
+                        throw new IOException(file.getFileName() + " has an ambiguous manifest");
+                    }
+                    manifestSeen = true;
+                    long declared = entry.getSize();
+                    if (declared < 0 || declared > MAX_MANIFEST) throw new IOException(file.getFileName() + " has an oversized manifest.json");
+                    try (InputStream input = zip.getInputStream(entry)) {
+                        if (input.readNBytes((int) declared + 1).length != declared) {
+                            throw new IOException(file.getFileName() + " has an invalid manifest size");
+                        }
+                    }
                 }
             }
         } catch (java.util.zip.ZipException invalid) {

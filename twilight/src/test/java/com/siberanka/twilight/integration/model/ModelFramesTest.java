@@ -10,6 +10,15 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ModelFramesTest {
+    @Test void catalogAcceptsOnlyModelIdentifiersAndRepresentablePropertyLayouts() throws IOException {
+        assertFalse(EntityModelCatalog.parse(MANIFEST).isEmpty());
+        assertTrue(EntityModelCatalog.parse(MANIFEST.replace("twilight:m_abc", "other:entity")).isEmpty());
+        assertTrue(EntityModelCatalog.parse(MANIFEST.replace("-180", "-1e100")).isEmpty());
+        assertTrue(EntityModelCatalog.parse(MANIFEST.replace("16777215", "0.5")).isEmpty());
+        assertTrue(EntityModelCatalog.parse(MANIFEST.replace("twilight:hx", "twilight:hy")).isEmpty());
+        assertTrue(EntityModelCatalog.parse(MANIFEST.replace("\"parent\":0", "\"parent\":4")).isEmpty());
+    }
+
     /** A converted model as the manifest lists it: root (bit 0), arm below it (bit 1), hidden fish (bit 2, hidden at rest), seat. */
     static final String MANIFEST = "{\"version\":1,\"models\":[{\"id\":\"twilight:m_abc\",\"source\":\"modelengine/Bear_Black.bbmodel\",\"name\":\"bear\","
             + "\"mode\":\"entity\",\"properties\":["
@@ -171,7 +180,7 @@ class ModelFramesTest {
         var catalog = EntityModelCatalog.parse(MANIFEST);
         var sink = new ProxyModelSink(catalog, body -> true, () -> 1_000_000L);
         assertNull(EntityModelRuntime.preferred(catalog.byKey("bear_black"), "modelengine", sink::has), "no definition: display mode");
-        sink.ready(true, java.util.List.of("twilight:m_abc"));
+        sink.ready(new com.siberanka.twilight.protocol.PackChannel.ModelReady(1, true, java.util.List.of("twilight:m_abc")));
         assertNotNull(EntityModelRuntime.preferred(catalog.byKey("bear_black"), "modelengine", sink::has), "a proxy that opts in shows it");
     }
 

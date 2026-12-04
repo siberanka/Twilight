@@ -13,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -42,7 +44,8 @@ public final class EntityModelCatalog {
     }
 
     public static final EntityModelCatalog EMPTY = new EntityModelCatalog(Map.of(), Map.of());
-    private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+    private static final Pattern MODEL_ID = Pattern.compile("twilight:m_[a-z0-9_]{1,53}");
+    private static final Pattern PROPERTY_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
     private static final Pattern TAG = Pattern.compile("^(hi|h|p|sp|tag|mtag|ptag|g|l|b|ob|ih|ir|il|seg|segf|tl|tlf)(\\[[^\\]]*\\])?_");
 
     public record Prop(String name, boolean decimal, double min, double max, double def) {}
@@ -86,6 +89,16 @@ public final class EntityModelCatalog {
     public Map<String, Model> models() { return byId; }
     public Model byId(String id) { return byId.get(id); }
 
+    /** The bounded id and property layout subset registered by a proxy. */
+    public static EntityModelCatalog definitions(Collection<Model> models) {
+        Map<String, Model> definitions = new LinkedHashMap<>();
+        for (Model model : models) {
+            if (definitions.size() >= MAX_MODELS) break;
+            definitions.put(model.id(), new Model(model.id(), "pool", "pool", model.id(), model.properties(), List.of(), List.of()));
+        }
+        return new EntityModelCatalog(Map.copyOf(definitions), Map.of("pool", List.copyOf(definitions.values())));
+    }
+
     /** The models whose source file has this name (a provider id is unique per provider, so usually one). */
     public List<Model> byKey(String key) { return byKey.getOrDefault(key == null ? "" : key.toLowerCase(Locale.ROOT), List.of()); }
 
@@ -127,20 +140,29 @@ public final class EntityModelCatalog {
                 keys.computeIfAbsent(model.key, k -> new ArrayList<>()).add(model);
             }
         } catch (RuntimeException malformed) {
-            throw new IOException("Malformed entity model manifest: " + malformed.getMessage(), malformed);
+            throw new IOException("Malformed entity model manifest", malformed);
         }
+        keys.replaceAll((key, values) -> List.copyOf(values));
         return new EntityModelCatalog(Map.copyOf(models), Map.copyOf(keys));
     }
 
     private static Model model(JsonObject o) {
         String id = string(o, "id"), source = string(o, "source");
-        if (id == null || !ID.matcher(id).matches() || source == null) return null;
+        if (id == null || !MODEL_ID.matcher(id).matches() || source == null) return null;
         List<Prop> props = new ArrayList<>();
+        var propertyNames = new HashSet<String>();
         for (JsonElement e : o.getAsJsonArray("properties")) {
             JsonObject p = e.getAsJsonObject();
             String name = string(p, "name");
-            if (name == null || !ID.matcher(name).matches() || props.size() >= MAX_PROPERTIES) return null;
-            props.add(new Prop(name, "float".equals(string(p, "type")), p.get("min").getAsDouble(), p.get("max").getAsDouble(), p.get("default").getAsDouble()));
+            String type = string(p, "type");
+            if (name == null || name.length() > 64 || !PROPERTY_ID.matcher(name).matches()
+                    || !propertyNames.add(name) || props.size() >= MAX_PROPERTIES) return null;
+            boolean decimal = "float".equals(type);
+            if (!decimal && !"int".equals(type)) return null;
+            double min = p.get("min").getAsDouble(), max = p.get("max").getAsDouble(), def = p.get("default").getAsDouble();
+            if (!representable(min, decimal) || !representable(max, decimal) || !representable(def, decimal)
+                    || min > def || def > max) return null;
+            props.add(new Prop(name, decimal, min, max, def));
         }
         List<Anim> anims = new ArrayList<>();
         for (JsonElement e : o.getAsJsonArray("animations")) {
@@ -153,17 +175,24 @@ public final class EntityModelCatalog {
         for (JsonElement e : o.getAsJsonArray("bones")) {
             JsonObject b = e.getAsJsonObject();
             if (bones.size() >= MAX_BONES) return null;
+            int parent = b.get("parent").getAsInt();
+            if (parent < -1 || parent >= bones.size()) return null;
             String name = string(b, "name");
             JsonArray below = b.getAsJsonArray("bits");
+            if (below.size() > MAX_BONES) return null;
             int[] bits = new int[below.size()];
             for (int i = 0; i < bits.length; i++) bits[i] = below.get(i).getAsInt();
-            bones.add(new Bone(name, boneId(name), b.get("parent").getAsInt(), string(b, "kind"), b.get("bit").getAsInt(),
+            bones.add(new Bone(name, boneId(name), parent, string(b, "kind"), b.get("bit").getAsInt(),
                     !b.has("visible") || b.get("visible").getAsBoolean(), bits, floats(b, "pivot"), floats(b, "size")));
         }
         String stem = source.substring(source.lastIndexOf('/') + 1);
         int dot = stem.lastIndexOf('.');
         if (dot > 0) stem = stem.substring(0, dot);
         return new Model(id, source, stem.toLowerCase(Locale.ROOT), string(o, "name"), List.copyOf(props), List.copyOf(anims), List.copyOf(bones));
+    }
+
+    private static boolean representable(double value, boolean decimal) {
+        return decimal ? Float.isFinite((float) value) : value == (int) value;
     }
 
     private static float[] floats(JsonObject o, String key) {

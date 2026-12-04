@@ -98,6 +98,7 @@ public final class GeyserDisplayBridge implements AutoCloseable {
     private volatile com.siberanka.twilight.integration.model.EntityModelBridge entityModels;
     private final Map<org.geysermc.geyser.session.GeyserSession, Set<TwilightItemDisplay>> modelDisplays =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private final DisplayRechecks<org.geysermc.geyser.session.GeyserSession> displayRechecks = new DisplayRechecks<>();
 
     private volatile java.util.function.Function<org.geysermc.geyser.session.GeyserSession, String> scopes;
 
@@ -114,7 +115,8 @@ public final class GeyserDisplayBridge implements AutoCloseable {
     }
 
     public void sessionChanged(org.geysermc.geyser.session.GeyserSession session) {
-        session.ensureInEventLoop(() -> {
+        if (session.isClosed()) return;
+        displayRechecks.submit(session, session::ensureInEventLoop, () -> {
             Set<TwilightItemDisplay> displays = modelDisplays.get(session);
             if (displays != null) {
                 displays.removeIf(TwilightItemDisplay::prune);
@@ -221,11 +223,13 @@ public final class GeyserDisplayBridge implements AutoCloseable {
                 event -> {
                     queues.remove(event.connection());
                     modelDisplays.remove(event.connection());
+                    if (event.connection() instanceof org.geysermc.geyser.session.GeyserSession session) displayRechecks.remove(session);
                 });
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, event -> {
             if (definition == null) return;
             for (int i = 0; i < DisplayWire.SIZE; i++) {
-                to[i] = event.registerFloatProperty(ID, Identifier.of(DisplayWire.POSE_PROPERTY_PREFIX + i), -1_000_000, 1_000_000, DisplayWire.IDENTITY[i]);
+                to[i] = event.registerFloatProperty(ID, Identifier.of(DisplayWire.POSE_PROPERTY_PREFIX + i),
+                        -DisplayWire.PROPERTY_LIMIT, DisplayWire.PROPERTY_LIMIT, DisplayWire.IDENTITY[i]);
             }
             for (int i = 0; i < 9; i++) {
                 context[i] = event.registerFloatProperty(ID, Identifier.of("twilight:c" + i), -1_000_000, 1_000_000, i >= 6 ? 1f : 0f);
@@ -386,6 +390,7 @@ public final class GeyserDisplayBridge implements AutoCloseable {
     @Override public void close() {
         GeyserApi.api().eventBus().unregisterAll(registrar);
         modelDisplays.clear();
+        displayRechecks.clear();
         queues.clear();
         if (cloudDefinition != null) {
             swap(EntityType.AREA_EFFECT_CLOUD, cloudDefinition, VanillaEntities.AREA_EFFECT_CLOUD);

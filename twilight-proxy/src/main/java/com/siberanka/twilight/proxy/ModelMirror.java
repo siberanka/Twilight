@@ -7,6 +7,7 @@ package com.siberanka.twilight.proxy;
 import com.siberanka.twilight.integration.model.EntityModelCatalog;
 import com.siberanka.twilight.integration.model.ModelFrame;
 import com.siberanka.twilight.integration.model.ModelWire;
+import com.siberanka.twilight.protocol.PackChannel;
 
 import java.util.HashMap;
 import java.util.List;
@@ -51,6 +52,7 @@ final class ModelMirror {
         Map<String, Number> values;
         float scale, width, height;
         long renewed;
+        int boneCount;
 
         Mark(String modelId, int javaId, ModelFrame frame) {
             this.modelId = modelId;
@@ -67,13 +69,24 @@ final class ModelMirror {
     }
 
     static final int MAX_MARKS_PER_SERVER = 8192, MAX_SERVERS = 256, OPS_PER_SECOND = 6000;
+    static final int MAX_BONE_LINKS_PER_SERVER = 65_536;
+    static final int BYTES_PER_SECOND = 512 * 1024;
 
     private static final long LEASE_MILLIS = 65_000, PUBLISHER_LEASE_MILLIS = 15_000;
     private static final int REVISION_WINDOW = 65_536;
     private static final class Publisher {
-        long epoch, latest, floor, lastState;
+        long epoch, latest, floor, lastState, lastSeen;
         final java.util.NavigableSet<Long> received = new java.util.TreeSet<>();
         final Map<UUID, Long> revisions = new HashMap<>();
+    }
+
+    private static final class Window {
+        final long started;
+        int ops, bytes;
+
+        Window(long started) {
+            this.started = started;
+        }
     }
 
     private final Map<String, Publisher> publishers = new HashMap<>();
@@ -85,7 +98,8 @@ final class ModelMirror {
     private final LongSupplier clock;
     private final long started;
     private final Map<String, Map<UUID, Mark>> marks = new ConcurrentHashMap<>();
-    private final Map<String, long[]> windows = new ConcurrentHashMap<>();
+    private final Map<String, Window> windows = new HashMap<>();
+    private final Map<String, Integer> boneCounts = new HashMap<>();
     private final Map<String, Integer> refusals = new ConcurrentHashMap<>();
     private volatile long applied, dropped;
 
@@ -101,6 +115,7 @@ final class ModelMirror {
     synchronized boolean apply(String server, ModelWire.State state, long signedAt) {
         String scope = server.toLowerCase(java.util.Locale.ROOT);
         if (signedAt < started || state.epoch() > signedAt || (!publishers.containsKey(scope) && publishers.size() >= MAX_SERVERS)) return false;
+        if (!allowOps(scope, state.ops().size())) return false;
         Publisher publisher = publishers.computeIfAbsent(scope, ignored -> new Publisher());
         if (state.epoch() < publisher.epoch) return false;
         if (state.epoch() > publisher.epoch) {
@@ -111,6 +126,7 @@ final class ModelMirror {
         }
         long revision = state.revision();
         if (revision <= publisher.floor || !publisher.received.add(revision)) return false;
+        publisher.lastSeen = clock.getAsLong();
         publisher.latest = Math.max(publisher.latest, revision);
         long floor = Math.max(publisher.floor, publisher.latest - REVISION_WINDOW);
         if (floor > publisher.floor) {
@@ -156,7 +172,7 @@ final class ModelMirror {
             long cutoff = publisher.floor;
             publisher.revisions.values().removeIf(value -> value <= cutoff);
         }
-        if (ops.isEmpty() || !apply(scope, ops)) return false;
+        if (ops.isEmpty() || !applyOps(scope, ops)) return false;
         publisher.lastState = clock.getAsLong();
         return true;
     }
@@ -176,12 +192,16 @@ final class ModelMirror {
 
     synchronized void expire() {
         long now = clock.getAsLong();
+        windows.values().removeIf(window -> now - window.started >= 1000);
         publishers.forEach((scope, publisher) -> {
             if (marks.containsKey(scope) && now - publisher.lastState > PUBLISHER_LEASE_MILLIS) clear(scope);
         });
+        // Keep replay history until all messages signed during the previous activity have expired.
+        publishers.values().removeIf(publisher -> now - publisher.lastSeen > 2 * PackChannel.MAX_AGE_MILLIS);
         marks.forEach((scope, table) -> table.entrySet().removeIf(entry -> {
             Mark mark = entry.getValue();
             if (now - mark.renewed <= LEASE_MILLIS) return false;
+            changeBoneCount(scope, -mark.boneCount);
             target.unmark(scope, entry.getKey(), mark.javaId);
             return true;
         }));
@@ -190,18 +210,39 @@ final class ModelMirror {
     /** Applies a decoded body from {@code server}; false when it was dropped for exceeding the rate limit. */
     synchronized boolean apply(String server, List<ModelWire.Op> ops) {
         String scope = server.toLowerCase(java.util.Locale.ROOT);
+        return allowOps(scope, ops.size()) && applyOps(scope, ops);
+    }
+
+    synchronized boolean admitBytes(String server, int bytes) {
+        Window window = window(server.toLowerCase(java.util.Locale.ROOT));
+        if (window == null || bytes > BYTES_PER_SECOND - window.bytes) return false;
+        window.bytes += bytes;
+        return true;
+    }
+
+    private Window window(String scope) {
+        long now = clock.getAsLong();
+        Window window = windows.get(scope);
+        if (window != null && now - window.started < 1000) return window;
+        if (window == null && windows.size() >= MAX_SERVERS) return null;
+        Window next = new Window(now);
+        windows.put(scope, next);
+        return next;
+    }
+
+    private boolean allowOps(String scope, int ops) {
+        Window window = window(scope);
+        if (window != null && ops <= OPS_PER_SECOND - window.ops) {
+            window.ops += ops;
+            return true;
+        }
+        dropped += ops;
+        return false;
+    }
+
+    private boolean applyOps(String scope, List<ModelWire.Op> ops) {
         if (!marks.containsKey(scope) && marks.size() >= MAX_SERVERS) return false;
         long now = clock.getAsLong();
-        long[] window = windows.computeIfAbsent(scope, s -> new long[]{now, 0});
-        if (now - window[0] >= 1000) {
-            window[0] = now;
-            window[1] = 0;
-        }
-        window[1] += ops.size();
-        if (window[1] > OPS_PER_SECOND) {
-            dropped += ops.size();
-            return false;
-        }
         Map<UUID, Mark> table = marks.computeIfAbsent(scope, s -> new ConcurrentHashMap<>());
         for (ModelWire.Op op : ops) {
             switch (op) {
@@ -209,6 +250,7 @@ final class ModelMirror {
                 case ModelWire.Reset ignored -> {
                     restoreDisplays(scope, table);
                     table.clear();
+                    boneCounts.remove(scope);
                     target.clear(scope);
                 }
                 case ModelWire.Mark m -> {
@@ -218,7 +260,7 @@ final class ModelMirror {
                         refusals.merge(why, 1, Integer::sum);
                         refused.accept(new Refusal(scope, why, m.modelId()));
                         // A mark that was shown before and is refused now (a different model on the entity) stops being one.
-                        Mark old = table.remove(m.uuid());
+                        Mark old = remove(scope, table, m.uuid());
                         if (old != null) target.unmark(scope, m.uuid(), old.javaId);
                         continue;
                     }
@@ -228,8 +270,15 @@ final class ModelMirror {
                         continue;
                     }
                     Mark old = table.get(m.uuid());
-                    if (old != null && !old.modelId.equals(m.modelId())) target.unmark(scope, m.uuid(), old.javaId);
                     Mark mark = new Mark(m.modelId(), m.javaId(), m.frame());
+                    if (old != null) {
+                        if (old.modelId.equals(m.modelId()) && old.javaId == m.javaId()) {
+                            mark.boneCount = old.boneCount;
+                        } else {
+                            changeBoneCount(scope, -old.boneCount);
+                            target.unmark(scope, m.uuid(), old.javaId);
+                        }
+                    }
                     mark.renewed = now;
                     table.put(m.uuid(), mark);
                     target.mark(scope, m.uuid(), m.modelId(), m.provider(), m.key(), mark.frame());
@@ -248,14 +297,24 @@ final class ModelMirror {
                     target.update(scope, mark.javaId, f.uuid(), mark.frame(), f.full());
                 }
                 case ModelWire.Bones b -> {
-                    if (table.containsKey(b.uuid())) target.bones(scope, b.uuid(), b.ids());
+                    Mark mark = table.get(b.uuid());
+                    if (mark == null) continue;
+                    int delta = b.ids().size() - mark.boneCount;
+                    if (delta > MAX_BONE_LINKS_PER_SERVER - boneCounts.getOrDefault(scope, 0)) {
+                        refusals.merge("bone-budget", 1, Integer::sum);
+                        refused.accept(new Refusal(scope, "bone-budget", mark.modelId));
+                        continue;
+                    }
+                    changeBoneCount(scope, delta);
+                    mark.boneCount = b.ids().size();
+                    target.bones(scope, b.uuid(), b.ids());
                 }
                 case ModelWire.Unmark u -> {
-                    Mark old = table.remove(u.uuid());
+                    Mark old = remove(scope, table, u.uuid());
                     if (old != null) target.unmark(scope, u.uuid(), old.javaId);
                 }
                 case ModelWire.Forget f -> {
-                    if (table.remove(f.uuid()) != null) target.forget(scope, f.uuid());
+                    if (remove(scope, table, f.uuid()) != null) target.forget(scope, f.uuid());
                 }
                 case ModelWire.Reveal r -> {
                     if (table.containsKey(r.uuid())) target.reveal(scope, r.uuid());
@@ -270,10 +329,23 @@ final class ModelMirror {
     synchronized int clear(String server) {
         String scope = server.toLowerCase(java.util.Locale.ROOT);
         Map<UUID, Mark> table = marks.remove(scope);
-        windows.remove(scope);
+        boneCounts.remove(scope);
         restoreDisplays(scope, table);
         int n = target.clear(scope);
         return Math.max(n, table == null ? 0 : table.size());
+    }
+
+    private Mark remove(String scope, Map<UUID, Mark> table, UUID uuid) {
+        Mark old = table.remove(uuid);
+        if (old != null) changeBoneCount(scope, -old.boneCount);
+        return old;
+    }
+
+    private void changeBoneCount(String scope, int delta) {
+        if (delta == 0) return;
+        int total = boneCounts.getOrDefault(scope, 0) + delta;
+        if (total == 0) boneCounts.remove(scope);
+        else boneCounts.put(scope, total);
     }
 
     private void restoreDisplays(String scope, Map<UUID, Mark> table) {
