@@ -1366,7 +1366,7 @@ public final class TwilightPlugin extends JavaPlugin {
     }
 
     void send(CommandSender sender, String message) {
-        scheduler.execute(() -> sender.sendMessage("Ã‚Â§5[Twilight] Ã‚Â§f" + message));
+        scheduler.execute(() -> sender.sendMessage("\u00a75[Twilight] \u00a7f" + message));
     }
 
     /**
@@ -1412,7 +1412,7 @@ public final class TwilightPlugin extends JavaPlugin {
         getLogger().warning(restartNotice());
         scheduler.execute(() -> {
             for (org.bukkit.entity.Player online : Bukkit.getOnlinePlayers()) {
-                if (online.hasPermission("twilight.admin")) online.sendMessage("Ã‚Â§5[Twilight] Ã‚Â§f" + restartNotice());
+                if (online.hasPermission("twilight.admin")) online.sendMessage("\u00a75[Twilight] \u00a7f" + restartNotice());
             }
         });
         if (first && automatic) scheduler.delayed(this::restartIfEmpty, 600L);
@@ -1596,7 +1596,7 @@ public final class TwilightPlugin extends JavaPlugin {
             org.bukkit.entity.Player joined = event.getPlayer();
             if (restartPendingSince != 0 && joined.hasPermission("twilight.admin")) {
                 scheduler.delayed(() -> {
-                    if (joined.isOnline()) joined.sendMessage("Ã‚Â§5[Twilight] Ã‚Â§f" + restartNotice());
+                    if (joined.isOnline()) joined.sendMessage("\u00a75[Twilight] \u00a7f" + restartNotice());
                 }, 70L);
             }
             var check = updates;
