@@ -32,4 +32,15 @@ class EntityModelCatalogPendingTest {
         assertEquals(1, EntityModelCatalog.parse(manifest("twilight:m_abc", 1023)).missingFrom(registered, Set.of("twilight:m_abc")));
         assertEquals(1, registered.missingFrom(registered, Set.of()));
     }
+
+    @Test void mergingKeepsBothSetsAndTheNewerModelWins() throws IOException {
+        var served = EntityModelCatalog.parse(manifest("twilight:m_abc", 255));
+        var newer = EntityModelCatalog.parse(manifest("twilight:m_abc", 1023));
+        var merged = served.with(newer);
+        assertEquals(1023, merged.byId("twilight:m_abc").properties().getFirst().max());
+        var other = served.with(EntityModelCatalog.parse(manifest("twilight:m_new", 255)));
+        assertEquals(Set.of("twilight:m_abc", "twilight:m_new"), other.models().keySet());
+        assertEquals(Set.of("bettermodel/bear.bbmodel"), other.listedSources());
+        assertEquals(2, other.byKey("bear").size());
+    }
 }

@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 
@@ -41,7 +42,7 @@ public final class EntityModelCatalog {
         return missing;
     }
 
-    public static final EntityModelCatalog EMPTY = new EntityModelCatalog(Map.of(), Map.of());
+    public static final EntityModelCatalog EMPTY = new EntityModelCatalog(Map.of(), Map.of(), Set.of());
     private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
     private static final Pattern TAG = Pattern.compile("^(hi|h|p|sp|tag|mtag|ptag|g|l|b|ob|ih|ir|il|seg|segf|tl|tlf)(\\[[^\\]]*\\])?_");
 
@@ -76,10 +77,26 @@ public final class EntityModelCatalog {
 
     private final Map<String, Model> byId;
     private final Map<String, List<Model>> byKey;
+    private final Set<String> listed;
 
-    private EntityModelCatalog(Map<String, Model> byId, Map<String, List<Model>> byKey) {
+    private EntityModelCatalog(Map<String, Model> byId, Map<String, List<Model>> byKey, Set<String> listed) {
         this.byId = byId;
         this.byKey = byKey;
+        this.listed = listed;
+    }
+
+    /** Every model source the manifest lists, entity or display (what a later build does not need to convert again). */
+    public Set<String> listedSources() { return listed; }
+
+    /** This catalog with the models of {@code newer} added; for an id both have, the newer one wins. */
+    public EntityModelCatalog with(EntityModelCatalog newer) {
+        Map<String, Model> models = new LinkedHashMap<>(byId);
+        models.putAll(newer.byId);
+        Map<String, List<Model>> keys = new LinkedHashMap<>();
+        for (Model model : models.values()) keys.computeIfAbsent(model.key(), k -> new ArrayList<>()).add(model);
+        Set<String> all = new java.util.LinkedHashSet<>(listed);
+        all.addAll(newer.listed);
+        return new EntityModelCatalog(Map.copyOf(models), Map.copyOf(keys), Set.copyOf(all));
     }
 
     public boolean isEmpty() { return byId.isEmpty(); }
@@ -115,11 +132,13 @@ public final class EntityModelCatalog {
     public static EntityModelCatalog parse(String json) throws IOException {
         Map<String, Model> models = new LinkedHashMap<>();
         Map<String, List<Model>> keys = new LinkedHashMap<>();
+        Set<String> listed = new java.util.LinkedHashSet<>();
         try {
             JsonArray array = JsonParser.parseString(json).getAsJsonObject().getAsJsonArray("models");
             for (JsonElement element : array) {
                 if (models.size() >= MAX_MODELS) break;
                 JsonObject o = element.getAsJsonObject();
+                if (string(o, "source") != null && listed.size() < MAX_MODELS * 4) listed.add(string(o, "source"));
                 if (!"entity".equals(string(o, "mode"))) continue;
                 Model model = model(o);
                 if (model == null || models.containsKey(model.id)) continue;
@@ -129,7 +148,7 @@ public final class EntityModelCatalog {
         } catch (RuntimeException malformed) {
             throw new IOException("Malformed entity model manifest: " + malformed.getMessage(), malformed);
         }
-        return new EntityModelCatalog(Map.copyOf(models), Map.copyOf(keys));
+        return new EntityModelCatalog(Map.copyOf(models), Map.copyOf(keys), Set.copyOf(listed));
     }
 
     private static Model model(JsonObject o) {

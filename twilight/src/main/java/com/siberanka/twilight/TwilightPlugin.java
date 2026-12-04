@@ -246,10 +246,11 @@ public final class TwilightPlugin extends JavaPlugin {
     private void startEntityModels() {
         if (config.modelsRender().equals("display")) return;
         try {
-            var catalog = com.siberanka.twilight.integration.model.EntityModelCatalog.read(servedPack());
+            var catalog = earlyEntityCatalog(com.siberanka.twilight.integration.model.EntityModelCatalog.read(servedPack()));
             if (catalog.isEmpty()) {
                 entityModelStatus = "display mode (the served pack contains no entity models)";
-                getLogger().info("Entity models: the served pack has none yet (build with models.render auto or entity, then restart once).");
+                getLogger().info("Entity models: the served pack has none yet and the model folders hold no model that converts "
+                        + "(build with models.render auto or entity, then restart once).");
                 return;
             }
             if (com.siberanka.twilight.integration.model.EntityModelRuntime.isFolia()
@@ -285,6 +286,34 @@ public final class TwilightPlugin extends JavaPlugin {
         } catch (Exception | LinkageError failure) {
             entityModelStatus = "display mode (local Geyser integration could not start)";
             getLogger().log(Level.WARNING, "Entity models are unavailable; models stay in display mode.", failure);
+        }
+    }
+
+    /**
+     * The catalog Geyser defines its entities from: the served pack's, plus the models of the model folders that are new or
+     * changed since that pack was written (Geyser starts before this start's build finishes, see {@link
+     * com.siberanka.twilight.compiler.entity.EarlyEntityCatalog}). Never throws; on any problem the served catalog stays.
+     */
+    private com.siberanka.twilight.integration.model.EntityModelCatalog earlyEntityCatalog(
+            com.siberanka.twilight.integration.model.EntityModelCatalog served) {
+        try {
+            java.nio.file.Path pack = servedPack();
+            long since = java.nio.file.Files.isRegularFile(pack) ? java.nio.file.Files.getLastModifiedTime(pack).toMillis() : 0L;
+            var early = com.siberanka.twilight.compiler.entity.EarlyEntityCatalog.read(serverRoot.resolve("plugins"),
+                    provider -> !config.sourceMode(provider).equals("off"), served, since, config.maximumSourceBytes(),
+                    java.util.concurrent.TimeUnit.SECONDS.toNanos(20));
+            if (early.converted() > 0) {
+                getLogger().info("Entity models: " + early.converted() + " model(s) are new or changed since the last build; Geyser gets "
+                        + "their entities now, the pack with their resources follows with this start's build.");
+            }
+            if (early.unfinished() > 0) {
+                getLogger().warning("Entity models: " + early.unfinished() + " model file(s) were not read in time or are too large; "
+                        + "they become entities after the build and one more restart.");
+            }
+            return early.catalog();
+        } catch (java.io.IOException | RuntimeException failure) {
+            getLogger().log(Level.FINE, "Entity models could not be read from the model folders", failure);
+            return served;
         }
     }
 
@@ -486,8 +515,13 @@ public final class TwilightPlugin extends JavaPlugin {
             if (config.sendPackToBedrock()) {
                 try {
                     if (com.siberanka.twilight.integration.display.DisplayIndex.legacy(servedPack())) {
-                        getLogger().warning("The deployed Twilight pack uses an older display contract. Restart with automatic pack building enabled, "
-                                + "or rebuild and deploy it manually, then reconnect Bedrock players with the updated pack.");
+                        if (config.autoBuildOnStartup()) {
+                            getLogger().info("The deployed Twilight pack uses an older display contract; the build after this start replaces it. "
+                                    + "Bedrock players see model bones in the old pack only after that build and a reconnect.");
+                        } else {
+                            getLogger().warning("The deployed Twilight pack uses an older display contract. Restart with automatic pack building enabled, "
+                                    + "or rebuild and deploy it manually, then reconnect Bedrock players with the updated pack.");
+                        }
                     }
                     livePacks = com.siberanka.twilight.integration.pack.LivePacks.start(this, servedPack(),
                             getDataFolder().toPath().resolve("live-packs"), getLogger());
