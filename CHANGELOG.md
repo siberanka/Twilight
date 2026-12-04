@@ -4,56 +4,72 @@
 
 All notable changes in Twilight are documented here.
 
-## 1.0.2 (unreleased)
+## 1.0.2
 
-- Item displays (the default render mode) no longer overload Geyser in crowds of models. Every ModelEngine or BetterModel
-  bone is a display, about 25 per model, and each update used to be translated at once on the Bedrock player's Geyser thread;
-  with many models that thread fell behind, its client ticks went out in bursts and ViaVersion's packet limiter kicked the
-  player ("You are sending too many packets!"). Display updates now go through a per-session queue: only the changed
-  properties are sent, updates of one display merge, far displays update every 2nd to 8th tick (nearest first, with the
-  interpolation stretched so motion stays smooth) and at most 300 updates are sent per tick (`-Dtwilight.display.budget=N`).
-- Item displays are tinted: the dye colour of the displayed item (`dyed_color`, or the first colour of the custom model
-  data) is drawn as an overlay, which covers ModelEngine and BetterModel bone tints, damage flashes and BetterModel 3.3
-  per-stack dye. Java multiplies the texture by the colour and Bedrock can only mix a colour in, so the same colour reads
-  brighter on Bedrock (known limit). The pack gets the new `twilight:tint` entity property.
-- Experimental, off by default: entity models. New setting `models.render` (`display` default, `entity`, `auto`). With
-  `entity` or `auto` the build converts every ModelEngine blueprint and BetterModel model it can into the resources of one
-  Bedrock custom entity (geometry in one atlas, one animation per source animation, once/hold animations through animation
-  controllers, bone visibility and tint by entity properties, head bones following the look direction) and lists them with
-  their property layout in `twilight/entity-models.json`. Models with item bones (`i_`), player limbs (`p_`), ghost bones
-  (`g_`), sub-hitboxes (`b_`, `ob_`) or IK/segment bones, or beyond Bedrock's limits (32 properties, 4096 px atlas), stay
-  display models with one reason each. Bone tags follow ModelEngine R4 and BetterModel: `p_` is a passenger seat (metadata, not a
-  fallback), item bones are `ih_`/`ir_`/`il_`, player limbs `phead_`/`prarm_`/..., segments `seg_`/`tl_`. BetterModel bones hidden in the blueprint
-  start hidden (ModelEngine ignores that flag). Runtime for ModelEngine models with Geyser on the same server: the model's hitbox entity becomes the Bedrock
-  entity, its state (animations, bone visibility and tint, damage flash, scale, hitbox, head and body rotation) is sent as
-  diffed property updates, its bone displays are hidden for those players, and models fall back to display mode (and back) when
-  they gain several models or a manual animator. `/twilight diagnose` lists them. Entity-mode models are marked before any Bedrock player is near and their bone displays are not created for Bedrock players, which removed the packet bursts that ViaVersion's limiter kicked Bedrock players for in scenes with ~90 models; a dead model plays its death animation until ModelEngine removes it. BetterModel 3.3.x and 3.4.x models work the same way (their base entity is the carrier, bone displays are linked by the ids the tracker reports); dummy trackers, proxies and mounts stay
-  display models in this step. Tested on ModelEngine and BetterModel models of real servers: 304 of 374 convert fully.
-- Experimental: entity models now also work when Geyser runs on Velocity or BungeeCord (`models.render: entity` or `auto` on the
-  backends, `bedrock.entity-models: true` on the proxy, the default). The backend sends the model state (animations, bone
-  visibility and tint, scale, hitbox, head and body rotation, only the changes) to twilight-proxy over the signed plugin-message
-  channel, only for Bedrock players the proxy can show entity models to, with the same diffing and batching as on a direct
-  Geyser (at most 96 operations per message, 6 messages per flush, 192 KiB/s). The proxy registers the definitions of all
-  backends once, when its Geyser starts (persisted in `entity-model-pool.json`); a changed set needs one proxy restart, like
-  custom items, and until then those models stay item displays with one log line and a line in `/twilightproxy diagnose`.
-  Model ids now include the Bedrock property layout, so two backends with different blueprints at the same path never share an
-  id (state is kept per backend). A model the proxy cannot show, a Java player, a missing pack or an unsigned or malformed
-  message falls back to display mode (never invisible or doubled, logged once per reason), the state of a backend is cleared
-  when a player switches server (with or without transfer) and when its last Bedrock viewer leaves.
-  Marks are repeated every 30 seconds, so a proxy that restarted while a backend kept running learns that backend's models
-  within half a minute instead of keeping them in display mode until the backend restarts too.
-- Bedrock players no longer get stuck on the old world when they leave a world with many item displays (a switch between
-  servers behind a proxy, or a dimension change). The Bedrock client builds the whole geometry and the pose script of every
-  display entity again when it leaves a world, and with about 2,000 displays that took minutes (up to 6 GB of memory, the old
-  world still drawn). Display sheets now hold 4 parts instead of 64 and the pose is sent as 12 numbers (translation, scale
-  and the two rotations as Euler angles) that the client only interpolates linearly, so its script is less than half of the
-  former size. Measured on the Bedrock client: leaving a world with 2,000 displays takes about 20 seconds (was never within
-  5 minutes), a scene with 57 BetterModel models about 40 to 75 seconds (was over 150 seconds), memory stays near 1.7 GB, and
-  three switches each way on Velocity and BungeeCord showed the right world every time.
-- Recipes that cannot be read from a data pack or plugin (for example a recipe without a result item) are reported once as
-  an information line naming the recipe, instead of a warning that looked like a Twilight problem.
-- A server that is used directly (not behind a proxy) no longer reports a TwilightProxy remembered from an earlier run
-  (`proxy-features.properties`, kept 30 days).
+### Highlights
+
+- ModelEngine and BetterModel models can render as animated Bedrock entities with Geyser 2.11.3 or newer.
+  New installs use `models.render: auto`. Existing values are preserved, and older configs missing the key
+  keep `display`. A player gets a model entity only when their session's pack contains that model.
+- In Bedrock client tests, leaving a world with 57 BetterModel models took about 13–18 seconds in entity mode,
+  down from over 150 seconds in earlier display-mode tests. Leaving a world with 2,000 item displays took
+  18–20 seconds, down from 150–300 seconds.
+
+### Added
+
+- Entity mode works with local Geyser and with twilight-proxy on Velocity and BungeeCord
+  (`bedrock.entity-models: true` by default). ModelEngine entity tracking supports Folia's entity and region
+  schedulers. See the [compatibility matrix](docs/COMPATIBILITY.md) for validation coverage.
+- Build summaries give per-model display fallback reasons. `/twilight diagnose` and `/twilightproxy diagnose`
+  show runtime model status and ModelEngine interaction diagnostics.
+- Java `.mcmeta` texture animation and detection of conflicts with other Bedrock content tools are included
+  from the prerelease. Configure them with `generation.animated-textures` and `integrations.conflicts`.
+
+### Changed
+
+- Display contract v3 reduces client work when leaving heavy scenes. Item-display updates are merged and
+  budgeted per session, with nearer displays prioritised and only changed properties sent.
+- Item displays use item dye colours for bone tints and damage flashes. Java multiplies the texture by the
+  tint, while Bedrock mixes it in as an overlay, so the same tint can look brighter on Bedrock.
+
+### Fixed
+
+- Fixed Bedrock attacks and right clicks that could miss ModelEngine models at close range or when aiming
+  low in 1.0.2-pre.1. ModelEngine ignored clicks that landed on its bone displays or packet-only pivots.
+  Clicks on those entities and the base entity now reach the
+  model's hitbox in entity and display modes, including restored models, Folia and Velocity or BungeeCord
+  with twilight-proxy. Proxy and backend negotiate the routing capability so older peers keep working.
+- ItemsAdder's `output/generated.zip` no longer stops a pack build when its ZIP headers declare incorrect
+  entry sizes.
+- BetterModel models on living entities no longer turn twice with their carrier. The dismount hint is
+  translated for every supported Bedrock locale.
+- Existing models are discovered after startup and reload. BetterModel carrier lookup avoids unsafe
+  off-thread access. Proxy switches clear model entities from the previous backend.
+- Fixed model reconciliation with relocated Geyser classes on Velocity and misleading proxy rate-limit
+  warnings for ignored updates.
+- HTTP pack links work across differing game and download addresses, including NAT and NetherNet, when
+  `pack-host.require-player-address: false` is set.
+- Skipped recipes are logged once at info level with the recipe identifier. Direct servers no longer report
+  a remembered proxy. The Twilight chat and console prefix displays its section sign correctly.
+
+### Security
+
+- The signed model channel enforces per-backend traffic and retained-state budgets and checks replay and
+  update ordering. Queued Geyser work is bounded per session, including for slow clients.
+- Pack hosting tightens request and connection limits. Resource ingestion checks archive, image, animation
+  and model limits before expensive processing.
+- Each source ZIP entry read counts once toward the archive's expanded `generation.maximum-source-bytes`
+  budget, with a 128 MiB expanded ceiling per entry. Entries outside `assets/` and `data/` are not decompressed. The
+  proxy pack manifest check and vanilla asset cache also enforce their limits on actual expanded bytes.
+
+### Upgrade notes
+
+- Rebuild the Bedrock pack for display contract v3. On a proxy network, update Twilight on the backends and
+  twilight-proxy on the proxy, then publish the rebuilt backend packs.
+- Geyser registers new or changed entity models from published packs at startup, like custom items. Restart
+  the server after the build, or the proxy after it receives the packs. Affected models use displays until
+  registration. `geyser.restart-for-item-changes: when-empty` covers local entity models and
+  `item-mappings.restart: when-empty` covers the proxy.
 
 ## 1.0.2-pre.1 - 2026-11-28
 
@@ -305,57 +321,76 @@ First public beta of Twilight and twilight-proxy.
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
 
-#### 1.0.2 (yayınlanmadı)
+#### 1.0.2
 
-- Eşya görüntüleri (varsayılan çizim kipi) artık kalabalık model sahnelerinde Geyser'ı aşırı yüklemiyor. Her ModelEngine veya
-  BetterModel kemiği bir görüntüdür (model başına yaklaşık 25) ve her güncelleme eskiden hemen Bedrock oyuncusunun Geyser
-  iş parçacığında çevriliyordu; çok modelde o iş parçacığı geride kalıyor, istemci tikleri yığınlar halinde çıkıyor ve
-  ViaVersion'ın paket sınırlayıcısı oyuncuyu atıyordu ("You are sending too many packets!"). Görüntü güncellemeleri artık oturum
-  başına bir kuyruktan geçer: yalnızca değişen özellikler gönderilir, bir görüntünün güncellemeleri birleşir, uzak görüntüler
-  2 ile 8 tikte bir güncellenir (en yakın önce; hareket akıcı kalsın diye ara değerleme uzatılır) ve tik başına en fazla 300
-  güncelleme gönderilir (`-Dtwilight.display.budget=N`).
-- Eşya görüntüleri renklendirilir: gösterilen eşyanın boya rengi (`dyed_color`, yoksa özel model verisinin ilk rengi) bir
-  katman olarak çizilir; ModelEngine ve BetterModel kemik renkleri, hasar parlaması ve BetterModel 3.3'ün eşya başına boyası
-  bu kapsamdadır. Java dokuyu renkle çarpar, Bedrock yalnızca renk karıştırabilir; aynı renk Bedrock'ta daha açık görünür
-  (bilinen sınır). Pakete yeni `twilight:tint` varlık özelliği eklenir.
-- Deneysel, varsayılan olarak kapalı: varlık modelleri. Yeni ayar `models.render` (`display` varsayılan, `entity`, `auto`).
-  `entity` veya `auto` ile derleme, dönüştürebildiği her ModelEngine planını ve BetterModel modelini tek bir Bedrock özel
-  varlığının kaynaklarına çevirir (tek atlasta geometri, kaynak animasyon başına bir animasyon, bir kez/tut animasyonları
-  animasyon denetleyicileriyle, kemik görünürlüğü ve renk varlık özellikleriyle, bakış yönünü izleyen kafa kemikleri) ve
-  özellik düzeniyle birlikte `twilight/entity-models.json` içinde listeler. Eşya kemiği (`ih_`/`ir_`/`il_`), oyuncu uzvu (`phead_`...),
-  parça kemiği (`seg_`), alt isabet kutusu (`b_`, `ob_`) veya IK/parça kemiği olan ya da Bedrock sınırlarını aşan modeller (32 özellik,
-  4096 piksel atlas) birer nedenle görüntü modeli olarak kalır. Kemik etiketleri ModelEngine R4 ve BetterModel'i izler: `p_` yolcu
-  koltuğudur (üst veri, geri dönüş nedeni değil). Planda gizli BetterModel kemikleri gizli başlar (ModelEngine bu bayrağı yok sayar). Geyser ile aynı sunucudaki ModelEngine modelleri
-  için çalışma zamanı: modelin isabet kutusu varlığı Bedrock varlığı olur, durumu (animasyonlar, kemik görünürlüğü ve rengi, hasar
-  parlaması, ölçek, isabet kutusu, kafa ve gövde dönüşü) farkları alınmış özellik güncellemeleri olarak gönderilir, kemik görüntüleri o
-  oyuncular için gizlenir; birden çok model ya da elle animatör olunca model görüntü moduna (ve geri) geçer. `/twilight diagnose`
-  bunları listeler. Varlık kipindeki modeller, yakında hiçbir Bedrock oyuncusu yokken işaretlenir ve kemik görüntüleri Bedrock oyuncuları için oluşturulmaz; bu, yaklaşık 90 modelli sahnelerde ViaVersion sınırlayıcısının Bedrock oyuncularını attığı paket patlamalarını ortadan kaldırdı; ölen model, ModelEngine kaldırana kadar ölüm animasyonunu oynar. BetterModel 3.3.x ve 3.4.x modelleri aynı şekilde çalışır (temel varlıkları taşıyıcıdır, kemik görüntüleri izleyicinin bildirdiği kimliklerle bağlanır); sahte izleyiciler, vekil sunucular ve binekler bu adımda görüntü modeli olarak kalır. Gerçek sunucuların
-  ModelEngine ve BetterModel modelleriyle denendi: 374 modelin 304'ü tam dönüşür.
-- Deneysel: varlık modelleri artık Geyser'ın Velocity veya BungeeCord üzerinde çalıştığı kurulumlarda da çalışır (arka uçlarda
-  `models.render: entity` veya `auto`, vekilde varsayılan olan `bedrock.entity-models: true`). Arka uç, model durumunu (animasyonlar,
-  kemik görünürlüğü ve rengi, ölçek, isabet kutusu, kafa ve gövde dönüşü; yalnızca değişenler) imzalı eklenti-mesajı kanalı
-  üzerinden twilight-proxy'ye gönderir; yalnızca vekilin varlık modeli gösterebildiği Bedrock oyuncuları için, doğrudan Geyser'daki
-  ile aynı fark alma ve gruplama ile (mesaj başına en fazla 96 işlem, akıtma başına 6 mesaj, 192 KiB/sn). Vekil, tüm arka uçların
-  tanımlarını Geyser'ı başlarken bir kez kaydeder (`entity-model-pool.json` içinde saklanır); küme değişirse eşyalardaki gibi bir
-  vekil yeniden başlatması gerekir ve o zamana dek bu modeller eşya görüntüsü olarak kalır (bir günlük satırı ve
-  `/twilightproxy diagnose` içinde bir satır). Model kimlikleri artık Bedrock özellik düzenini de içerir; aynı yolda farklı plana
-  sahip iki arka uç hiç aynı kimliği paylaşmaz (durum arka uç başına tutulur). Vekilin gösteremediği model, Java oyuncusu, eksik paket
-  veya imzasız ya da bozuk mesaj görüntü moduna düşer (asla görünmez ya da çift olmaz, neden başına bir kez günlüklenir); oyuncu sunucu
-  değiştirince (aktarmalı veya aktarmasız) ve son Bedrock izleyicisi ayrılınca arka ucun durumu temizlenir.
-  İşaretler 30 saniyede bir yinelenir; arka uç çalışırken yeniden başlayan bir proxy, o arka ucun modellerini arka uç da yeniden
-  başlayana kadar görüntü modunda tutmak yerine yarım dakika içinde öğrenir.
-- Bedrock oyuncuları, çok sayıda eşya görüntüsü olan bir dünyadan çıkarken (vekil arkasında sunucu değişimi veya boyut
-  değişimi) artık eski dünyada takılı kalmıyor. Bedrock istemcisi bir dünyadan çıkarken her görüntü varlığının tüm
-  geometrisini ve poz betiğini yeniden kurar; yaklaşık 2.000 görüntüyle bu dakikalar sürüyordu (6 GB'a kadar bellek, eski
-  dünya hâlâ çiziliyordu). Görüntü sayfaları artık 64 yerine 4 parça taşıyor ve poz, istemcinin yalnızca doğrusal
-  ara değerlediği 12 sayı olarak (öteleme, ölçek ve iki dönüş Euler açısı olarak) gönderiliyor; betik eski boyutunun
-  yarısından az. Bedrock istemcisinde ölçüldü: 2.000 görüntülü bir dünyadan çıkmak yaklaşık 20 saniye (eskiden 5 dakikada
-  bile bitmiyordu), 57 BetterModel modelli bir sahne yaklaşık 40 ile 75 saniye (eskiden 150 saniyenin üzerinde), bellek
-  1,7 GB civarında kalıyor ve Velocity ile BungeeCord'da her yöne üç geçiş her seferinde doğru dünyayı gösterdi.
-- Bir veri paketinden veya eklentiden okunamayan tarifler (örneğin sonuç eşyası olmayan bir tarif) artık Twilight
-  sorunu gibi görünen bir uyarı yerine, tarifin adını veren tek bir bilgi satırı olarak bildirilir.
-- Doğrudan kullanılan (vekil arkasında olmayan) bir sunucu, önceki bir çalıştırmadan hatırlanan TwilightProxy'yi
-  (`proxy-features.properties`, 30 gün saklanır) artık bildirmez.
+##### Öne çıkanlar
+
+- ModelEngine ve BetterModel modelleri Geyser 2.11.3 veya üstünde animasyonlu Bedrock varlıkları olarak
+  gösterilebilir. Yeni kurulumlar `models.render: auto` kullanır. Mevcut değer korunur, anahtarın bulunmadığı
+  eski yapılandırmalara `display` eklenir. Oyuncu modeli ancak oturumunun paketinde varsa varlık olarak görür.
+- Bedrock istemcisiyle yapılan testlerde 57 BetterModel modeli olan bir dünyadan çıkış, varlık modunda yaklaşık
+  13–18 saniye sürdü. Eski görüntü modu testlerinde bu süre 150 saniyeyi aşıyordu. 2.000 eşya görüntüsü olan bir
+  dünyadan çıkış 18–20 saniye sürdü. Önceki testlerde 150–300 saniye sürüyordu.
+
+##### Eklenenler
+
+- Varlık modu, yerel Geyser ile ve Velocity ya da BungeeCord üzerinde twilight-proxy ile çalışır
+  (`bedrock.entity-models: true` varsayılandır). ModelEngine varlık takibi Folia'nın varlık ve bölge
+  zamanlayıcılarını destekler. Doğrulama kapsamı için [uyumluluk tablosuna](docs/COMPATIBILITY.md#türkçe) bakın.
+- Derleme özetleri her modelin görüntü moduna geçme nedenini bildirir. `/twilight diagnose` ve
+  `/twilightproxy diagnose` çalışma anındaki model durumunu ve ModelEngine etkileşim tanılamasını gösterir.
+- Ön sürümde gelen Java `.mcmeta` doku animasyonları ve diğer Bedrock içerik araçlarıyla çakışma algılama
+  bu sürüme dahil edildi. Bunları `generation.animated-textures` ve `integrations.conflicts` ile ayarlayabilirsiniz.
+
+##### Değişenler
+
+- Görüntü sözleşmesi v3, yoğun sahnelerden çıkarken istemcinin iş yükünü azaltır. Eşya görüntüsü güncellemeleri
+  oturum başına birleştirilip sınırlandırılır. Yakındaki görüntülere öncelik verilir ve yalnızca değişen özellikler gönderilir.
+- Eşya görüntüleri, kemik renkleri ve hasar parlaması için eşyanın boya rengini kullanır. Java dokuyu renkle
+  çarpar, Bedrock ise rengi dokuya karıştırır. Bu yüzden aynı renk Bedrock'ta daha parlak görünebilir.
+
+##### Düzeltmeler
+
+- 1.0.2-pre.1'de Bedrock oyuncularının ModelEngine modellerine yakından veya aşağı nişan alarak yaptığı
+  saldırıların ve sağ tıklamaların boşa gitmesi düzeltildi. ModelEngine, kemik görüntülerine ya da yalnızca
+  paketlerle gönderilen pivotlara isabet eden tıklamaları yok sayıyordu. Bu varlıklara ve temel varlığa
+  yapılan tıklamalar artık varlık ve görüntü modlarında modelin
+  çarpışma kutusuna ulaşır. Buna yeniden başlatmada geri yüklenen modeller, Folia ve twilight-proxy ile
+  Velocity veya BungeeCord da dahildir. Proxy ile arka uç yönlendirme desteğini karşılıklı bildirir ve
+  eski sürümler çalışmaya devam eder.
+- ItemsAdder'ın `output/generated.zip` dosyası, ZIP başlıklarında yanlış girdi boyutları bildirildiğinde
+  artık paket derlemesini durdurmaz.
+- Canlı bir varlığa bağlı BetterModel modeli taşıyıcısıyla birlikte iki kez dönmez. Desteklenen tüm Bedrock
+  dillerinde çevrilmiş inme ipucu gösterilir.
+- Dünyadaki modeller açılış ve yeniden yükleme sonrasında bulunur. BetterModel taşıyıcısı aranırken yanlış iş
+  parçacığından erişim önlenir. Proxy'de sunucu değiştirirken önceki arka ucun model varlıkları temizlenir.
+- Velocity'de Geyser sınıflarının yeniden konumlandırılmasından kaynaklanan model eşitleme hatası ve yok sayılan
+  güncellemeler için gösterilen yanıltıcı proxy hız sınırı uyarısı düzeltildi.
+- `pack-host.require-player-address: false` ayarlandığında, NAT veya NetherNet dahil oyun ve indirme
+  adreslerinin farklı olduğu bağlantılarda HTTP paket bağlantıları çalışır.
+- Atlanan tarifler, tarif kimliğiyle bir kez bilgi düzeyinde günlüğe yazılır. Doğrudan bağlanılan sunucular
+  daha önce hatırlanan proxy'yi bildirmez. Twilight sohbet ve konsol önekindeki bölüm işareti doğru görüntülenir.
+
+##### Güvenlik
+
+- İmzalı model kanalı, arka uç başına trafik ve saklanan durum sınırlarını uygular, yinelenen ve sırası bozuk
+  güncellemeleri denetler. Geyser'da yavaş istemciler dahil her oturum için kuyruğa alınan iş miktarı sınırlıdır.
+- Paket sunucusunda istek ve bağlantı sınırları sıkılaştırıldı. Kaynaklar işlenirken arşiv, görsel, animasyon
+  ve model sınırları yüksek maliyetli işlemlerden önce denetlenir.
+- Kaynak ZIP'te okunan her girdi, arşivin açılmış verileri için `generation.maximum-source-bytes` sınırına
+  bir kez sayılır. Her girdi açıldığında en fazla 128 MiB olabilir. `assets/` ve `data/` dışındaki girdiler
+  açılmaz. Proxy paketinin manifest denetimi ve vanilla varlık önbelleği de kendi sınırlarını açılan
+  gerçek bayt sayısına uygular.
+
+##### Yükseltme notları
+
+- Görüntü sözleşmesi v3 için Bedrock paketini yeniden derleyin. Proxy kullanılan ağlarda arka uçlarda Twilight'ı,
+  proxy'de twilight-proxy'yi güncelleyin ve yeniden derlenen arka uç paketlerini yayımlayın.
+- Geyser, özel eşyalarda olduğu gibi yeni veya değişen model varlıklarını yayımlanan paketlerden açılışta
+  kaydeder. Derlemeden sonra sunucuyu, proxy kullanıyorsanız paketleri aldıktan sonra proxy'yi yeniden başlatın.
+  Etkilenen modeller kayıt tamamlanana dek görüntü modunda kalır.
+  `geyser.restart-for-item-changes: when-empty` yerel model varlıkları, `item-mappings.restart: when-empty`
+  proxy için geçerlidir.
 
 #### 1.0.2-pre.1 - 2026-11-28
 

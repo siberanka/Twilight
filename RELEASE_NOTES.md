@@ -1,8 +1,42 @@
-# Twilight 1.0.2-pre.1 - prerelease
+# Twilight 1.0.2 - stable
 
 > Türkçe: [aşağıda](#türkçe)
 
-The first 1.0.2 prerelease. The stable release is still 1.0.1.
+**Entity models.** With Geyser 2.11.3 or newer, compatible ModelEngine R4.1.0 and BetterModel 3.3.x/3.4.x
+models render as animated Bedrock entities. New installs use `models.render: auto`. Existing values are kept,
+and older configs missing the key get `display`. Each player needs the model in their session's pack. Entity
+mode also works with twilight-proxy on Velocity and BungeeCord (`bedrock.entity-models: true` by default).
+
+**Since the prerelease.** Entity models and faster item displays reduce the cost of heavy scenes. In Bedrock
+tests, leaving a world with 57 BetterModel models took about 13–18 seconds in entity mode, and leaving a world
+with 2,000 item displays took 18–20 seconds. Both previously took minutes. This release adds Folia scheduling
+for ModelEngine models and hardens the signed model channel, pack host and resource ingestion. It also fixes
+model rotation, dismount hints, reload handling and HTTP pack links for differing game and download addresses.
+Bedrock attacks and right clicks on ModelEngine bone displays, pivots or the base entity now reach the hitbox
+in entity and display modes. ItemsAdder packs with incorrect ZIP entry sizes in their headers build within the
+actual expanded-byte limits. Animated textures and conflict detection from the prerelease are included.
+
+**Upgrade.** Rebuild the pack for display contract v3. After publishing packs with new or changed model
+definitions, restart the server running Geyser, or restart the proxy once it has received the backend packs.
+Geyser registers entity models at startup, like custom items.
+
+**Tested.** Live Bedrock rendering used Geyser 2.12.1. ModelEngine rendering and the 57-model scene
+were tested directly and through Velocity and BungeeCord. ModelEngine clicks were tested directly, through
+Velocity and on Folia: hits from 0.5 to 3 blocks with low aim, right clicks, bows and mounting. Geyser 2.11.3 and 2.12.0 were checked for startup and model
+definition registration only because the available Bedrock client could not join those versions.
+
+On Folia 1.21.11 with Geyser-Spigot 2.12.1 and ViaVersion (required by that Geyser version on 1.21.11),
+Bedrock tests covered BetterModel 3.3.0 entity rendering, animation, near and far viewing, reloads, melee
+and bows. ModelEngine R4.1.0 tests covered entity rendering, animation, tint, reload, hits and right clicks.
+ModelEngine R4.1.0 can log `main thread check` errors from its own save cache on Folia. See the
+[changelog](CHANGELOG.md#102), [model setup](WIKI.md#entity-models) and
+[compatibility matrix](docs/COMPATIBILITY.md).
+
+---
+
+## Twilight 1.0.2-pre.1 - prerelease
+
+The first 1.0.2 prerelease.
 
 **Animated textures on Bedrock.** Java `.mcmeta` animations now play on Bedrock where Bedrock can show them:
 custom blocks as Bedrock flipbooks, held items (3D and flat) and item displays (furniture, model bones,
@@ -451,9 +485,46 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.2 - kararlı sürüm
+
+**Varlık modelleri.** Uyumlu ModelEngine R4.1.0 ve BetterModel 3.3.x/3.4.x modelleri, Geyser 2.11.3 veya üstüyle
+animasyonlu Bedrock varlıkları olarak çizilir. Yeni kurulumlar `models.render: auto` kullanır. Mevcut değer
+korunur, anahtarın eksik olduğu eski yapılandırmalara `display` eklenir. Model her oyuncunun kendi oturum
+paketinde bulunmalıdır. Varlık modu Velocity ve BungeeCord üzerinde twilight-proxy ile de çalışır
+(`bedrock.entity-models: true` varsayılandır).
+
+**Ön sürümden bu yana.** Varlık modelleri ve daha hızlı eşya görüntüleri yoğun sahnelerin yükünü azaltır.
+Bedrock testlerinde 57 BetterModel modeli olan bir dünyadan çıkış varlık modunda yaklaşık 13–18 saniye,
+2.000 eşya görüntüsü olan bir dünyadan çıkış ise 18–20 saniye sürdü. Her ikisi de önceden dakikalar sürüyordu.
+ModelEngine modelleri için Folia zamanlayıcı desteği eklendi. İmzalı model kanalı, paket sunucusu ve kaynak
+işleme sıkılaştırıldı. Model dönüşü, inme ipuçları, yeniden yükleme ve oyun ile indirme adresleri farklı olan
+oyuncuların HTTP paket bağlantıları düzeltildi. Bedrock'ta ModelEngine kemik görüntülerine, pivotlara veya
+temel varlığa yapılan saldırılar ve sağ tıklamalar artık varlık ve görüntü modlarında çarpışma kutusuna
+ulaşır. ZIP başlıklarında yanlış girdi boyutları bulunan ItemsAdder paketleri, açılan gerçek bayt sayısı
+sınırlar içinde kaldığında derlenir. Ön sürümün animasyonlu dokuları ve çakışma algılaması da dahil edildi.
+
+**Yükseltme.** Görüntü sözleşmesi v3 için paketi yeniden derleyin. Yeni veya değişen model tanımlarını içeren
+paketler yayımlandıktan sonra Geyser'ın çalıştığı sunucuyu yeniden başlatın. Geyser proxy'deyse, arka uç paketleri
+ulaştıktan sonra proxy'yi yeniden başlatın. Geyser, özel eşyalarda olduğu gibi model varlıklarını açılışta kaydeder.
+
+**Testler.** Bedrock'ta canlı çizim için Geyser 2.12.1 kullanıldı. ModelEngine çizimi ve 57 modelli
+sahne doğrudan, Velocity üzerinden ve BungeeCord üzerinden test edildi. ModelEngine tıklamaları doğrudan,
+Velocity üzerinden ve Folia'da test edildi: aşağı nişan alarak 0,5–3 blok mesafeden vuruş, sağ tıklama, yay ve
+binme. Kullanılabilen Bedrock istemcisi
+Geyser 2.11.3 ve 2.12.0'a bağlanamadığı için bu sürümlerde yalnızca açılış ve model tanımı kaydı kontrol edildi.
+
+Folia 1.21.11 üzerinde Geyser-Spigot 2.12.1 ve ViaVersion (bu Geyser sürümünün 1.21.11'deki gereksinimi) ile
+yapılan Bedrock testleri, BetterModel 3.3.0 için varlık çizimini, animasyonu, yakın ve uzak mesafeden görünümü,
+yeniden yüklemeyi, yakın dövüşü ve yayı kapsadı. ModelEngine R4.1.0 için varlık çizimi, animasyon, renk tonu,
+yeniden yükleme, vuruşlar ve sağ tıklama kontrol edildi. ModelEngine R4.1.0, Folia'da kendi kayıt önbelleğinden
+`main thread check` hataları yazabilir. [Değişiklik günlüğüne](CHANGELOG.md#102-1),
+[model kurulumuna](WIKI.md#varlık-modelleri) ve [uyumluluk tablosuna](docs/COMPATIBILITY.md#türkçe) bakın.
+
+---
+
 ### Twilight 1.0.2-pre.1 - ön sürüm
 
-İlk 1.0.2 ön sürümü. Kararlı sürüm hâlâ 1.0.1'dir.
+İlk 1.0.2 ön sürümü.
 
 **Bedrock'ta animasyonlu dokular.** Java `.mcmeta` animasyonları artık Bedrock'un gösterebildiği yerlerde oynar:
 özel bloklar Bedrock flipbook'ları olarak, elde tutulan eşyalar (3B ve düz) ve eşya görüntüleri (mobilyalar, model
