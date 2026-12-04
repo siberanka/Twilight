@@ -17,8 +17,14 @@ class ModelMirrorTest {
     static final class Recorder implements ModelMirror.Target {
         final List<String> calls = new ArrayList<>();
         ModelFrame lastFrame;
+        ModelWire.Target lastTarget;
 
         @Override public void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame) { calls.add("mark " + scope + " " + modelId); }
+        @Override public void mark(String scope, UUID uuid, String modelId, String provider, String key,
+                                   ModelFrame frame, ModelWire.Target base) {
+            lastTarget = base;
+            mark(scope, uuid, modelId, provider, key, frame);
+        }
         @Override public void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full) { calls.add("update " + scope + " " + javaId + (full ? " full" : "")); lastFrame = frame; }
         @Override public void unmark(String scope, UUID uuid, int javaId) { calls.add("unmark " + scope + " " + javaId); }
         @Override public void forget(String scope, UUID uuid) { calls.add("forget " + scope); }
@@ -40,6 +46,32 @@ class ModelMirrorTest {
 
     ModelWire.Mark mark(String id, int javaId) {
         return new ModelWire.Mark(uuid, javaId, id, "modelengine", "bear", new ModelFrame(Map.of("twilight:a0", 1, "twilight:hx", 0.5f), 1f, 0.6f, 1.8f));
+    }
+
+    @Test
+    void acceptsDisplayBindingWithoutARegisteredModelAndExpiresIt() {
+        var base = new ModelWire.Target(10, UUID.randomUUID());
+        var binding = new ModelWire.Mark(uuid, 42, ModelWire.INTERACTION, "modelengine", "bear",
+                new ModelFrame(Map.of(), 1, 1, 1), base);
+        assertTrue(mirror.apply("sky", List.of(binding)));
+        assertEquals(base, target.lastTarget);
+        assertEquals(1, mirror.marks("sky"));
+        assertEquals(0, mirror.marks("other"));
+        clock.addAndGet(300_000);
+        mirror.expire();
+        assertEquals(0, mirror.marks("sky"));
+        assertTrue(target.calls.contains("unmark sky 42"));
+    }
+
+    @Test
+    void mirrorsDisplayBoneLinksForADummyInItsBackendScope() {
+        var binding = new ModelWire.Mark(uuid, 42, ModelWire.INTERACTION, "modelengine", "bear",
+                new ModelFrame(Map.of(), 1, 1, 1));
+        assertTrue(mirror.apply("sky", List.of(binding, new ModelWire.Bones(uuid, Set.of(40, 41)))));
+        assertEquals(1, mirror.marks("sky"));
+        assertEquals(0, mirror.marks("other"));
+        assertTrue(target.calls.contains("bones 2"));
+        assertNull(target.lastTarget);
     }
 
     @Test

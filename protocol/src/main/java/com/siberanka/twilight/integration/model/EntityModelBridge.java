@@ -12,6 +12,7 @@ import org.geysermc.geyser.api.entity.type.GeyserEntity;
 import org.geysermc.geyser.api.event.EventRegistrar;
 import org.geysermc.geyser.api.event.java.ServerSpawnEntityEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent;
+import org.geysermc.geyser.api.event.lifecycle.GeyserPostInitializeEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent;
 import org.geysermc.geyser.api.util.Identifier;
 
@@ -67,15 +68,19 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     }
 
     private static final class Entry {
-        final String scope, modelId;
+        final String scope, modelId, provider;
+        final UUID uuid;
         final Retirement retirement;
         volatile State state;
+        volatile ModelWire.Target target;
         volatile Set<Integer> bones = Set.of();
         volatile Vector3f seat;
 
-        Entry(String scope, String modelId, ModelFrame frame, Retirement retirement) {
+        Entry(String scope, UUID uuid, String modelId, String provider, ModelFrame frame, Retirement retirement) {
             this.scope = scope;
+            this.uuid = uuid;
             this.modelId = modelId;
+            this.provider = provider;
             this.retirement = retirement;
             this.state = new State(frame, null, 0);
         }
@@ -170,9 +175,25 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntitiesEvent.class, this::define);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, this::defineProperties);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, ServerSpawnEntityEvent.class, this::swap);
+        com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserPostInitializeEvent.class,
+                event -> interactions.install());
+        interactions.install();
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar,
                 org.geysermc.geyser.api.event.bedrock.SessionDisconnectEvent.class,
                 event -> dropSession(event.connection()));
+    }
+
+    private final ModelInteractions interactions = new ModelInteractions(this::interactionTarget);
+
+    private ModelInteractions.ScopedTarget interactionTarget(GeyserSession session, ModelInteractions.Source source) {
+        String scope = scoping.scope(session);
+        if (closed || scope == null) return null;
+        var links = boneLinks.get(scope);
+        Entry entry = source.bone() ? (links == null ? null : links.get(source.entity().javaId()))
+                : marked.get(new Key(scope, source.entity().uuid()));
+        if (entry == null || marked.get(new Key(scope, entry.uuid)) != entry) return null;
+        return ModelInteractions.findTarget(scope, source, entry.provider, entry.uuid, entry.state.javaId(),
+                entry.bones, entry.target);
     }
 
     private void define(GeyserDefineEntitiesEvent event) {
@@ -313,21 +334,32 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
      */
     @Override
     public void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
-        mark(LOCAL, uuid, modelId, provider, key, frame);
+        mark(LOCAL, uuid, modelId, provider, key, frame, null);
+    }
+
+    @Override
+    public void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame, ModelWire.Target target) {
+        mark(LOCAL, uuid, modelId, provider, key, frame, target);
     }
 
     /** A mark that exists already for the same model only takes the new frame (the live entities keep their link to it). */
     public synchronized void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
+        mark(scope, uuid, modelId, provider, key, frame, null);
+    }
+
+    public synchronized void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                                  ModelWire.Target target) {
         if (closed) return;
         Key model = new Key(scope, uuid);
         Entry current = marked.compute(model, (k, old) -> {
-            if (old != null && old.modelId.equals(modelId)) {
+            if (old != null && old.modelId.equals(modelId) && old.provider.equals(provider)) {
                 old.setFrame(frame, null, false);
                 return old;
             }
             if (old != null) unlinkBones(old);
-            return new Entry(scope, modelId, frame, old == null ? new Retirement() : old.retirement);
+            return new Entry(scope, uuid, modelId, provider, frame, old == null ? new Retirement() : old.retirement);
         });
+        current.target = target;
         if (current.state.javaId() != null) forScope(scope, viewer -> viewer.work.frame(model));
     }
 
@@ -467,7 +499,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         bones(LOCAL, uuid, ids);
     }
 
-    public void bones(String scope, UUID uuid, java.util.Set<Integer> ids) {
+    public synchronized void bones(String scope, UUID uuid, java.util.Set<Integer> ids) {
         Entry entry = marked.get(new Key(scope, uuid));
         if (entry == null || entry.bones.equals(ids)) return;
         unlinkBones(entry);
@@ -766,6 +798,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
+        interactions.close();
         GeyserApi.api().eventBus().unregisterAll(registrar);
         viewers.values().forEach(viewer -> viewer.work.discardFrames(key -> true));
         marked.clear();

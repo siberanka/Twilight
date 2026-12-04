@@ -85,12 +85,12 @@ final class ProxyModels implements AutoCloseable {
 
     private record Sent(String what, long time) {}
 
-    private ProxyModels(Object owner, Host host, Logger logger, boolean late) {
+    private ProxyModels(Object owner, Host host, Logger logger, boolean late, boolean renderEntities) {
         this.host = host;
         this.late = late;
         this.poolFile = host.dataDirectory().resolve(ModelPool.FILE);
         this.sessions = new SessionScope();
-        this.bridge = new EntityModelBridge(owner, EntityModelCatalog.EMPTY, logger, sessions, this::define);
+        this.bridge = new EntityModelBridge(owner, EntityModelCatalog.EMPTY, logger, sessions, renderEntities ? this::define : null);
         this.mirror = new ModelMirror(new BridgeTarget(), id -> bridge.catalog().byId(id), this::refuse, this::refused, System::currentTimeMillis);
     }
 
@@ -99,7 +99,11 @@ final class ProxyModels implements AutoCloseable {
      * attached after it started), so the definitions can only come with the next start.
      */
     static ProxyModels create(Object owner, Host host, Logger logger, boolean late) {
-        return new ProxyModels(owner, host, logger, late);
+        return create(owner, host, logger, late, true);
+    }
+
+    static ProxyModels create(Object owner, Host host, Logger logger, boolean late, boolean renderEntities) {
+        return new ProxyModels(owner, host, logger, late, renderEntities);
     }
 
     // ---- the pool ----
@@ -282,18 +286,15 @@ final class ProxyModels implements AutoCloseable {
     void sweep() {
         long now = System.currentTimeMillis();
         Map<String, List<UUID>> found = new TreeMap<>();
-        if (bridge.defined()) {
-            try {
-                for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
-                    UUID player = connection.javaUuid();
-                    String scope = sessions.scope(connection);
-                    if (player == null || scope == null) continue;
-                    if (!hasModels(connection)) continue;
-                    found.computeIfAbsent(scope, s -> new ArrayList<>()).add(player);
-                }
-            } catch (RuntimeException | LinkageError unavailable) {
-                return;
+        try {
+            for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
+                UUID player = connection.javaUuid();
+                String scope = sessions.scope(connection);
+                if (player == null || scope == null) continue;
+                found.computeIfAbsent(scope, s -> new ArrayList<>()).add(player);
             }
+        } catch (RuntimeException | LinkageError unavailable) {
+            return;
         }
         found.values().forEach(list -> list.sort(null));
         viewers = found;
@@ -343,12 +344,6 @@ final class ProxyModels implements AutoCloseable {
         reaped += bridge.reap(); // models of a backend the session left, and entities of sessions that are gone
     }
 
-    private boolean hasModels(GeyserConnection connection) {
-        var offered = sessions.sessionCatalog(connection);
-        for (String id : bridge.definedIds()) if (offered.supports(bridge.catalog().byId(id))) return true;
-        return false;
-    }
-
     static Set<String> compatibleIds(EntityModelCatalog offered, EntityModelCatalog registered, Set<String> defined) {
         Set<String> ids = new TreeSet<>();
         for (String id : defined) {
@@ -360,8 +355,9 @@ final class ProxyModels implements AutoCloseable {
     private void sendReady(String server, List<PackChannel.Key> keys, long now) {
         if (keys.isEmpty()) return;
         Optional<Path> pack = host.pack(server);
-        if (pack.isEmpty()) return;
-        Set<String> ids = compatibleIds(catalog(pack.get()), bridge.catalog(), bridge.definedIds());
+        Set<String> ids = compatibleIds(pack.map(this::catalog).orElse(EntityModelCatalog.EMPTY),
+                bridge.catalog(), bridge.definedIds());
+        ids.add(ModelWire.INTERACTION);
         String text = ids.toString();
         Sent last = readySent.get(server);
         if (last != null && last.what.equals(text) && now - last.time < READY_REFRESH_MILLIS) return;
@@ -440,6 +436,11 @@ final class ProxyModels implements AutoCloseable {
     private final class BridgeTarget implements ModelMirror.Target {
         @Override public void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
             bridge.mark(scope, uuid, modelId, provider, key, frame);
+        }
+
+        @Override public void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                                   ModelWire.Target base) {
+            bridge.mark(scope, uuid, modelId, provider, key, frame, base);
         }
 
         @Override public void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full) {

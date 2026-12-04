@@ -131,6 +131,10 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
         else super.despawnEntity();
     }
 
+    boolean exposedToBedrock() {
+        return !actor.withheld() && current();
+    }
+
     boolean current() {
         return isValid() && bridge.sameScope(this, modelScope)
                 && session.getEntityCache().getEntityByJavaId(javaId()) == this;

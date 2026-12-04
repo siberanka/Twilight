@@ -18,6 +18,10 @@ public interface ModelSink {
 
     void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame);
 
+    default void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame, ModelWire.Target target) {
+        mark(uuid, modelId, provider, key, frame);
+    }
+
     void unmark(UUID uuid, int javaId);
 
     void forget(UUID uuid);

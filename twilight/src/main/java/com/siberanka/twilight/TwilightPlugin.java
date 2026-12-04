@@ -244,24 +244,13 @@ public final class TwilightPlugin extends JavaPlugin {
      * its entities when it starts); the state reader starts once Geyser is up.
      */
     private void startEntityModels() {
-        if (config.modelsRender().equals("display")) return;
         try {
             var live = livePacks;
-            if (live == null || !live.tracksEntityPacks()) {
-                entityModelStatus = "display mode (the session resource pack cannot be verified)";
-                return;
-            }
-            var catalog = live.startupModels().forProviders(this::entityProviderEnabled);
-            if (catalog.isEmpty()) {
-                entityModelStatus = "display mode (the served pack contains no entity models)";
-                return;
-            }
-            if (com.siberanka.twilight.integration.model.EntityModelRuntime.isFolia()
-                    && !(displayBridge instanceof com.siberanka.twilight.integration.display.GeyserDisplayBridge)) {
-                entityModelStatus = "display mode (the Geyser display bridge is unavailable on Folia)";
-                getLogger().warning("Entity models stay in display mode on Folia because the Geyser display bridge cannot restore suppressed bones.");
-                return;
-            }
+            boolean renderEntities = !config.modelsRender().equals("display") && live != null && live.tracksEntityPacks()
+                    && (!com.siberanka.twilight.integration.model.EntityModelRuntime.isFolia()
+                        || displayBridge instanceof com.siberanka.twilight.integration.display.GeyserDisplayBridge);
+            var catalog = renderEntities ? live.startupModels().forProviders(this::entityProviderEnabled)
+                    : com.siberanka.twilight.integration.model.EntityModelCatalog.EMPTY;
             entityModelStatus = "waiting for local Geyser entity definitions";
             boolean strict = config.modelsRender().equals("entity");
             boolean waitForDeployment = config.autoBuildOnStartup() && config.deployAfterBuild() && config.sendPackToBedrock();
@@ -269,13 +258,10 @@ public final class TwilightPlugin extends JavaPlugin {
                 if (entityModelBridge == null) return;
                 if (!entityModelBridge.defined()) entityModelBridge.reuseRegisteredDefinitions();
                 if (!entityModelBridge.defined()) {
-                    entityModelStatus = "display mode (Geyser registered no model definitions; restart after the pack is ready)";
-                    getLogger().warning("Entity models: Geyser started without the model entities of this pack; models stay in display mode "
-                            + "until the server restarts (a changed model set needs a restart, like items).");
-                    return;
+                    entityModelStatus = "display mode (Geyser registered no model definitions)";
                 }
                 entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, entityModelBridge, strict)
-                        .availableModels(model -> live.hasCurrentModel(model, waitForDeployment));
+                        .availableModels(model -> renderEntities && live.hasCurrentModel(model, waitForDeployment));
                 if (entityModels.start()) {
                     getLogger().info("Entity models: active through local Geyser.");
                 } else {
@@ -293,7 +279,7 @@ public final class TwilightPlugin extends JavaPlugin {
                         }
 
                         @Override public boolean usable(org.geysermc.geyser.api.connection.GeyserConnection connection, String id) {
-                            return live.hasModel(connection, catalog.byId(id));
+                            return renderEntities && live.hasModel(connection, catalog.byId(id));
                         }
                     }, null);
             if (displayBridge instanceof com.siberanka.twilight.integration.display.GeyserDisplayBridge display) display.entityModels(entityModelBridge);
@@ -312,9 +298,11 @@ public final class TwilightPlugin extends JavaPlugin {
      * over the signed channel; the proxy decides per Bedrock viewer and falls back to display mode for anything it cannot show.
      */
     private void startProxyEntityModels() {
-        if (config.modelsRender().equals("display") || proxyChannel == null || getServer().getPluginManager().getPlugin("Geyser-Spigot") != null) return;
+        if (proxyChannel == null || getServer().getPluginManager().getPlugin("Geyser-Spigot") != null) return;
         try {
-            var catalog = exportedEntityModels();
+            boolean renderEntities = !config.modelsRender().equals("display");
+            var catalog = renderEntities ? exportedEntityModels()
+                    : com.siberanka.twilight.integration.model.EntityModelCatalog.EMPTY;
             var channel = proxyChannel;
             var sink = new com.siberanka.twilight.integration.model.ProxyModelSink(catalog,
                     body -> channel.sendModelState(body, proxyModels == null ? java.util.Set.of() : proxyModels.viewers()), System::currentTimeMillis);
@@ -322,6 +310,7 @@ public final class TwilightPlugin extends JavaPlugin {
             scheduler.delayed(() -> {
                 if (proxyModels != sink) return;
                 entityModels = new com.siberanka.twilight.integration.model.EntityModelRuntime(this, sink, strict)
+                        .availableModels(model -> renderEntities)
                         .trackingTransport(channel::sendModelStateTo).viewers(() -> {
                     var found = new java.util.ArrayList<org.bukkit.entity.Player>();
                     for (java.util.UUID id : sink.viewers()) {

@@ -208,12 +208,10 @@ final class VanillaAssetCache implements AutoCloseable {
         ensureOpen();
         ZipEntry entry = archive.getEntry(normalized);
         if (entry == null) return Optional.empty();
-        if (entry.isDirectory() || entry.getSize() < 0 || entry.getSize() > maximumBytes) {
-            throw new IOException("Vanilla asset entry has an unsafe size: " + normalized);
-        }
+        if (entry.isDirectory()) return Optional.empty();
         try (InputStream input = archive.getInputStream(entry)) {
-            byte[] bytes = input.readNBytes((int) entry.getSize() + 1);
-            if (bytes.length != entry.getSize()) throw new IOException("Vanilla asset entry size mismatch: " + normalized);
+            byte[] bytes = input.readNBytes((int) maximumBytes + 1);
+            if (bytes.length > maximumBytes) throw new IOException("Vanilla asset entry exceeds size limit: " + normalized);
             return Optional.of(bytes);
         }
     }

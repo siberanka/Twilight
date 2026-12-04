@@ -3,6 +3,7 @@ package com.siberanka.twilight.compiler;
 import com.siberanka.twilight.config.TwilightConfig;
 import com.siberanka.twilight.source.ContentSource;
 import com.siberanka.twilight.source.ResourceIndex;
+import com.siberanka.twilight.source.ZipSizeFixture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -47,6 +48,21 @@ class TextureSetTest {
             TextureSet atlas = TextureSet.atlas(index, List.of("minecraft:block/fire_0"), vanilla);
             assertEquals(16, atlas.height());
             assertEquals(Color.RED.getRGB(), ImageIO.read(new ByteArrayInputStream(atlas.png())).getRGB(0,0));
+        }
+    }
+
+    @Test
+    void verifiedVanillaArchiveUsesActualEntryBytes() throws Exception {
+        texture();
+        Path data = cacheVanillaTexture();
+        Path cache = data.resolve("cache/vanilla/26.2");
+        Path client = cache.resolve("client.jar");
+        ZipSizeFixture.declareExpandedSize(client, 1);
+        Files.writeString(cache.resolve("client.sha1"), java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-1").digest(Files.readAllBytes(client))));
+        try (var vanilla = new VanillaAssetCache(data, "26.2", false)) {
+            assertArrayEquals(Files.readAllBytes(root.resolve("assets/demo/textures/item/test.png")),
+                    vanilla.readTexture("assets/minecraft/textures/block/fire_0.png").orElseThrow());
         }
     }
 
