@@ -588,6 +588,7 @@ public final class BedrockPackCompiler {
             models.addProperty("animations", entityModels.animations());
             models.addProperty("bytes", entityModels.bytes());
             models.add("fallback_reasons", GSON.toJsonTree(entityModels.reasons()));
+            models.add("fallbacks", GSON.toJsonTree(entityModels.fallbacks()));
             report.add("entity_models", models);
         }
         Files.write(staging.resolve("build-report.json"), jsonBytes(report));
@@ -617,7 +618,7 @@ public final class BedrockPackCompiler {
                 var asset = resources.find(path);
                 if (asset.isPresent()) sources.put(path.substring("blueprints/".length()), asset.get().readBytes());
             } catch (IOException | RuntimeException unreadable) {
-                notices.add(path + " stays in display mode: unreadable");
+                sources.put(path.substring("blueprints/".length()), null);
             }
         }
         var output = com.siberanka.twilight.compiler.entity.EntityModels.build("", sources);

@@ -5,6 +5,7 @@
 package com.siberanka.twilight.host;
 
 import org.geysermc.geyser.api.pack.PackCodec;
+import org.geysermc.geyser.api.pack.PathPackCodec;
 import org.geysermc.geyser.api.pack.ResourcePack;
 import org.geysermc.geyser.api.pack.ResourcePackManifest;
 import org.geysermc.geyser.api.pack.UrlPackCodec;
@@ -12,6 +13,7 @@ import org.geysermc.geyser.api.pack.UrlPackCodec;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.file.Path;
 
 /**
  * A pack Geyser announces with a download link (Bedrock's CDN entry) and still sends itself when the client
@@ -49,6 +51,11 @@ public final class HostedPackCodec extends UrlPackCodec {
     @Override
     public String url() {
         return url;
+    }
+
+    /** The original file used to produce the hosted snapshot. */
+    public Path sourceFile() {
+        return pack.codec() instanceof PathPackCodec file ? file.path() : null;
     }
 
     @Override

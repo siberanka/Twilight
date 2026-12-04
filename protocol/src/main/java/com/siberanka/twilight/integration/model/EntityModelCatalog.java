@@ -88,19 +88,38 @@ public final class EntityModelCatalog {
         this.listed = listed;
     }
 
-    /** Every model source the manifest lists, entity or display (what a later build does not need to convert again). */
+    /** Every model source the manifest lists, including conversions that stayed in display mode. */
     public Set<String> listedSources() { return listed; }
 
-    /** This catalog with the models of {@code newer} added; for an id both have, the newer one wins. */
-    public EntityModelCatalog with(EntityModelCatalog newer) {
-        Map<String, Model> models = new LinkedHashMap<>(byId);
-        models.putAll(newer.byId);
+    private static EntityModelCatalog catalog(Map<String, Model> models, Set<String> listed) {
         Map<String, List<Model>> keys = new LinkedHashMap<>();
         for (Model model : models.values()) keys.computeIfAbsent(model.key(), k -> new ArrayList<>()).add(model);
         keys.replaceAll((key, values) -> List.copyOf(values));
-        Set<String> all = new java.util.LinkedHashSet<>(listed);
-        all.addAll(newer.listed);
-        return new EntityModelCatalog(Map.copyOf(models), Map.copyOf(keys), Set.copyOf(all));
+        return new EntityModelCatalog(Map.copyOf(models), Map.copyOf(keys), Set.copyOf(listed));
+    }
+
+    public EntityModelCatalog forProviders(java.util.function.Predicate<String> enabled) {
+        Map<String, Model> models = new LinkedHashMap<>();
+        for (Model model : byId.values()) {
+            if (enabled.test(provider(model.source()))) models.put(model.id(), model);
+        }
+        Set<String> sources = new HashSet<>();
+        for (String source : listed) {
+            if (enabled.test(provider(source))) sources.add(source);
+        }
+        return catalog(models, sources);
+    }
+
+    private static String provider(String source) {
+        int split = source.indexOf('/');
+        return split < 0 ? source : source.substring(0, split);
+    }
+
+    /** Whether this pack has the registered model and its exact property layout. */
+    public boolean supports(Model registered) {
+        if (registered == null) return false;
+        Model offered = byId.get(registered.id());
+        return offered != null && offered.properties().equals(registered.properties());
     }
 
     public boolean isEmpty() { return byId.isEmpty(); }
@@ -112,9 +131,10 @@ public final class EntityModelCatalog {
         Map<String, Model> definitions = new LinkedHashMap<>();
         for (Model model : models) {
             if (definitions.size() >= MAX_MODELS) break;
-            definitions.put(model.id(), new Model(model.id(), "pool", "pool", model.id(), model.properties(), List.of(), List.of()));
+            if (model.id() == null || !MODEL_ID.matcher(model.id()).matches() || !validProperties(model.properties())) continue;
+            definitions.put(model.id(), new Model(model.id(), "pool", "pool", model.id(), List.copyOf(model.properties()), List.of(), List.of()));
         }
-        return new EntityModelCatalog(Map.copyOf(definitions), Map.of("pool", List.copyOf(definitions.values())), Set.of());
+        return catalog(definitions, Set.of());
     }
 
     /** The models whose source file has this name (a provider id is unique per provider, so usually one). */
@@ -138,58 +158,75 @@ public final class EntityModelCatalog {
                     text.append(buffer, 0, read);
                     if (text.length() > MAX_CHARS) throw new IOException("Entity model manifest exceeds size limit");
                 }
-                return parse(text.toString());
+                EntityModelCatalog parsed = parse(text.toString());
+                Map<String, Model> complete = new LinkedHashMap<>();
+                for (Model model : parsed.models().values()) {
+                    if (hasResources(zip, model)) complete.put(model.id(), model);
+                }
+                return catalog(complete, parsed.listedSources());
             }
         }
     }
 
     public static EntityModelCatalog parse(String json) throws IOException {
         Map<String, Model> models = new LinkedHashMap<>();
-        Map<String, List<Model>> keys = new LinkedHashMap<>();
         Set<String> listed = new java.util.LinkedHashSet<>();
         try {
             JsonArray array = JsonParser.parseString(json).getAsJsonObject().getAsJsonArray("models");
             for (JsonElement element : array) {
-                if (models.size() >= MAX_MODELS) break;
                 JsonObject o = element.getAsJsonObject();
-                if (string(o, "source") != null && listed.size() < MAX_MODELS * 4) listed.add(string(o, "source"));
-                if (!"entity".equals(string(o, "mode"))) continue;
+                String source = string(o, "source");
+                if (source != null && !source.equals("pool") && listed.size() < MAX_MODELS * 4) listed.add(source);
+                if (models.size() >= MAX_MODELS || !"entity".equals(string(o, "mode"))) continue;
                 Model model = model(o);
                 if (model == null || models.containsKey(model.id)) continue;
                 models.put(model.id, model);
-                keys.computeIfAbsent(model.key, k -> new ArrayList<>()).add(model);
             }
         } catch (RuntimeException malformed) {
             throw new IOException("Malformed entity model manifest", malformed);
         }
-        keys.replaceAll((key, values) -> List.copyOf(values));
-        return new EntityModelCatalog(Map.copyOf(models), Map.copyOf(keys), Set.copyOf(listed));
+        return catalog(models, listed);
+    }
+
+    private static boolean hasResources(ZipFile zip, Model model) {
+        String hash = model.id().substring("twilight:m_".length());
+        String stem = "tw_m_" + hash;
+        for (String path : List.of("entity/" + stem + ".entity.json", "models/entity/" + stem + ".geo.json",
+                "animations/" + stem + ".animation.json", "render_controllers/" + stem + ".json",
+                "textures/twilight/model/m_" + hash + ".png")) {
+            if (!hasResource(zip, path)) return false;
+        }
+        return model.animations().stream().allMatch(Anim::loop)
+                || hasResource(zip, "animation_controllers/" + stem + ".ac.json");
+    }
+
+    private static boolean hasResource(ZipFile zip, String path) {
+        var entry = zip.getEntry(path);
+        return entry != null && entry.getSize() > 0;
     }
 
     private static Model model(JsonObject o) {
         String id = string(o, "id"), source = string(o, "source");
         if (id == null || !MODEL_ID.matcher(id).matches() || source == null) return null;
         List<Prop> props = new ArrayList<>();
-        var propertyNames = new HashSet<String>();
         for (JsonElement e : o.getAsJsonArray("properties")) {
             JsonObject p = e.getAsJsonObject();
             String name = string(p, "name");
             String type = string(p, "type");
-            if (name == null || name.length() > 64 || !PROPERTY_ID.matcher(name).matches()
-                    || !propertyNames.add(name) || props.size() >= MAX_PROPERTIES) return null;
+            if (props.size() >= MAX_PROPERTIES) return null;
             boolean decimal = "float".equals(type);
             if (!decimal && !"int".equals(type)) return null;
             double min = p.get("min").getAsDouble(), max = p.get("max").getAsDouble(), def = p.get("default").getAsDouble();
-            if (!representable(min, decimal) || !representable(max, decimal) || !representable(def, decimal)
-                    || min > def || def > max) return null;
             props.add(new Prop(name, decimal, min, max, def));
         }
+        if (!validProperties(props)) return null;
         List<Anim> anims = new ArrayList<>();
         for (JsonElement e : o.getAsJsonArray("animations")) {
             JsonObject a = e.getAsJsonObject();
             if (a.has("dropped") || !a.has("property") || anims.size() >= MAX_ANIMATIONS) continue;
+            String loop = string(a, "loop");
             anims.add(new Anim(string(a, "name"), a.get("index").getAsInt(), string(a, "property"), a.get("bit").getAsInt(),
-                    a.get("loop").getAsBoolean(), a.get("length").getAsDouble()));
+                    "loop".equals(loop) || "true".equals(loop), a.get("length").getAsDouble()));
         }
         List<Bone> bones = new ArrayList<>();
         for (JsonElement e : o.getAsJsonArray("bones")) {
@@ -213,6 +250,18 @@ public final class EntityModelCatalog {
 
     private static boolean representable(double value, boolean decimal) {
         return decimal ? Float.isFinite((float) value) : value == (int) value;
+    }
+
+    private static boolean validProperties(List<Prop> props) {
+        if (props.size() > MAX_PROPERTIES) return false;
+        Set<String> names = new HashSet<>();
+        for (Prop prop : props) {
+            String name = prop.name();
+            if (name == null || name.length() > 64 || !PROPERTY_ID.matcher(name).matches() || !names.add(name)
+                    || !representable(prop.min(), prop.decimal()) || !representable(prop.max(), prop.decimal())
+                    || !representable(prop.def(), prop.decimal()) || prop.min() > prop.def() || prop.def() > prop.max()) return false;
+        }
+        return true;
     }
 
     private static float[] floats(JsonObject o, String key) {

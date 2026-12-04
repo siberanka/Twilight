@@ -41,6 +41,11 @@ public final class BackendConfigCheck implements ConfigMaintenance.Validator {
         this.serverRoot = serverRoot;
     }
 
+    /** New installations copy config.yml directly. An older file without this key used display mode. */
+    public static String upgradeDefaults(String bundled) {
+        return bundled.replaceFirst("(?m)^  render: auto$", "  render: display");
+    }
+
     @Override public void syntax(String text) throws Exception {
         new YamlConfiguration().loadFromString(text);
     }

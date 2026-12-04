@@ -48,4 +48,27 @@ class EntityModelLanguageTest {
         EntityModelLanguage.add(none, JsonParser.parseString("{\"models\":[]}").getAsJsonObject());
         assertTrue(none.isEmpty());
     }
+
+    @Test void declaresAllSupportedLocalesAndPreservesExistingKeysAcrossLineEndings() {
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put("texts/tr_TR.lang", "\uFEFFentity.twilight:m_a1.name=Ayi\t#\rother.key=Other\r".getBytes(StandardCharsets.UTF_8));
+        EntityModelLanguage.add(files, JsonParser.parseString(MANIFEST).getAsJsonObject());
+        var locales = JsonParser.parseString(text(files, "texts/languages.json")).getAsJsonArray();
+        assertEquals(29, locales.size());
+        for (var locale : locales) {
+            assertTrue(text(files, "texts/" + locale.getAsString() + ".lang").contains("action.hint.exit.twilight:m_a1="));
+        }
+        String turkish = text(files, "texts/tr_TR.lang");
+        assertEquals(turkish.indexOf("entity.twilight:m_a1.name="), turkish.lastIndexOf("entity.twilight:m_a1.name="));
+    }
+
+    @Test void aModelNameCannotTerminateItsValueOrInsertAnotherKey() {
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        var manifest = JsonParser.parseString(MANIFEST).getAsJsonObject();
+        manifest.getAsJsonArray("models").get(0).getAsJsonObject().addProperty("name", "Bear\r\nother.key=Title\t# suffix");
+        EntityModelLanguage.add(files, manifest);
+        String english = text(files, "texts/en_US.lang");
+        assertTrue(english.contains("entity.twilight:m_a1.name=Bear other.key=Title # suffix\t#\n"));
+        assertEquals(2, english.lines().count());
+    }
 }

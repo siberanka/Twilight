@@ -60,7 +60,7 @@ public final class ProxyModelSink implements ModelSink {
         }
     }
 
-    private final EntityModelCatalog catalog;
+    private volatile EntityModelCatalog catalog;
     private final Transport transport;
     private final LongSupplier clock;
     private static final AtomicLong LAST_EPOCH = new AtomicLong();
@@ -123,6 +123,20 @@ public final class ProxyModelSink implements ModelSink {
     // ---- ModelSink (server thread) ----
 
     @Override public EntityModelCatalog catalog() { return catalog; }
+
+    /** Replaces the backend export after publication. The proxy still decides which definitions are ready. */
+    public synchronized void published(EntityModelCatalog next) {
+        EntityModelCatalog previous = catalog;
+        catalog = next;
+        var iterator = entries.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            Entry model = entry.getValue();
+            if (next.supports(previous.byId(model.modelId))) continue;
+            iterator.remove();
+            if (model.everSent) queueRemoval(entry.getKey(), model.javaId);
+        }
+    }
 
     @Override public boolean has(String modelId) {
         Statement<String> last = ready;

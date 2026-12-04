@@ -76,12 +76,22 @@ class ModelPoolTest {
         assertTrue(ModelPool.write(file, merged.catalog()));
         assertFalse(ModelPool.write(file, merged.catalog()), "unchanged pool is not rewritten");
         var read = ModelPool.read(file);
+        assertTrue(read.listedSources().isEmpty());
         assertEquals(merged.signature(), ModelPool.signatureOf(read), "a restart registers what the last run registered");
         var model = read.byId("twilight:m_1111111111");
         assertEquals(4, model.properties().size());
         assertTrue(model.properties().get(3).decimal());
         assertEquals(-90, model.properties().get(3).min());
         assertTrue(ModelPool.write(file, ModelPool.merge(Map.of("x", catalog(model("twilight:m_1111111111", 5)))).catalog()));
+    }
+
+    @Test
+    void readyIdsRequireTheLayoutRegisteredWithGeyser() throws IOException {
+        String id = "twilight:m_1111111111";
+        var registered = catalog(model(id, 1));
+        assertEquals(java.util.Set.of(id), ProxyModels.compatibleIds(registered, registered, java.util.Set.of(id)));
+        assertTrue(ProxyModels.compatibleIds(catalog(model(id, 2)), registered, java.util.Set.of(id)).isEmpty());
+        assertTrue(ProxyModels.compatibleIds(registered, registered, java.util.Set.of()).isEmpty());
     }
 
     @Test

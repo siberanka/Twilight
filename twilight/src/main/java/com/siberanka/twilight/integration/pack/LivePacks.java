@@ -7,11 +7,14 @@ package com.siberanka.twilight.integration.pack;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.siberanka.twilight.integration.display.DisplayIndex;
+import com.siberanka.twilight.integration.model.EntityModelCatalog;
 import com.siberanka.twilight.integration.text.GeyserTextLayoutBridge;
+import com.siberanka.twilight.host.HostedPackCodec;
 import org.geysermc.geyser.api.connection.GeyserConnection;
 import org.geysermc.geyser.api.event.EventRegistrar;
 import org.geysermc.geyser.api.event.bedrock.SessionLoadResourcePacksEvent;
 import org.geysermc.geyser.api.pack.PackCodec;
+import org.geysermc.geyser.api.pack.PathPackCodec;
 import org.geysermc.geyser.api.pack.ResourcePack;
 import org.geysermc.geyser.api.pack.option.ResourcePackOption;
 
@@ -23,6 +26,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -48,6 +52,17 @@ public final class LivePacks implements AutoCloseable {
     private static final int KEEP = 3;
     private static final int MAX_MANIFEST_CHARS = 64 * 1024;
 
+    private record FileStamp(Object key, long size, java.nio.file.attribute.FileTime modified) {
+        static FileStamp read(Path file) throws IOException {
+            var attributes = Files.readAttributes(file, BasicFileAttributes.class);
+            return new FileStamp(attributes.fileKey(), attributes.size(), attributes.lastModifiedTime());
+        }
+
+        boolean matches(Path file) throws IOException {
+            return equals(read(file));
+        }
+    }
+
     /** One pack file: what a session loads, its display variants and its text layout. */
     public static final class Snapshot {
         private final Path file;
@@ -55,15 +70,20 @@ public final class LivePacks implements AutoCloseable {
         private final int[] version;
         private final ResourcePack pack;
         private final DisplayIndex index;
+        private final EntityModelCatalog models;
+        private final FileStamp stamp;
         private volatile GeyserTextLayoutBridge.Layout layout;
         private volatile boolean layoutRead;
 
-        private Snapshot(Path file, UUID uuid, int[] version, ResourcePack pack, DisplayIndex index) {
+        private Snapshot(Path file, UUID uuid, int[] version, ResourcePack pack, DisplayIndex index,
+                         EntityModelCatalog models, FileStamp stamp) {
             this.file = file;
             this.uuid = uuid;
             this.version = version;
             this.pack = pack;
             this.index = index;
+            this.models = models;
+            this.stamp = stamp;
         }
 
         public DisplayIndex index() {
@@ -92,6 +112,16 @@ public final class LivePacks implements AutoCloseable {
             return header.uuid().equals(uuid) && other.major() == version[0] && other.minor() == version[1]
                     && other.patch() == version[2];
         }
+
+        boolean matchesFile(ResourcePack served) throws IOException {
+            Path offered = sourceFile(served);
+            return offered != null && sameVersion(served) && matchesFile(offered);
+        }
+
+        boolean matchesFile(Path offered) throws IOException {
+            if (!stamp.matches(file)) return false;
+            return Files.isSameFile(file, offered) || Files.mismatch(file, offered) == -1;
+        }
     }
 
     private final Path deployed;
@@ -101,6 +131,7 @@ public final class LivePacks implements AutoCloseable {
     private final Snapshot startup;
     private final Map<GeyserConnection, Snapshot> sessions = Collections.synchronizedMap(new WeakHashMap<>());
     private volatile Snapshot current;
+    private volatile boolean ordered;
 
     private LivePacks(Object owner, Path deployed, Path store, Snapshot startup, Logger logger) {
         this.deployed = deployed;
@@ -117,9 +148,11 @@ public final class LivePacks implements AutoCloseable {
      * @param store a folder of Twilight's own for the snapshots
      */
     public static LivePacks start(Object owner, Path deployed, Path store, Logger logger) throws IOException {
-        Snapshot startup = Files.isRegularFile(deployed) ? read(deployed, null) : null;
+        Snapshot startup = Files.isRegularFile(deployed) ? read(deployed, logger) : null;
         LivePacks packs = new LivePacks(owner, deployed, store, startup, logger);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(packs.registrar, SessionLoadResourcePacksEvent.class, packs::load);
+        packs.ordered = com.siberanka.twilight.geyser.GeyserEvents.subscribeLast(packs.registrar,
+                SessionLoadResourcePacksEvent.class, packs::recordOffer);
         return packs;
     }
 
@@ -132,7 +165,7 @@ public final class LivePacks implements AutoCloseable {
         Files.createDirectories(store);
         Path temporary = store.resolve("incoming.tmp");
         Files.copy(deployed, temporary, StandardCopyOption.REPLACE_EXISTING);
-        Snapshot probe = read(temporary, null);
+        Snapshot probe = read(temporary, logger);
         Path target = store.resolve("twilight-" + probe.version[0] + '.' + probe.version[1] + '.' + probe.version[2]
                 + '-' + System.currentTimeMillis() + ".zip");
         try {
@@ -144,7 +177,7 @@ public final class LivePacks implements AutoCloseable {
         // Hash and size now, not while the first player waits for the pack list.
         pack.codec().sha256();
         pack.codec().size();
-        current = new Snapshot(target, probe.uuid, probe.version, pack, probe.index);
+        current = new Snapshot(target, probe.uuid, probe.version, pack, probe.index, probe.models, FileStamp.read(target));
         retire(target);
     }
 
@@ -158,6 +191,25 @@ public final class LivePacks implements AutoCloseable {
     public DisplayIndex index(GeyserConnection session) {
         Snapshot snapshot = of(session);
         return snapshot == null ? DisplayIndex.EMPTY : snapshot.index();
+    }
+
+    public EntityModelCatalog startupModels() {
+        return startup == null ? EntityModelCatalog.EMPTY : startup.models;
+    }
+
+    public boolean tracksEntityPacks() {
+        return ordered;
+    }
+
+    public boolean hasCurrentModel(EntityModelCatalog.Model model, boolean waitForDeployment) {
+        Snapshot latest = current;
+        return latest != null && (!waitForDeployment || latest != startup) && latest.models.supports(model);
+    }
+
+    /** Entity swaps require a pack known to have been offered to this specific session. */
+    public boolean hasModel(GeyserConnection session, EntityModelCatalog.Model model) {
+        Snapshot offered = sessions.get(session);
+        return ordered && offered != null && offered.models.supports(model);
     }
 
     /** The text layout of the pack each session loaded. */
@@ -188,18 +240,50 @@ public final class LivePacks implements AutoCloseable {
             for (ResourcePack pack : event.resourcePacks()) {
                 if (pack.uuid().equals(latest.uuid)) served = pack;
             }
-            // Not offered by Geyser (another plugin sends the pack): nothing to replace.
-            if (served == null) return;
-            if (latest.pack != null && !latest.sameVersion(served)) {
-                ResourcePackOption<?>[] options = event.options(served.uuid()).toArray(ResourcePackOption<?>[]::new);
-                event.unregister(served.uuid());
-                event.register(latest.pack, options);
+            if (served != null && latest.pack != null && startup != null
+                    && startup.sameVersion(served) && !latest.sameVersion(served)) {
+                Path source = sourceFile(served);
+                if (source != null && (Files.isSameFile(startup.file, source) || startup.matchesFile(served))) {
+                    ResourcePackOption<?>[] options = event.options(served.uuid()).toArray(ResourcePackOption<?>[]::new);
+                    event.unregister(served.uuid());
+                    try {
+                        event.register(latest.pack, options);
+                    } catch (RuntimeException | LinkageError failed) {
+                        event.register(served, options);
+                        throw failed;
+                    }
+                }
             }
-            sessions.put(event.connection(), latest);
-        } catch (RuntimeException | LinkageError failure) {
+        } catch (IOException | RuntimeException | LinkageError failure) {
             // Geyser then sends what it loaded at start, as without this listener.
             logger.log(Level.WARNING, "Could not offer the current Twilight pack to a Bedrock player", failure);
         }
+    }
+
+    private void recordOffer(SessionLoadResourcePacksEvent event) {
+        Snapshot latest = current;
+        if (latest == null) return;
+        try {
+            for (ResourcePack pack : event.resourcePacks()) {
+                if (latest.matchesFile(pack)) {
+                    sessions.put(event.connection(), latest);
+                    return;
+                }
+                if (startup != null && startup != latest && startup.matchesFile(pack)) {
+                    sessions.put(event.connection(), startup);
+                    return;
+                }
+            }
+        } catch (IOException | RuntimeException | LinkageError failure) {
+            logger.log(Level.FINE, "Could not verify the Twilight pack offered to a Bedrock player", failure);
+        }
+    }
+
+    private static Path sourceFile(ResourcePack pack) {
+        var codec = pack.codec();
+        if (codec instanceof PathPackCodec file) return file.path();
+        if (codec instanceof HostedPackCodec hosted) return hosted.sourceFile();
+        return null;
     }
 
     private void retire(Path keep) {
@@ -229,7 +313,8 @@ public final class LivePacks implements AutoCloseable {
     }
 
     /** The manifest identity and display variants of a pack Twilight built. */
-    private static Snapshot read(Path file, ResourcePack pack) throws IOException {
+    static Snapshot read(Path file, Logger logger) throws IOException {
+        FileStamp before = FileStamp.read(file);
         UUID uuid;
         int[] version = new int[3];
         try (ZipFile zip = new ZipFile(file.toFile())) {
@@ -245,7 +330,16 @@ public final class LivePacks implements AutoCloseable {
         } catch (RuntimeException malformed) {
             throw new IOException("The Twilight pack manifest is malformed", malformed);
         }
-        return new Snapshot(file, uuid, version, pack, DisplayIndex.read(file));
+        EntityModelCatalog models;
+        try {
+            models = EntityModelCatalog.read(file);
+        } catch (IOException unreadable) {
+            logger.warning("Could not read entity models from the Twilight pack: " + unreadable.getMessage());
+            models = EntityModelCatalog.EMPTY;
+        }
+        DisplayIndex displays = DisplayIndex.read(file);
+        if (!before.matches(file)) throw new IOException("The Twilight pack changed while reading it");
+        return new Snapshot(file, uuid, version, null, displays, models, before);
     }
 
     @Override
