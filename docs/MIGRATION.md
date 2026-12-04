@@ -58,7 +58,7 @@ ScaffoldingExtension is the Geyser extension that draws Nexo's furniture (item d
 ### GeyserModelEngine (with GeyserUtils)
 
 GeyserModelEngine draws ModelEngine and BetterModel mobs as real Bedrock custom entities through the
-GeyserModelEngineExtension and GeyserUtils. Twilight draws the same models as Java item displays.
+GeyserModelEngineExtension and GeyserUtils. Twilight can render compatible models as Bedrock entities and uses item displays as its fallback.
 
 We recommend moving to Twilight: it draws the models without a Blockbench export step, from the plugins' own
 packs. Do not run both on the same models. By default (`auto`) Twilight keeps drawing ModelEngine and BetterModel
@@ -69,9 +69,9 @@ installed Bedrock players may see models twice and Twilight logs one warning at 
 
 - **Move to Twilight (recommended)**: remove the GeyserModelEngine plugin, GeyserUtils (plugin and Geyser
   extension) and `GeyserModelEngineExtension` with its generated pack folder
-  (`extensions/geysermodelengineextension/`), then restart. Twilight's display bridge shows ModelEngine and
-  BetterModel models from the plugins' own packs. There is no custom Bedrock entity for the model: the hitbox, name
-  tag and damage reaction are those of the Java base entity.
+  (`extensions/geysermodelengineextension/`), then restart. Use `models.render: auto` to convert compatible models from the providers' sources, then
+  build and publish the pack and restart the Geyser host to register the models. Older configs may still use
+  `display`. See [Entity models](../WIKI.md#entity-models).
 - **Keep GeyserModelEngine**: set `integrations.conflicts.model-bones: other`. With its extension in Geyser's
   `extensions/`, Twilight then leaves model bones to it and builds no bone models for the pack. Twilight still
   handles everything else (furniture, items, blocks, menus). Models you did not export for GeyserModelEngine are not
@@ -182,7 +182,7 @@ ScaffoldingExtension, Nexo mobilyalarını (eşya görüntüleri) Bedrock oyuncu
 ##### GeyserModelEngine (GeyserUtils ile)
 
 GeyserModelEngine, ModelEngine ve BetterModel moblarını GeyserModelEngineExtension ve GeyserUtils ile gerçek
-Bedrock özel varlıkları olarak çizer. Twilight aynı modelleri Java eşya görüntüleri olarak çizer.
+Bedrock özel varlıkları olarak çizer. Twilight uyumlu modelleri Bedrock varlığı olarak çizebilir ve gerektiğinde eşya görüntülerini kullanır.
 
 Twilight'a geçmenizi öneririz: modelleri Blockbench dışa aktarma adımı olmadan, eklentilerin kendi paketlerinden
 çizer. Aynı modellerde ikisini birden çalıştırmayın. Varsayılan olarak (`auto`) Twilight, GeyserModelEngine
@@ -194,9 +194,9 @@ tek uyarı yazar.
 
 - **Twilight'a geçin (önerilir)**: GeyserModelEngine eklentisini, GeyserUtils'i (eklenti ve Geyser uzantısı) ve
   `GeyserModelEngineExtension` ile üretilmiş paket klasörünü (`extensions/geysermodelengineextension/`) kaldırıp
-  yeniden başlatın. Twilight'ın görüntü köprüsü ModelEngine ve BetterModel modellerini eklentilerin kendi
-  paketlerinden gösterir. Model için özel bir Bedrock varlığı yoktur: çarpışma kutusu, ad etiketi ve hasar tepkisi
-  Java taban varlığınındır.
+  yeniden başlatın. Uyumlu modelleri sağlayıcıların kaynaklarından dönüştürmek için `models.render: auto` kullanın.
+  Paketi derleyip yayımlayın ve modelleri kaydetmek için Geyser'ın çalıştığı sunucuyu veya proxy'yi yeniden başlatın.
+  Eski yapılandırmalar hâlâ `display` kullanıyor olabilir. [Varlık modellerine](../WIKI.md#varlık-modelleri) bakın.
 - **GeyserModelEngine'i tutun**: `integrations.conflicts.model-bones: other` yapın. Uzantısı Geyser'ın
   `extensions/` klasöründeyse Twilight o zaman model kemiklerini ona bırakır ve pakete kemik modeli koymaz.
   Twilight geri kalan her şeyi (mobilyalar, eşyalar, bloklar, menüler) yapmaya devam eder. GeyserModelEngine için

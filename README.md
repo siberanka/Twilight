@@ -20,8 +20,7 @@ Twilight is a server-side Java-to-Bedrock custom-content compiler for Geyser. It
 
 ## Status and compatibility
 
-**1.0.1 is the current stable release; 1.0.2-pre.1 is the current prerelease.** The features are complete for production servers and proxy networks,
-and they run on real networks today. Read this section before
+**Twilight 1.0.2 is the stable release.** Read this section before
 installing, keep backups, and [report problems](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
@@ -38,9 +37,11 @@ installing, keep backups, and [report problems](https://github.com/siberanka/twi
 Before installing:
 
 - Install the same version of `Twilight.jar` (backends) and `TwilightProxy.jar` (proxy).
-- Restart once after the first build. Geyser registers custom items, blocks and player heads only when it
-  starts; Twilight says when another restart is needed. Every other change (textures, models, furniture
-  seen for the first time) reaches Bedrock players when they next join, without a restart.
+- Rebuild the pack when upgrading to 1.0.2. Restart the server or proxy running Geyser after the first
+  build or a build that adds or changes custom items, blocks, player heads or entity models.
+- [Entity models](WIKI.md#entity-models) support ModelEngine R4.1.0 and BetterModel 3.3.x/3.4.x with
+  Geyser 2.11.3 or newer, including twilight-proxy on Velocity and BungeeCord. New installs use
+  `models.render: auto`. Existing configs keep their mode, and older configs without the key use `display`.
 - On a JVM with a Turkish or Azerbaijani locale, start the server or proxy with
   `-Duser.language=en -Duser.country=US`, otherwise Geyser skips item mappings.
 - With Geyser on the proxy, text layout, translations, loading protection, custom blocks, item displays
@@ -49,8 +50,6 @@ Before installing:
 - Known limits: item names and lore keep raw font characters, inventory icons and armour layers show the first
   frame of an animated texture (blocks, held items and displays animate), and full UI parity is not complete
   ([compatibility](docs/COMPATIBILITY.md)).
-- Coming from an earlier development build: its update check does not announce this beta. Replace both
-  JARs by hand once; later versions are announced as usual.
 
 The [wiki](WIKI.md) is the reference for installation, commands, every configuration key, files, the API and the security model. Coming from java2bedrock.sh, Rainbow, Scaffolding or GeyserModelEngine: see the [migration guide](docs/MIGRATION.md) (Twilight detects these tools and resolves overlaps automatically; `/twilight diagnose` shows what runs and why). The current capability matrix and version-specific limitations are documented in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Strict conversion fails closed when content cannot be represented safely.
 
@@ -355,8 +354,7 @@ sunucunun paketini verir.
 
 #### Durum ve uyumluluk
 
-**1.0.1 güncel kararlı sürümdür; 1.0.2-pre.1 güncel ön sürümdür.** Özellikler üretim sunucuları ve proxy'li ağlar için tamamdır ve
-bugün gerçek ağlarda çalışıyor. Kurmadan önce bu bölümü okuyun,
+**Twilight 1.0.2 kararlı sürümdür.** Kurmadan önce bu bölümü okuyun,
 yedek alın ve [sorunları bildirin](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
@@ -373,10 +371,11 @@ yedek alın ve [sorunları bildirin](https://github.com/siberanka/twilight/issue
 Kurmadan önce:
 
 - `Twilight.jar` (arka uçlar) ve `TwilightProxy.jar` (proxy) için aynı sürümü kurun.
-- İlk derlemeden sonra bir kez yeniden başlatın. Geyser özel eşyaları, blokları ve oyuncu kafalarını yalnızca
-  açılışta kaydeder; başka bir yeniden başlatma gerektiğinde Twilight bunu söyler. Diğer her değişiklik
-  (dokular, modeller, ilk kez görülen mobilyalar) Bedrock oyuncularına yeniden başlatma olmadan, bir sonraki
-  girişlerinde ulaşır.
+- 1.0.2'ye yükseltirken paketi yeniden derleyin. İlk derlemeden veya özel eşya, blok, oyuncu kafası ya da
+  model varlığı ekleyen veya değiştiren bir derlemeden sonra Geyser'ın çalıştığı sunucuyu veya proxy'yi yeniden başlatın.
+- [Varlık modelleri](WIKI.md#varlık-modelleri), Geyser 2.11.3 veya üstüyle ModelEngine R4.1.0 ve BetterModel
+  3.3.x/3.4.x'i destekler. Buna Velocity ve BungeeCord üzerindeki twilight-proxy de dahildir. Yeni kurulumlar
+  `models.render: auto` kullanır. Mevcut ayar korunur, anahtarın eksik olduğu eski yapılandırmalar `display` kullanır.
 - Dili Türkçe veya Azerice olan bir JVM'de sunucuyu veya proxy'yi `-Duser.language=en -Duser.country=US` ile
   başlatın; aksi hâlde Geyser eşya eşlemelerini atlar.
 - Geyser proxy'deyken yazı yerleşimi, çeviriler, yükleme koruması, özel bloklar, eşya görüntüleri
@@ -385,8 +384,6 @@ Kurmadan önce:
 - Bilinen sınırlar: eşya adları ve açıklamaları ham font karakterlerini korur, envanter simgeleri ve zırh katmanları
   animasyonlu bir dokunun ilk karesini gösterir (bloklar, elde tutulan eşyalar ve görüntüler oynar), tam arayüz
   eşdeğerliği tamamlanmadı ([uyumluluk](docs/COMPATIBILITY.md)).
-- Daha önceki bir geliştirme derlemesinden geliyorsanız: onun güncelleme denetimi bu betayı duyurmaz. İki
-  JAR'ı bir kez elle değiştirin; sonraki sürümler her zamanki gibi duyurulur.
 
 [Wiki](WIKI.md); kurulum, komutlar, her yapılandırma anahtarı, dosyalar, API ve güvenlik modeli için
 başvuru kaynağıdır. Geçerli yetenek matrisi ve sürüme özgü sınırlamalar

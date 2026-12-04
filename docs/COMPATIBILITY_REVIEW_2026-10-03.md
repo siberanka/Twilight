@@ -2,6 +2,8 @@
 
 > Türkçe: [aşağıda](#türkçe)
 
+For current release support and validation coverage, see the [compatibility matrix](COMPATIBILITY.md).
+
 Twilight's target is automatic Java/Bedrock content parity with unchanged Java
 assets. The BedrockGen review broadens the checklist; it does not establish that
 Twilight already implements the compared features. The current evidence remains
@@ -138,6 +140,8 @@ by this research/catalog commit; no new gameplay conversion feature is claimed.
 ## Türkçe
 
 ### Uyumluluk incelemesi ve kabul kapsamının genişletilmesi - 3 Ekim 2026
+
+Güncel sürüm desteği ve doğrulama kapsamı için [uyumluluk tablosuna](COMPATIBILITY.md#türkçe) bakın.
 
 Twilight'ın hedefi, Java varlıkları değişmeden otomatik Java/Bedrock içerik eşdeğerliğidir. BedrockGen
 incelemesi denetim listesini genişletir; Twilight'ın karşılaştırılan özellikleri zaten uyguladığını
