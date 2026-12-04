@@ -916,6 +916,8 @@ public final class TwilightPlugin extends JavaPlugin {
                             build.soundDefinitions() + " sound events/" + build.soundFiles() + " OGG files/" +
                             build.vanillaFallbackSounds() + " vanilla sound fallbacks, " +
                             build.problems().size() + " isolated problems, SHA-256 " + build.packSha256() + '.');
+                    for (String line : com.siberanka.twilight.compiler.entity.EntityModelBuildNotes.lines(
+                            build.outputDirectory().resolve("build-report.json"))) send(sender, line);
                 }
                 if (outcome.unchanged()) send(sender, "Automatic build skipped: normalized provider inputs are unchanged.");
                 if (outcome.deployment() != null) send(sender, outcome.deployment().message());
