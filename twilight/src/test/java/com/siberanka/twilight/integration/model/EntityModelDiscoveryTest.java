@@ -24,9 +24,13 @@ class EntityModelDiscoveryTest {
     private final Entity carrier = stub(Entity.class, (proxy, method, args) -> switch (method.getName()) {
         case "getUniqueId" -> id;
         case "isValid" -> true;
+        case "getEntityId" -> 3;
         case "getType" -> org.bukkit.entity.EntityType.ARMOR_STAND;
         default -> fail("Unexpected entity access: " + method);
     });
+    private ModelWire.Target lastTarget;
+    private String lastModelId;
+    private java.util.Set<?> lastBones;
     private final List<UUID> marked = new ArrayList<>(), unmarked = new ArrayList<>();
     private final AtomicReference<ModelSnapshot> model = new AtomicReference<>();
     private final AtomicBoolean owned = new AtomicBoolean();
@@ -42,9 +46,15 @@ class EntityModelDiscoveryTest {
         ModelSink sink = stub(ModelSink.class, (proxy, method, args) -> switch (method.getName()) {
             case "catalog" -> catalog;
             case "has" -> true;
-            case "mark" -> { marked.add((UUID) args[0]); yield null; }
-            case "unmark" -> { unmarked.add((UUID) args[0]); yield null; }
-            case "bones", "update", "reveal" -> null;
+            case "mark" -> {
+                marked.add((UUID) args[0]);
+                lastModelId = (String) args[1];
+                lastTarget = args.length == 6 ? (ModelWire.Target) args[5] : null;
+                yield null;
+            }
+            case "unmark", "forget" -> { unmarked.add((UUID) args[0]); yield null; }
+            case "bones" -> { lastBones = (java.util.Set<?>) args[1]; yield null; }
+            case "update", "reveal" -> null;
             default -> fail("Unexpected sink call: " + method);
         });
         runtime = new EntityModelRuntime(owner, sink, false, ignored -> source = new ModelSource() {
@@ -112,6 +122,25 @@ class EntityModelDiscoveryTest {
         model.set(snapshot("modelengine", replacement));
         assertTrue(runtime.discover(carrier, source, true));
         assertEquals(List.of(id, replacement), marked);
+    }
+
+    @Test void displayModePublishesTheBaseAndRetiresTheBindingWhenTheHitboxDisappears() throws Exception {
+        setup("ModelEngine", "modelengine");
+        runtime.availableModels(ignored -> false);
+        owned.set(true);
+        UUID hitbox = UUID.randomUUID();
+        model.set(snapshot("modelengine", hitbox));
+        runtime.probe(carrier);
+
+        assertEquals(List.of(hitbox), marked);
+        assertEquals(ModelWire.INTERACTION, lastModelId);
+        assertEquals(java.util.Set.of(8), lastBones);
+        assertEquals(new ModelWire.Target(3, id), lastTarget);
+        assertEquals(0, runtime.entityCount());
+
+        model.set(snapshot("modelengine", null));
+        assertTrue(runtime.discover(carrier, source, true));
+        assertEquals(List.of(hitbox), unmarked);
     }
 
     @Test void modelEngineIndexFindsLocationModelsWithoutReadingTheirState() {

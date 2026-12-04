@@ -452,15 +452,15 @@ public final class ProxyCore implements TwilightProxyApi {
      * a proxy whose Geyser started before this plugin attached shows them after its next restart.
      */
     private void startModels(ProxyConfig current, ProxyRuntime started) {
-        if (!current.entityModels()) return;
         try {
             Host real = new Host();
             ProxyModels shown = earlyModels;
             DelegatingHost early = earlyModelHost;
-            if (shown != null && early != null) {
+            if (shown != null && early != null && current.entityModels()) {
                 early.delegate = real;
             } else {
-                shown = ProxyModels.create(owner, real, ProxyRuntime.logger(platform::info, platform::warn), attachedLate);
+                shown = ProxyModels.create(owner, real, ProxyRuntime.logger(platform::info, platform::warn),
+                        attachedLate, current.entityModels());
             }
             models = shown;
             started.models(shown);

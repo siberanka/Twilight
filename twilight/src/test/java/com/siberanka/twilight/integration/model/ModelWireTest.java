@@ -57,6 +57,25 @@ class ModelWireTest {
     }
 
     @Test
+    void roundTripsTheBukkitBaseWithLegacyAndNewMarksInTheSameBatch() {
+        var legacy = new ModelWire.Mark(uuid, 7, "twilight:m_bear", "modelengine", "bear",
+                new ModelFrame(Map.of(), 1, 1, 1));
+        byte[] oldPeer = ModelWire.encode(List.of(legacy), 1000);
+        assertEquals(1, oldPeer[0]);
+        assertEquals(List.of(legacy), ModelWire.decode(oldPeer));
+
+        var base = new ModelWire.Target(8, UUID.randomUUID());
+        var display = new ModelWire.Mark(UUID.randomUUID(), 9, ModelWire.INTERACTION, "modelengine", "bear",
+                legacy.frame(), base);
+        byte[] newPeer = ModelWire.encode(List.of(legacy, display), 1000);
+        assertEquals(2, newPeer[0]);
+        assertEquals(List.of(legacy, display), ModelWire.decode(newPeer));
+        for (int cut = 0; cut < newPeer.length; cut++) {
+            assertNull(ModelWire.decode(java.util.Arrays.copyOf(newPeer, cut)), "truncated at " + cut);
+        }
+    }
+
+    @Test
     void rejectsEveryTruncation() {
         byte[] body = ModelWire.encode(sample(), 24_000);
         for (int cut = 0; cut < body.length; cut++) {
@@ -73,7 +92,7 @@ class ModelWireTest {
         unknown[3] = 99;
         assertNull(ModelWire.decode(unknown));
         byte[] revision = body.clone();
-        revision[0] = 2;
+        revision[0] = 3;
         assertNull(ModelWire.decode(revision));
         byte[] zero = body.clone();
         zero[1] = 0;
