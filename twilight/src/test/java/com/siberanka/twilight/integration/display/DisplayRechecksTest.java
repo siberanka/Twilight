@@ -12,13 +12,14 @@ class DisplayRechecksTest {
         var rechecks = new DisplayRechecks<String>();
         var tasks = new ArrayDeque<Runnable>();
         var reconciled = new AtomicInteger();
-        rechecks.submit("viewer", tasks::add, reconciled::incrementAndGet);
-        rechecks.submit("viewer", tasks::add, reconciled::incrementAndGet);
+        for (int i = 0; i < 100_000; i++) rechecks.submit("viewer", tasks::add, reconciled::incrementAndGet);
         assertEquals(1, tasks.size());
         tasks.remove().run();
         assertEquals(1, reconciled.get());
         rechecks.submit("viewer", tasks::add, reconciled::incrementAndGet);
         rechecks.remove("viewer");
+        rechecks.submit("viewer", tasks::add, reconciled::incrementAndGet);
+        assertEquals(1, tasks.size());
         tasks.remove().run();
         assertEquals(1, reconciled.get());
     }

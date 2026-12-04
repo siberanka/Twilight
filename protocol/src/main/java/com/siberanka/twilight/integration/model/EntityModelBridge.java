@@ -15,7 +15,11 @@ import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent;
 import org.geysermc.geyser.api.util.Identifier;
 
+import org.geysermc.geyser.entity.type.Entity;
+import org.geysermc.geyser.session.GeyserSession;
+
 import java.util.HashMap;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -55,32 +59,67 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
 
     private record Key(String scope, UUID uuid) {}
 
-    /** A marked entity. */
+    private record State(ModelFrame frame, Integer javaId, long refresh) {}
+
+    /** Shared across direct replacements of the same mark, including actors that have yet to see the replacement. */
+    private static final class Retirement {
+        volatile int restoreId = -1;
+    }
+
     private static final class Entry {
-        final String scope, modelId, provider, key;
-        volatile ModelFrame frame, sent;
-        volatile java.util.Set<Integer> bones = java.util.Set.of();
-        volatile boolean mount;
+        final String scope, modelId;
+        final Retirement retirement;
+        volatile State state;
+        volatile Set<Integer> bones = Set.of();
         volatile Vector3f seat;
 
-        Entry(String scope, String modelId, String provider, String key, ModelFrame frame) {
+        Entry(String scope, String modelId, ModelFrame frame, Retirement retirement) {
             this.scope = scope;
             this.modelId = modelId;
-            this.provider = provider;
-            this.key = key;
-            this.frame = frame;
+            this.retirement = retirement;
+            this.state = new State(frame, null, 0);
+        }
+
+        synchronized boolean setFrame(ModelFrame frame, Integer javaId, boolean full) {
+            State previous = state;
+            frame = frame.withPreviousOverrides(previous.frame());
+            Integer id = javaId == null ? previous.javaId() : javaId;
+            if (!full && frame.equals(previous.frame()) && Objects.equals(id, previous.javaId())) return false;
+            state = new State(frame, id, previous.refresh() + (full ? 1 : 0));
+            return true;
         }
     }
 
     private static final class Live {
-        final org.geysermc.geyser.entity.type.Entity entity;
+        final Entity entity;
         final Entry entry;
-        final org.geysermc.geyser.session.GeyserSession session;
+        final ModelReveal reveal = new ModelReveal();
+        State sent;
 
-        Live(org.geysermc.geyser.entity.type.Entity entity, Entry entry) {
+        Live(Entity entity, Entry entry, State sent) {
             this.entity = entity;
             this.entry = entry;
-            this.session = entity.getSession();
+            this.sent = sent;
+            reveal.request(System.nanoTime(), true);
+        }
+    }
+
+    private final class Viewer {
+        final Map<Key, Live> actors = new ConcurrentHashMap<>();
+        final Set<Key> retrying = new java.util.HashSet<>(); // Session-loop only.
+        final ModelSessionWork<Key> work;
+
+        Viewer(GeyserSession session) {
+            work = new ModelSessionWork<>(session::executeInEventLoop,
+                    task -> session.scheduleInEventLoop(task, 50, TimeUnit.MILLISECONDS),
+                    batch -> reconcile(session, this, batch), () -> retryReveals(session, this));
+        }
+
+        void remove(Key key, Live actor) {
+            if (actors.remove(key, actor)) {
+                retrying.remove(key);
+                work.discardRestore(key);
+            }
         }
     }
 
@@ -92,8 +131,9 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     private final Map<String, Map<String, GeyserEntityProperty<?>>> properties = new ConcurrentHashMap<>();
     private final Scoping scoping;
     private final Map<Key, Entry> marked = new ConcurrentHashMap<>();
-    private final Map<org.geysermc.geyser.entity.type.Entity, Live> live = new ConcurrentHashMap<>();
-    private final Set<org.geysermc.geyser.session.GeyserSession> pendingReaps = ConcurrentHashMap.newKeySet();
+    private final Map<GeyserSession, Viewer> viewers = new ConcurrentHashMap<>();
+    private final Set<GeyserSession> disconnected = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private volatile boolean closed;
     private final AtomicInteger reaped = new AtomicInteger();
     private long nextLocalReap;
     private final java.util.concurrent.atomic.AtomicInteger removedDisplays = new java.util.concurrent.atomic.AtomicInteger();
@@ -207,32 +247,8 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
      * Returns how many were removed.
      */
     public int reap() {
-        var bySession = new java.util.HashMap<org.geysermc.geyser.session.GeyserSession, java.util.List<Live>>();
-        for (Live actor : live.values()) {
-            bySession.computeIfAbsent(actor.session, ignored -> new java.util.ArrayList<>()).add(actor);
-        }
-        bySession.forEach((session, actors) -> {
-            if (!pendingReaps.add(session)) return;
-            session.ensureInEventLoop(() -> {
-                try {
-                    String scope = scoping.scope(session);
-                    for (Live actor : actors) {
-                        var entity = actor.entity;
-                        if (live.get(entity) != actor) continue;
-                        if (!entity.isValid() || session.getEntityCache().getEntityByJavaId(entity.javaId()) != entity) {
-                            live.remove(entity, actor);
-                        } else if (!actor.entry.scope.equals(scope)) {
-                            live.remove(entity, actor);
-                            session.getEntityCache().removeEntity(entity);
-                            reaped.incrementAndGet();
-                        }
-                    }
-                } catch (RuntimeException failure) {
-                    logger.log(java.util.logging.Level.WARNING, "A stale entity model actor could not be removed", failure);
-                } finally {
-                    pendingReaps.remove(session);
-                }
-            });
+        viewers.forEach((session, viewer) -> {
+            if (!viewer.actors.isEmpty() && !session.isClosed()) viewer.work.reap();
         });
         return reaped.getAndSet(0);
     }
@@ -246,9 +262,34 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     }
 
     /** Forgets the Bedrock entities of a session that left (nothing is sent to it any more). */
-    public void dropSession(GeyserConnection connection) {
-        live.values().removeIf(l -> l.session == connection);
-        pendingReaps.remove(connection);
+    private synchronized void dropSession(GeyserConnection connection) {
+        if (connection instanceof GeyserSession session) {
+            disconnected.add(session);
+            Viewer viewer = viewers.remove(session);
+            if (viewer != null) {
+                viewer.work.close();
+                viewer.actors.clear();
+            }
+        }
+    }
+
+    private synchronized Viewer viewer(GeyserSession session) {
+        if (closed || session.isClosed() || disconnected.contains(session)) return null;
+        return viewers.computeIfAbsent(session, Viewer::new);
+    }
+
+    private void forScope(String scope, java.util.function.Consumer<Viewer> action) {
+        if (closed) return;
+        for (var connection : GeyserApi.api().onlineConnections()) {
+            if (connection instanceof GeyserSession session && scope.equals(scoping.scope(session))) {
+                Viewer viewer = viewer(session);
+                if (viewer != null) action.accept(viewer);
+            }
+        }
+    }
+
+    private void discardFrame(Key key) {
+        viewers.values().forEach(viewer -> viewer.work.discardFrame(key));
     }
 
     /** Whether Geyser has started with definitions for these models (they cannot be added later). */
@@ -276,15 +317,18 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     }
 
     /** A mark that exists already for the same model only takes the new frame (the live entities keep their link to it). */
-    public void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
-        marked.compute(new Key(scope, uuid), (k, old) -> {
+    public synchronized void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
+        if (closed) return;
+        Key model = new Key(scope, uuid);
+        Entry current = marked.compute(model, (k, old) -> {
             if (old != null && old.modelId.equals(modelId)) {
-                old.frame = frame;
+                old.setFrame(frame, null, false);
                 return old;
             }
             if (old != null) unlinkBones(old);
-            return new Entry(scope, modelId, provider, key, frame);
+            return new Entry(scope, modelId, frame, old == null ? new Retirement() : old.retirement);
         });
+        if (current.state.javaId() != null) forScope(scope, viewer -> viewer.work.frame(model));
     }
 
     private void unlinkBones(Entry entry) {
@@ -298,58 +342,49 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         unmark(LOCAL, uuid, javaId);
     }
 
-    public void unmark(String scope, UUID uuid, int javaId) {
-        Entry entry = marked.remove(new Key(scope, uuid));
+    public synchronized void unmark(String scope, UUID uuid, int javaId) {
+        Key key = new Key(scope, uuid);
+        Entry entry = marked.get(key);
         if (entry == null) return;
+        entry.retirement.restoreId = javaId;
+        discardFrame(key);
+        marked.remove(key);
         unlinkBones(entry);
-        if (javaId < 0) {
-            recheckScope(scope);
-            return;
-        }
-        for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
-            if (!scope.equals(scoping.scope(connection))) continue;
-            if (!(connection instanceof org.geysermc.geyser.session.GeyserSession session)) continue;
-            session.ensureInEventLoop(() -> {
-                var entity = session.getEntityCache().getEntityByJavaId(javaId);
-                if (entity == null || !EntityTargets.same(scope, scoping.scope(connection), uuid, entity.uuid())) return;
-                var internal = entity;
-                if (!entity.definition().identifier().toString().equals(entry.modelId)) return;
-                var original = internal.getJavaDefinition().defaultBedrockDefinition();
-                retarget(internal, original, () -> scope.equals(scoping.scope(connection))
-                        && !marked.containsKey(new Key(scope, uuid)), () -> {
-                    entity.override(GeyserEntityDataTypes.SCALE, null);
-                    entity.override(GeyserEntityDataTypes.WIDTH, null);
-                    entity.override(GeyserEntityDataTypes.HEIGHT, null);
-                    entity.override(GeyserEntityDataTypes.SEAT_OFFSET, null);
-                });
-                live.remove(internal);
-            });
-        }
+        if (javaId >= 0) requestRestore(key);
         recheckScope(scope);
     }
 
-    /** Despawns an entity from its Bedrock viewer and spawns it again with another Bedrock definition (Geyser internal route). */
-    private void retarget(org.geysermc.geyser.entity.type.Entity entity, org.geysermc.geyser.entity.BedrockEntityDefinition target,
-                          java.util.function.BooleanSupplier stillCurrent, Runnable beforeSpawn) {
-        entity.getSession().ensureInEventLoop(() -> {
-            try {
-                if (!stillCurrent.getAsBoolean() || !entity.isValid()
-                        || entity.getSession().getEntityCache().getEntityByJavaId(entity.javaId()) != entity) return;
-                if (!swapProperties(entity, target)) return;
-                var remove = new org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket();
-                remove.setUniqueEntityId(entity.geyserId());
-                entity.getSession().sendUpstreamPacket(remove);
-                entity.bedrockDefinition(target);
-                beforeSpawn.run();
-                entity.spawnEntity();
-                var vehicle = entity.getVehicle();
-                if (vehicle != null) resendLink(vehicle, entity, vehicle.getPassengers().indexOf(entity));
-                var passengers = entity.getPassengers();
-                for (int seat = 0; seat < passengers.size(); seat++) resendLink(entity, passengers.get(seat), seat);
-            } catch (RuntimeException failure) {
-                logger.log(java.util.logging.Level.WARNING, "Entity model could not be swapped for a viewer", failure);
-            }
+    private void requestRestore(Key key) {
+        viewers.values().forEach(viewer -> {
+            Live actor = viewer.actors.get(key);
+            if (actor != null && actor.entry.retirement.restoreId >= 0) viewer.work.restore(key);
         });
+    }
+
+    /** Despawns an entity from its Bedrock viewer and spawns it again with another Bedrock definition (Geyser internal route). */
+    private boolean retarget(Entity entity, org.geysermc.geyser.entity.BedrockEntityDefinition target,
+                             java.util.function.BooleanSupplier stillCurrent, Runnable beforeSpawn) {
+        try {
+            if (!stillCurrent.getAsBoolean() || !current(entity) || !swapProperties(entity, target)) return false;
+            var remove = new org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket();
+            remove.setUniqueEntityId(entity.geyserId());
+            entity.getSession().sendUpstreamPacket(remove);
+            entity.bedrockDefinition(target);
+            beforeSpawn.run();
+            entity.spawnEntity();
+            var vehicle = entity.getVehicle();
+            if (vehicle != null) resendLink(vehicle, entity, vehicle.getPassengers().indexOf(entity));
+            var passengers = entity.getPassengers();
+            for (int seat = 0; seat < passengers.size(); seat++) resendLink(entity, passengers.get(seat), seat);
+            return true;
+        } catch (RuntimeException failure) {
+            logger.log(java.util.logging.Level.WARNING, "Entity model could not be swapped for a viewer", failure);
+            return false;
+        }
+    }
+
+    private static boolean current(Entity entity) {
+        return entity.isValid() && entity.getSession().getEntityCache().getEntityByJavaId(entity.javaId()) == entity;
     }
 
     private static void resendLink(org.geysermc.geyser.entity.type.Entity vehicle,
@@ -389,16 +424,20 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         forget(LOCAL, uuid);
     }
 
-    public void forget(String scope, UUID uuid) {
-        Entry entry = marked.remove(new Key(scope, uuid));
+    public synchronized void forget(String scope, UUID uuid) {
+        Key key = new Key(scope, uuid);
+        discardFrame(key);
+        Entry entry = marked.remove(key);
         if (entry != null) {
             unlinkBones(entry);
+            requestRestore(key);
             recheckScope(scope);
         }
     }
 
     /** Drops every mark of a scope (the backend's state is gone: its last Bedrock viewer left, or it restarted). Live entities are untouched. */
-    public int clear(String scope) {
+    public synchronized int clear(String scope) {
+        viewers.values().forEach(viewer -> viewer.work.discardFrames(key -> key.scope().equals(scope)));
         int n = 0;
         for (var it = marked.entrySet().iterator(); it.hasNext();) {
             if (it.next().getKey().scope().equals(scope)) {
@@ -407,6 +446,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
             }
         }
         boneLinks.remove(scope);
+        forScope(scope, viewer -> viewer.work.refresh());
         recheckScope(scope);
         return n;
     }
@@ -446,15 +486,17 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         reveal(LOCAL, uuid);
     }
 
-    public void reveal(String scope, UUID uuid) {
-        Entry entry = marked.get(new Key(scope, uuid));
+    public synchronized void reveal(String scope, UUID uuid) {
+        Key key = new Key(scope, uuid);
+        Entry entry = marked.get(key);
         if (entry == null) return;
-        for (Live l : live.values()) {
-            if (l.entry != entry) continue;
-            for (long delay : new long[]{50, 150, 400, 1000}) {
-                l.session.scheduleInEventLoop(() -> unhideCurrent(l.entity, uuid, entry), delay, TimeUnit.MILLISECONDS);
+        viewers.values().forEach(viewer -> {
+            Live actor = viewer.actors.get(key);
+            if (actor != null && actor.entry == entry) {
+                actor.reveal.request(System.nanoTime(), false);
+                viewer.work.frame(key);
             }
-        }
+        });
     }
 
     /** Seat offset of the model's mount bone for riders (blocks, relative to the entity). */
@@ -483,21 +525,26 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         if (definition == null || !properties.containsKey(entry.modelId) || !scoping.usable(event.connection(), entry.modelId)) return;
         event.definition(definition);
         event.preSpawnConsumer(entity -> {
-            ModelFrame frame = entry.frame;
-            applyBody(entity, frame, entry);
-            applyProperties(entity, entry.modelId, frame.values());
+            State state = entry.state;
+            applyBody(entity, state.frame(), entry);
+            applyProperties(entity, entry.modelId, state.frame().values());
             spawned++;
-            if (entity instanceof org.geysermc.geyser.entity.type.Entity internal) {
-                Live record = new Live(internal, entry);
-                live.put(internal, record);
-                // The Java metadata that carries the invisible flag arrives after the spawn: clear it a few times.
-                for (long delay : new long[]{50, 150, 400, 1000, 2500}) {
-                    internal.getSession().scheduleInEventLoop(() -> {
-                        unhideCurrent(internal, event.uuid(), entry);
-                    }, delay, TimeUnit.MILLISECONDS);
-                }
+            if (entity instanceof Entity internal) {
+                Viewer viewer = viewer(internal.getSession());
+                if (viewer != null) track(viewer, new Key(scope, event.uuid()), new Live(internal, entry, state), true);
             }
         });
+    }
+
+    private synchronized void track(Viewer viewer, Key key, Live actor, boolean spawn) {
+        if (closed || viewers.get(actor.entity.getSession()) != viewer) return;
+        viewer.actors.put(key, actor);
+        Entry desired = marked.get(key);
+        if (actor.entry.retirement.restoreId >= 0) viewer.work.restore(key);
+        if (desired != null && (spawn || desired != actor.entry || desired.state != actor.sent)) {
+            // A mark or frame can change while the entity is being spawned or promoted.
+            viewer.work.frame(key);
+        }
     }
 
     private void applyBody(GeyserEntity entity, ModelFrame frame, Entry entry) {
@@ -514,18 +561,6 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         entity.updatePropertiesBatched(batch -> {
             values.forEach((name, value) -> ModelPropertyHandles.update(batch, handles.get(name), value));
         }, false);
-    }
-
-    /**
-     * ModelEngine and BetterModel hide their base entity with the invisible flag, which on Bedrock hides the custom
-     * model too. Clears the flag on the session's event loop.
-     */
-    private void unhideCurrent(org.geysermc.geyser.entity.type.Entity entity, UUID uuid, Entry entry) {
-        var session = entity.getSession();
-        if (marked.get(new Key(entry.scope, uuid)) == entry && entry.scope.equals(scoping.scope(session))
-                && session.getEntityCache().getEntityByJavaId(entity.javaId()) == entity) {
-            unhide(entity);
-        }
     }
 
     private static void unhide(org.geysermc.geyser.entity.type.Entity entity) {
@@ -550,64 +585,151 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         update(LOCAL, javaId, uuid, frame, full);
     }
 
-    public void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full) {
-        Entry entry = marked.get(new Key(scope, uuid));
-        if (entry == null) return;
-        ModelFrame previous = entry.sent;
-        entry.frame = frame;
-        Map<String, Number> changed = frame.changes(full ? null : previous);
-        boolean body = !frame.sameBody(previous);
-        entry.sent = frame;
-        if (changed.isEmpty() && !body && !full) {
-            // Nothing new for the model: no work on the sessions' threads.
+    public synchronized void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full) {
+        Key key = new Key(scope, uuid);
+        Entry entry = marked.get(key);
+        if (entry != null && entry.setFrame(frame, javaId, full)) forScope(scope, viewer -> viewer.work.frame(key));
+    }
+
+    private void reconcile(GeyserSession session, Viewer viewer, ModelSessionWork.Batch<Key> batch) {
+        if (session.isClosed()) return;
+        String scope = scoping.scope(session);
+        if (batch.reap() && !closed) {
+            viewer.actors.forEach((key, actor) -> {
+                try {
+                    if (!current(actor.entity)) viewer.remove(key, actor);
+                    else if (!key.scope().equals(scope)) {
+                        session.getEntityCache().removeEntity(actor.entity);
+                        viewer.remove(key, actor);
+                        reaped.incrementAndGet();
+                    }
+                } catch (RuntimeException failure) {
+                    logger.log(java.util.logging.Level.WARNING, "Could not reap a tracked model actor", failure);
+                }
+            });
+        }
+        for (Key key : batch.restores()) restore(session, viewer, scope, key);
+        if (closed || scope == null) return;
+        batch.visitFrames(key -> reconcileKey(session, viewer, scope, key), () -> {
+            for (Entity entity : session.getEntityCache().getEntitiesUnsafe().values()) {
+                if (entity.uuid() != null) reconcileFrame(session, viewer, new Key(scope, entity.uuid()), entity);
+            }
+            Entity self = session.getPlayerEntity();
+            if (self != null && self.uuid() != null) reconcileFrame(session, viewer, new Key(scope, self.uuid()), self);
+        });
+        if (!viewer.retrying.isEmpty()) viewer.work.scheduleRetry();
+    }
+
+    private void restore(GeyserSession session, Viewer viewer, String scope, Key key) {
+        Live actor = viewer.actors.get(key);
+        if (actor == null || !key.scope().equals(scope)) return;
+        Entity entity = actor.entity;
+        if (!current(entity)) {
+            viewer.remove(key, actor);
             return;
         }
-        for (GeyserConnection connection : GeyserApi.api().onlineConnections()) {
-            if (!scope.equals(scoping.scope(connection))) continue;
-            if (!(connection instanceof org.geysermc.geyser.session.GeyserSession session)) continue;
-            session.ensureInEventLoop(() -> {
-                var entity = session.getEntityCache().getEntityByJavaId(javaId);
-                if (marked.get(new Key(scope, uuid)) != entry || entity == null
-                        || !EntityTargets.same(scope, scoping.scope(connection), uuid, entity.uuid())) return;
-                if (!entity.definition().identifier().toString().equals(entry.modelId)) {
-                    if (scoping.usable(connection, entry.modelId)) promote(entity, uuid, entry, frame);
-                    return;
-                }
-                if (body) {
-                    applyBody(entity, frame, entry);
-                    entity.updateBedrockMetadata();
-                }
-                applyProperties(entity, entry.modelId, changed);
-                // Safety net: a model plugin that re-sends its entity data hides the base entity again.
-                if (full) unhideCurrent(entity, uuid, entry);
-            });
+        Entry desired = marked.get(key);
+        int restoreId = actor.entry.retirement.restoreId;
+        if (restoreId < 0 || restoreId != entity.javaId()
+                || (desired != null && matches(session, entity, desired, desired.state))) return;
+        var original = entity.getJavaDefinition().defaultBedrockDefinition();
+        if (retarget(entity, original, () -> {
+            Entry latest = marked.get(key);
+            return key.scope().equals(scoping.scope(session))
+                    && (latest == null || !matches(session, entity, latest, latest.state));
+        }, () -> restoreBody(entity))) viewer.remove(key, actor);
+    }
+
+    private void reconcileKey(GeyserSession session, Viewer viewer, String scope, Key key) {
+        if (!key.scope().equals(scope)) return;
+        Entry desired = marked.get(key);
+        if (desired == null) return;
+        State state = desired.state;
+        Live actor = viewer.actors.get(key);
+        Entity entity = actor == null ? null : actor.entity;
+        if (entity == null || !current(entity) || (state.javaId() != null && state.javaId() != entity.javaId())) {
+            entity = state.javaId() == null ? null : session.getEntityCache().getEntityByJavaId(state.javaId());
+        }
+        reconcileFrame(session, viewer, key, entity);
+    }
+
+    private void reconcileFrame(GeyserSession session, Viewer viewer, Key key, Entity entity) {
+        Entry entry = marked.get(key);
+        if (entry == null || entity == null || !key.uuid().equals(entity.uuid())
+                || !current(entity) || !key.scope().equals(scoping.scope(session))) return;
+        State state = entry.state;
+        Live actor = viewer.actors.get(key);
+        try {
+            if (actor != null && actor.entity == entity && actor.entry == entry) {
+                if (state.javaId() != null && state.javaId() != entity.javaId()) return;
+                applyFrame(entity, actor, state);
+            } else {
+                if (!matches(session, entity, entry, state) || !promote(entity, key, entry, state, viewer)) return;
+                actor = viewer.actors.get(key);
+            }
+            if (actor != null && actor.reveal.retry(System.nanoTime(), () -> unhide(entity))) viewer.retrying.add(key);
+        } catch (RuntimeException failure) {
+            logger.log(java.util.logging.Level.WARNING, "Could not apply a model frame to a viewer", failure);
         }
     }
 
-    /**
-     * The model was marked after Geyser spawned the entity (restored models, state changes at run time): respawn it for this
-     * viewer as the model entity.
-     */
-    private void promote(GeyserEntity entity, UUID uuid, Entry entry, ModelFrame frame) {
-        CustomEntityDefinition definition = definitions.get(entry.modelId);
-        if (definition == null || !properties.containsKey(entry.modelId)) return;
-        if (!(entity instanceof org.geysermc.geyser.entity.type.Entity internal)) return;
-        if (!(definition instanceof org.geysermc.geyser.entity.BedrockEntityDefinition target)) return;
-        retarget(internal, target, () -> entry.scope.equals(scoping.scope(internal.getSession()))
-                && marked.get(new Key(entry.scope, uuid)) == entry, () -> {
-            applyBody(entity, frame, entry);
-            applyProperties(entity, entry.modelId, frame.values());
-            live.put(internal, new Live(internal, entry));
-            for (long delay : new long[]{50, 150, 400, 1000, 2500}) {
-                internal.getSession().scheduleInEventLoop(() -> {
-                    unhideCurrent(internal, uuid, entry);
-                }, delay, TimeUnit.MILLISECONDS);
-            }
+    private void retryReveals(GeyserSession session, Viewer viewer) {
+        if (closed || session.isClosed()) return;
+        String scope = scoping.scope(session);
+        long now = System.nanoTime();
+        viewer.retrying.removeIf(key -> {
+            Live actor = viewer.actors.get(key);
+            return actor == null || marked.get(key) != actor.entry || !key.scope().equals(scope)
+                    || !actor.reveal.retry(now, () -> {
+                        if (current(actor.entity)) unhide(actor.entity);
+                    });
+        });
+        if (!viewer.retrying.isEmpty()) viewer.work.scheduleRetry();
+    }
+
+    private boolean matches(GeyserSession session, Entity entity, Entry entry, State state) {
+        return state.javaId() != null && state.javaId() == entity.javaId() && has(entry.modelId)
+                && scoping.usable(session, entry.modelId);
+    }
+
+    private void applyFrame(Entity entity, Live actor, State state) {
+        State previous = actor.sent;
+        if (previous == state) return;
+        ModelFrame frame = state.frame();
+        boolean full = previous.refresh() != state.refresh();
+        if (!frame.sameBody(previous.frame())) {
+            applyBody(entity, frame, actor.entry);
+            entity.updateBedrockMetadata();
+        }
+        applyProperties(entity, actor.entry.modelId, frame.changes(full ? null : previous.frame()));
+        if (full) unhide(entity);
+        actor.sent = state;
+    }
+
+    private boolean promote(Entity entity, Key key, Entry entry, State state, Viewer viewer) {
+        if (!(definitions.get(entry.modelId) instanceof org.geysermc.geyser.entity.BedrockEntityDefinition target)) return false;
+        return retarget(entity, target, () -> key.scope().equals(scoping.scope(entity.getSession()))
+                && marked.get(key) == entry, () -> {
+            restoreBody(entity);
+            applyBody(entity, state.frame(), entry);
+            applyProperties(entity, entry.modelId, state.frame().values());
+            track(viewer, key, new Live(entity, entry, state), false);
         });
     }
 
+    private static void restoreBody(Entity entity) {
+        entity.override(GeyserEntityDataTypes.SCALE, null);
+        entity.override(GeyserEntityDataTypes.WIDTH, null);
+        entity.override(GeyserEntityDataTypes.HEIGHT, null);
+        entity.override(GeyserEntityDataTypes.SEAT_OFFSET, null);
+    }
+
     public void sessionChanged(GeyserConnection connection) {
-        if (connection instanceof org.geysermc.geyser.session.GeyserSession session) displayRecheck.accept(session);
+        if (connection instanceof GeyserSession session) {
+            Viewer viewer = viewer(session);
+            if (viewer != null) viewer.work.refresh();
+            displayRecheck.accept(session);
+        }
     }
 
     public String displayScope(GeyserConnection connection) {
@@ -638,14 +760,27 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
 
     /** The Bedrock model entities currently alive across sessions (diagnostics). */
     public int liveEntities() {
-        return live.size();
+        return viewers.values().stream().mapToInt(viewer -> viewer.actors.size()).sum();
     }
 
-    @Override public void close() {
+    @Override public synchronized void close() {
+        if (closed) return;
+        closed = true;
         GeyserApi.api().eventBus().unregisterAll(registrar);
+        viewers.values().forEach(viewer -> viewer.work.discardFrames(key -> true));
         marked.clear();
-        live.clear();
-        pendingReaps.clear();
+        viewers.values().forEach(viewer -> {
+            // The local runtime unmarks its actors before closing this bridge.
+            boolean restore = false;
+            for (var tracked : viewer.actors.entrySet()) {
+                if (tracked.getValue().entry.retirement.restoreId >= 0) {
+                    viewer.work.restore(tracked.getKey());
+                    restore = true;
+                }
+            }
+            if (!restore) viewer.work.close();
+        });
+        viewers.clear();
         boneLinks.clear();
     }
 }

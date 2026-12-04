@@ -219,11 +219,8 @@ final class ProxyModels implements AutoCloseable {
         try {
             GeyserConnection connection = GeyserApi.api().connectionByUuid(player);
             if (connection == null) return;
-            if (host.currentServer(player).isEmpty()) bridge.dropSession(connection);
-            else {
-                bridge.sessionChanged(connection);
-                reaped += bridge.reap();
-            }
+            bridge.sessionChanged(connection);
+            reaped += bridge.reap();
         } catch (RuntimeException | LinkageError unavailable) {
             // Geyser is stopping.
         }

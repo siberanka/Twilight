@@ -19,9 +19,12 @@ import org.geysermc.geyser.session.GeyserSession;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -49,6 +52,7 @@ public final class BedrockNetwork implements AutoCloseable {
     private final ThreadPoolExecutor workers;
     private final int threads;
     private final Map<GeyserSession, Attached> sessions = new ConcurrentHashMap<>();
+    private final Set<GeyserSession> disconnected = Collections.newSetFromMap(new WeakHashMap<>());
     private final AtomicLong warnedAt = new AtomicLong();
     private final AtomicInteger warnings = new AtomicInteger();
     private volatile boolean closed;
@@ -98,8 +102,9 @@ public final class BedrockNetwork implements AutoCloseable {
         return threads;
     }
 
-    private void attach(Object connection) {
-        if (closed || !(connection instanceof GeyserSession session) || sessions.containsKey(session)) return;
+    private synchronized void attach(Object connection) {
+        if (closed || !(connection instanceof GeyserSession session) || session.isClosed()
+                || disconnected.contains(session) || sessions.containsKey(session)) return;
         if (!settings.get().enabled()) return;
         try {
             BedrockPeer peer = session.getUpstream().getSession().getPeer();
@@ -128,7 +133,7 @@ public final class BedrockNetwork implements AutoCloseable {
             if (sessions.putIfAbsent(session, attached) != null) return;
             channel.eventLoop().execute(() -> {
                 try {
-                    if (closed || !channel.isActive() || channel.pipeline().get(SessionNetwork.NAME) != null
+                    if (closed || sessions.get(session) != attached || !channel.isActive() || channel.pipeline().get(SessionNetwork.NAME) != null
                             || channel.pipeline().get(BedrockPacketCodec.NAME) == null) {
                         sessions.remove(session, attached);
                         return;
@@ -180,8 +185,11 @@ public final class BedrockNetwork implements AutoCloseable {
         };
     }
 
-    private void forget(Object connection) {
-        if (connection instanceof GeyserSession session) sessions.remove(session);
+    private synchronized void forget(Object connection) {
+        if (connection instanceof GeyserSession session) {
+            disconnected.add(session);
+            sessions.remove(session);
+        }
     }
 
     /** At most a few warnings an hour: a broken layer must not flood the console. */
@@ -215,7 +223,8 @@ public final class BedrockNetwork implements AutoCloseable {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (closed) return;
         closed = true;
         try {
             GeyserEvents.unregisterAll(registrar);

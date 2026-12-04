@@ -116,7 +116,7 @@ public final class GeyserDisplayBridge implements AutoCloseable {
 
     public void sessionChanged(org.geysermc.geyser.session.GeyserSession session) {
         if (session.isClosed()) return;
-        displayRechecks.submit(session, session::ensureInEventLoop, () -> {
+        displayRechecks.submit(session, session::executeInEventLoop, () -> {
             Set<TwilightItemDisplay> displays = modelDisplays.get(session);
             if (displays != null) {
                 displays.removeIf(TwilightItemDisplay::prune);
@@ -175,7 +175,13 @@ public final class GeyserDisplayBridge implements AutoCloseable {
         if (queue == null) {
             DisplayFlushQueue[] self = new DisplayFlushQueue[1];
             queue = new DisplayFlushQueue(BUDGET,
-                    (task, millis) -> session.scheduleInEventLoop(task, millis, java.util.concurrent.TimeUnit.MILLISECONDS),
+                    (task, millis) -> {
+                        if (!session.isClosed() && !displayRechecks.stopped(session)) {
+                            session.scheduleInEventLoop(() -> {
+                                if (queues.get(session) == self[0] && !displayRechecks.stopped(session)) task.run();
+                            }, millis, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        }
+                    },
                     () -> System.nanoTime() / 50_000_000L, () -> queues.remove(session, self[0]));
             self[0] = queue;
             queues.put(session, queue);
@@ -221,9 +227,9 @@ public final class GeyserDisplayBridge implements AutoCloseable {
         });
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, org.geysermc.geyser.api.event.bedrock.SessionDisconnectEvent.class,
                 event -> {
+                    if (event.connection() instanceof org.geysermc.geyser.session.GeyserSession session) displayRechecks.remove(session);
                     queues.remove(event.connection());
                     modelDisplays.remove(event.connection());
-                    if (event.connection() instanceof org.geysermc.geyser.session.GeyserSession session) displayRechecks.remove(session);
                 });
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, event -> {
             if (definition == null) return;

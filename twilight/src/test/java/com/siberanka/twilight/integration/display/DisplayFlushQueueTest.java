@@ -30,6 +30,7 @@ class DisplayFlushQueueTest {
         final List<Integer> lags = new ArrayList<>();
         final List<String> order;
         boolean alive = true, sends = true;
+        int revision, sentRevision;
 
         Node(String name, List<String> order) { this.name = name; this.order = order; }
 
@@ -37,6 +38,7 @@ class DisplayFlushQueueTest {
 
         @Override public boolean flush(int lag) {
             if (!sends) return false;
+            sentRevision = revision;
             lags.add(lag);
             order.add(name);
             return true;
@@ -89,12 +91,15 @@ class DisplayFlushQueueTest {
         List<String> order = new ArrayList<>();
         Node a = new Node("a", order), b = new Node("b", order);
         queue.mark(a.slot, 1);
-        queue.mark(b.slot, 1);
-        queue.mark(b.slot, 1);
-        queue.mark(b.slot, 1);
+        for (int i = 0; i < 100_000; i++) {
+            b.revision = i;
+            queue.mark(b.slot, 1);
+        }
         assertEquals(1, queue.pending());
+        assertEquals(1, scheduled.size());
         nextTick();
         assertEquals(List.of("a", "b"), order);
+        assertEquals(99_999, b.sentRevision);
     }
 
     @Test void farDisplaysAreFlushedLessOftenAndGetTheGapAsLag() {
