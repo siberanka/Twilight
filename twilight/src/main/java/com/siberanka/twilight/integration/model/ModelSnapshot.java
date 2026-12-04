@@ -43,6 +43,12 @@ public interface ModelSnapshot {
     float bodyYaw();
 
     /**
+     * The yaw the carrier entity has on the Java side, in degrees. Geyser turns the Bedrock actor with it, so the model's own
+     * rotation is the body yaw minus this (a carrier that never rotates, like ModelEngine's hitbox entity, answers 0).
+     */
+    default float carrierYaw() { return 0f; }
+
+    /**
      * The entity Geyser sees for this model on the Java side (ModelEngine sends no base entity; its hitbox entity stands for
      * the model), or null while it does not exist yet.
      */

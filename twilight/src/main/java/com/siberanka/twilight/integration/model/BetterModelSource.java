@@ -133,7 +133,7 @@ public final class BetterModelSource implements ModelSource {
         if (Reflect.call(rotation, "y") instanceof Number y && Float.isFinite(y.floatValue())) body = y.floatValue();
         var box = carrier.getBoundingBox();
         return new Snapshot(key.toLowerCase(Locale.ROOT), scale, (float) box.getWidthX(), (float) box.getHeight(), visible, tint,
-                List.copyOf(running), ModelFrames.wrap(head - body), pitch, body, carrier.getUniqueId(), carrier.getEntityId(),
+                List.copyOf(running), ModelFrames.wrap(head - body), pitch, body, carrier.getLocation().getYaw(), carrier.getUniqueId(), carrier.getEntityId(),
                 Set.copyOf(ids), unsupported);
     }
 
@@ -257,7 +257,7 @@ public final class BetterModelSource implements ModelSource {
     }
 
     private record Snapshot(String key, float scale, float width, float height, Map<String, Boolean> visible, Map<String, Integer> tint,
-                            List<String> animations, float headYaw, float headPitch, float bodyYaw,
+                            List<String> animations, float headYaw, float headPitch, float bodyYaw, float carrierYaw,
                             UUID carrierUuid, int carrierId, Set<Integer> boneIds, String unsupported) implements ModelSnapshot {
         @Override public String provider() { return "bettermodel"; }
         @Override public float hitboxWidth() { return width; }
