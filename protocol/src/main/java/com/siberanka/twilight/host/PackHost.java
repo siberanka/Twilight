@@ -121,6 +121,8 @@ public final class PackHost implements AutoCloseable {
     private static final class Link {
         final Snapshot snapshot;
         final InetAddress player;
+        /** Only the player's own address may use the link ({@code require-player-address}). */
+        final boolean bound;
         final long expires;
         final AtomicInteger downloads;
         /** A request with this link's token reached the host (from any address). */
@@ -129,9 +131,10 @@ public final class PackHost implements AutoCloseable {
         volatile InetAddress otherAddress;
         final java.util.concurrent.atomic.AtomicBoolean fellBack = new java.util.concurrent.atomic.AtomicBoolean();
 
-        Link(Snapshot snapshot, InetAddress player, long expires, int downloads) {
+        Link(Snapshot snapshot, InetAddress player, boolean bound, long expires, int downloads) {
             this.snapshot = snapshot;
             this.player = player;
+            this.bound = bound && player != null;
             this.expires = expires;
             this.downloads = new AtomicInteger(downloads);
         }
@@ -266,7 +269,7 @@ public final class PackHost implements AutoCloseable {
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         lastLinked.put(snapshot.sha256(), System.currentTimeMillis());
-        links.put(token, new Link(snapshot, player == null ? null : normalise(player),
+        links.put(token, new Link(snapshot, player == null ? null : normalise(player), settings.requirePlayerAddress(),
                 System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(settings.linkMinutes()), settings.downloadsPerLink()));
         return Optional.of(base.get() + PATH_PREFIX + token + "/" + snapshot.tag() + ".zip");
     }
@@ -407,10 +410,10 @@ public final class PackHost implements AutoCloseable {
         Link link = path.matches() ? links.get(path.group(1)) : null;
         if (link != null) {
             link.requested = true;
-            if (link.player != null && !link.player.equals(client)) link.otherAddress = client;
+            if (link.bound && !link.player.equals(client)) link.otherAddress = client;
         }
         if (link == null || !path.group(2).equals(link.snapshot.tag()) || link.expires < System.currentTimeMillis()
-                || link.player != null && !link.player.equals(client) || !Files.isRegularFile(link.snapshot.file())) {
+                || link.bound && !link.player.equals(client) || !Files.isRegularFile(link.snapshot.file())) {
             fail(peer);
             respond(out, 404, "");
             return -1;

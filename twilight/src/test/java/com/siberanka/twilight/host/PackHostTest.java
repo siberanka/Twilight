@@ -50,6 +50,16 @@ class PackHostTest {
     }
 
     @Test
+    void anyAddressMayUseALinkWhenPlayerAddressesAreNotRequired() throws Exception {
+        Path pack = pack(3000);
+        host = start(false, 3);
+        String url = host.link(snapshot(pack), InetAddress.getByName("203.0.113.9"), "localhost").orElseThrow();
+        Response ok = get(path(url), "");
+        assertEquals(200, ok.status, "a player behind NAT or a proxy downloads from another address");
+        assertArrayEquals(Files.readAllBytes(pack), ok.body);
+    }
+
+    @Test
     void refusesEverythingOutsideALink() throws Exception {
         Path pack = pack(1000);
         host = start(true, 3);
