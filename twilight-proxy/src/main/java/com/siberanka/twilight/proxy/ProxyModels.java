@@ -243,8 +243,9 @@ final class ProxyModels implements AutoCloseable {
             }
             return;
         }
-        if (!mirror.apply(server, decoded, state.time()) && reported.add("rate:" + server)) {
-            host.warn("Entity model updates from " + server + " were rejected by the publisher ordering or rate limit; the next full resend repairs dropped state. Logged once per server.");
+        // Replays, older revisions and deltas that wait for their baseline are ignored silently; only the rate limit is news.
+        if (mirror.applyState(server, decoded, state.time()) == ModelMirror.Outcome.RATE_LIMITED && reported.add("rate:" + server)) {
+            host.warn("Entity model updates from " + server + " exceeded the proxy's rate limit and were dropped; the next full resend repairs the state. Logged once per server.");
         }
     }
 

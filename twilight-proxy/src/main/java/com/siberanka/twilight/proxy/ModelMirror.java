@@ -112,6 +112,15 @@ final class ModelMirror {
         this.started = clock.getAsLong();
     }
 
+    /** What became of a state message: ignored ones are normal (replays, older revisions, deltas ahead of their baseline). */
+    enum Outcome { APPLIED, IGNORED, RATE_LIMITED }
+
+    synchronized Outcome applyState(String server, ModelWire.State state, long signedAt) {
+        long before = dropped;
+        if (apply(server, state, signedAt)) return Outcome.APPLIED;
+        return dropped > before ? Outcome.RATE_LIMITED : Outcome.IGNORED;
+    }
+
     synchronized boolean apply(String server, ModelWire.State state, long signedAt) {
         String scope = server.toLowerCase(java.util.Locale.ROOT);
         if (signedAt < started || state.epoch() > signedAt || (!publishers.containsKey(scope) && publishers.size() >= MAX_SERVERS)) return false;

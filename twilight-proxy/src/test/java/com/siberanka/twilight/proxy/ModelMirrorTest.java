@@ -254,4 +254,19 @@ class ModelMirrorTest {
         assertEquals(List.of("unmark sky 12", "clear sky"), target.calls);
         assertEquals(1, mirror.marks("surv"));
     }
+
+    @Test
+    void onlyTheRateLimitCountsAsADroppedStateMessage() {
+        var create = new ModelWire.State(100, 1, List.of(mark("twilight:m_known", 42)));
+        assertEquals(ModelMirror.Outcome.APPLIED, mirror.applyState("sky", create, 1000));
+        // A replay, an older revision and a delta without a baseline are normal and say nothing.
+        assertEquals(ModelMirror.Outcome.IGNORED, mirror.applyState("sky", create, 1000));
+        var strayFrame = new ModelWire.Frame(UUID.randomUUID(), 7, false, false, 0, 0, 0, Map.of("twilight:a0", 2));
+        assertEquals(ModelMirror.Outcome.IGNORED, mirror.applyState("sky", new ModelWire.State(100, 2, List.of(strayFrame)), 1000));
+        assertEquals(0, mirror.dropped());
+        var flood = new ArrayList<ModelWire.Op>();
+        for (int i = 0; i < ModelMirror.OPS_PER_SECOND + 1; i++) flood.add(new ModelWire.Heartbeat());
+        assertEquals(ModelMirror.Outcome.RATE_LIMITED, mirror.applyState("sky", new ModelWire.State(100, 3, flood), 1000));
+        assertTrue(mirror.dropped() > 0);
+    }
 }
