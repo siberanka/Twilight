@@ -259,6 +259,31 @@ class EntityModelConverterTest {
     }
 
     @Test
+    void rejectsReusedOutlinerGroups() {
+        BbFixture fixture = simple();
+        JsonArray outliner = fixture.json().getAsJsonArray("outliner");
+        outliner.add(outliner.get(0).deepCopy());
+        assertEquals("reused-outliner-group", convert(fixture).reason());
+    }
+
+    @Test
+    void invalidUvDimensionsFallBackToDisplayMode() {
+        BbFixture fixture = simple();
+        fixture.json().getAsJsonArray("textures").get(0).getAsJsonObject().addProperty("uv_width", 0);
+        assertEquals("invalid-model-number", convert(fixture).reason());
+    }
+
+    @Test
+    void rejectsModelsBeforeConvertingMoreBonesThanSupported() {
+        BbFixture fixture = simple();
+        JsonArray outliner = fixture.json().getAsJsonArray("outliner");
+        for (int index = 0; index < EntityModelValidator.MAX_BONES; index++) {
+            outliner.add(JsonParser.parseString(BbFixture.group("group-" + index, "bone", new double[3], "")));
+        }
+        assertEquals("geometry-too-large", convert(fixture).reason());
+    }
+
+    @Test
     void notExportedBonesAreSkippedWithTheirSubtree() {
         BbFixture f = new BbFixture(16).texture(16, 16, 16);
         String a = f.cube(new double[]{0, 0, 0}, new double[]{1, 1, 1}, 0, "");

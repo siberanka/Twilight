@@ -79,6 +79,7 @@ final class ProxyModels implements AutoCloseable {
     private volatile Map<String, List<UUID>> viewers = Map.of();
     private volatile long rejected, revisions, cleared, sentViewers, sentReady, reaped;
     private volatile boolean reportedConflicts;
+    private String reportedRestart;
 
     private record Cached(long size, long modified, EntityModelCatalog catalog) {}
 
@@ -162,7 +163,7 @@ final class ProxyModels implements AutoCloseable {
      * A pack changed. Returns what a restart would bring when Geyser already registered other definitions, else null. Definitions
      * can only be registered when Geyser starts, like items.
      */
-    String packsChanged() {
+    synchronized String packsChanged() {
         ModelPool.Merged now = poolNow();
         if (now.catalog().isEmpty() && !current.catalog().isEmpty()) return null; // packs not loaded yet: keep the persisted pool
         current = now;
@@ -170,7 +171,8 @@ final class ProxyModels implements AutoCloseable {
         if (!ModelPool.restartNeeded(registeredSignature, now, bridge.fired() || late)) return null;
         persist(now);
         String text = now.catalog().models().size() + " entity model definition(s)";
-        if (reported.add("restart:" + now.signature())) {
+        if (!now.signature().equals(reportedRestart)) {
+            reportedRestart = now.signature();
             host.warn("Entity models changed (" + text + "). Geyser registers model entities when it starts: restart the proxy; "
                     + "until then the new or changed models stay in display mode.");
         }
@@ -217,17 +219,18 @@ final class ProxyModels implements AutoCloseable {
         try {
             GeyserConnection connection = GeyserApi.api().connectionByUuid(player);
             if (connection == null) return;
-            if (host.currentServer(player).isEmpty()) bridge.dropSession(connection);
-            else {
-                bridge.sessionChanged(connection);
-                reaped += bridge.reap();
-            }
+            bridge.sessionChanged(connection);
+            reaped += bridge.reap();
         } catch (RuntimeException | LinkageError unavailable) {
             // Geyser is stopping.
         }
     }
 
     // ---- messages from backends ----
+
+    boolean admitState(String server, int bytes) {
+        return viewers.containsKey(server.toLowerCase(Locale.ROOT)) && mirror.admitBytes(server, bytes);
+    }
 
     /** A verified-or-not message: returns whether it was accepted (false: rejected, counted). */
     void onState(String server, PackChannel.ModelState state) {
@@ -266,6 +269,7 @@ final class ProxyModels implements AutoCloseable {
                 case "proxy-not-restarted" -> "this proxy's Geyser started without entity model definitions (restart the proxy once their packs are known)";
                 case "needs-restart" -> "its definition is not registered with Geyser yet (restart the proxy)";
                 case "over-budget" -> "this server has more model entities than the proxy shows as entities (" + ModelMirror.MAX_MARKS_PER_SERVER + ")";
+                case "bone-budget" -> "this server reached the proxy's limit for model bone links";
                 default -> "the proxy has no definition for it (its pack is not known here)";
             };
             host.info("Entity models: " + refusal.server() + "'s model " + refusal.modelId() + " stays in display mode: " + text + ". Logged once per reason and server.");
@@ -302,16 +306,19 @@ final class ProxyModels implements AutoCloseable {
                 Sent last = viewersSent.get(server);
                 String text = list.toString();
                 boolean changed = last == null || !last.what.equals(text);
-                if (!changed && now - last.time < VIEWERS_REFRESH_MILLIS) continue;
-                if (list.isEmpty() && last != null && last.what.equals("[]")) {
-                    viewersSent.remove(server);
-                    continue;
-                }
-                if (!keys.isEmpty() && host.send(server, PackChannel.viewers(keys.getFirst(), now, list.subList(0, Math.min(list.size(), PackChannel.MAX_VIEWERS))))) {
-                    viewersSent.put(server, new Sent(text, now));
-                    sentViewers++;
-                } else if (list.isEmpty()) {
-                    viewersSent.remove(server);
+                if (changed || now - last.time >= VIEWERS_REFRESH_MILLIS) {
+                    if (list.isEmpty() && last != null && last.what.equals("[]")) {
+                        viewersSent.remove(server);
+                    } else {
+                        long signedAt = last == null ? now : Math.max(now, last.time + 1);
+                        if (!keys.isEmpty() && host.send(server, PackChannel.viewers(keys.getFirst(), signedAt,
+                                list.subList(0, Math.min(list.size(), PackChannel.MAX_VIEWERS))))) {
+                            viewersSent.put(server, new Sent(text, signedAt));
+                            sentViewers++;
+                        } else if (list.isEmpty()) {
+                            viewersSent.remove(server);
+                        }
+                    }
                 }
                 if (!list.isEmpty()) sendReady(server, keys, now);
             }
@@ -353,15 +360,16 @@ final class ProxyModels implements AutoCloseable {
         String text = ids.toString();
         Sent last = readySent.get(server);
         if (last != null && last.what.equals(text) && now - last.time < READY_REFRESH_MILLIS) return;
+        long signedAt = last == null ? now : Math.max(now, last.time + 1);
         List<String> all = new ArrayList<>(ids);
         boolean sent = true;
         int step = PackChannel.MAX_READY_IDS;
         for (int from = 0; from < Math.max(all.size(), 1) && sent; from += step) {
             List<String> part = all.subList(Math.min(from, all.size()), Math.min(from + step, all.size()));
-            sent = host.send(server, PackChannel.modelReady(keys.getFirst(), now, from == 0, part));
+            sent = host.send(server, PackChannel.modelReady(keys.getFirst(), signedAt, from == 0, part));
         }
         if (sent) {
-            readySent.put(server, new Sent(text, now));
+            readySent.put(server, new Sent(text, signedAt));
             sentReady++;
         }
     }

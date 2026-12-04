@@ -13,6 +13,18 @@ public record ModelFrame(Map<String, Number> values, float scale, float width, f
         values = Map.copyOf(values);
     }
 
+    /** Keep earlier setters for omitted properties and dimensions without an override. */
+    ModelFrame withPreviousOverrides(ModelFrame previous) {
+        float nextWidth = width > 0 ? width : previous.width;
+        float nextHeight = height > 0 ? height : previous.height;
+        if (values.keySet().containsAll(previous.values.keySet())) {
+            return nextWidth == width && nextHeight == height ? this : new ModelFrame(values, scale, nextWidth, nextHeight);
+        }
+        Map<String, Number> merged = new LinkedHashMap<>(previous.values);
+        merged.putAll(values);
+        return new ModelFrame(merged, scale, nextWidth, nextHeight);
+    }
+
     /** The properties that differ from {@code previous} (all of them when it is null). */
     public Map<String, Number> changes(ModelFrame previous) {
         if (previous == null) return values;

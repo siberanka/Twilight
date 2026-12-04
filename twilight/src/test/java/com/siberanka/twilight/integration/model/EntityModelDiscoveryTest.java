@@ -36,7 +36,7 @@ class EntityModelDiscoveryTest {
 
     private void setup(String provider, String folder) throws Exception {
         var catalog = EntityModelCatalog.parse("""
-                {"models":[{"mode":"entity","id":"twilight:bear","source":"%s/bear.bbmodel",
+                {"models":[{"mode":"entity","id":"twilight:m_bear","source":"%s/bear.bbmodel",
                 "properties":[],"animations":[],"bones":[]}]}
                 """.formatted(folder));
         ModelSink sink = stub(ModelSink.class, (proxy, method, args) -> switch (method.getName()) {

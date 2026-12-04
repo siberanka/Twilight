@@ -46,6 +46,18 @@ class ModelPoolTest {
     }
 
     @Test
+    void perServerIdsAgreeWithTheBoundedPool() {
+        var models = java.util.stream.IntStream.range(0, 4096)
+                .mapToObj(index -> model("twilight:m_a" + index, 1)).toList();
+        var first = EntityModelCatalog.definitions(models);
+        var second = EntityModelCatalog.definitions(List.of(model("twilight:m_z", 1)));
+        var merged = ModelPool.merge(Map.of("first", first, "second", second));
+        assertEquals(4096, merged.catalog().models().size());
+        assertEquals(merged.catalog().models().keySet(), merged.byServer().get("first"));
+        assertTrue(merged.byServer().get("second").isEmpty());
+    }
+
+    @Test
     void signatureIsStableAndFollowsIdsAndLayout() throws IOException {
         var a = ModelPool.merge(Map.of("x", catalog(model("twilight:m_1111111111", 2), model("twilight:m_2222222222", 1))));
         var reordered = ModelPool.merge(Map.of("y", catalog(model("twilight:m_2222222222", 1), model("twilight:m_1111111111", 2))));
@@ -80,6 +92,19 @@ class ModelPoolTest {
         assertTrue(ModelPool.read(file).isEmpty());
         Files.writeString(file, "{\"models\":[{\"id\":\"BAD ID\",\"source\":\"x\",\"mode\":\"entity\",\"properties\":[],\"animations\":[],\"bones\":[]}]}");
         assertTrue(ModelPool.read(file).isEmpty(), "invalid ids are left out");
+    }
+
+    @Test
+    void writesUsePrivateTemporaryFilesAndLeaveNoTemporaryFileBehind(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve(ModelPool.FILE);
+        Path existing = dir.resolve(ModelPool.FILE + ".tmp");
+        Files.writeString(existing, "existing file");
+        assertTrue(ModelPool.write(file, catalog(model("twilight:m_1111111111", 2))));
+        assertEquals("existing file", Files.readString(existing));
+        assertFalse(ModelPool.read(file).isEmpty());
+        try (var contents = Files.list(dir)) {
+            assertEquals(2, contents.count());
+        }
     }
 
     @Test

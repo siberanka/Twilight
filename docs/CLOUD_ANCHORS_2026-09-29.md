@@ -64,8 +64,7 @@ Both players ended at 20/20 health. All ten saved player death counters across
 the two isolated test worlds were zero. Production assets were read-only; all
 seven selected source hashes still matched the earlier inventory. No combat
 skills were imported. Client launch, connection and known prompt handling used
-the private `ai/client-join/join.py` automation documented in
-`ai/CLIENT_TEST_AUTOMATION.md`; the new wide pause-menu template was also checked.
+the private, unpublished client test automation; the new wide pause-menu template was also checked.
 The local cloud transition runner changes the disposable Java entity, never
 Geyser's live representation.
 
@@ -177,7 +176,7 @@ biçimi eşdeğerliğini değil.
 İki oyuncu da 20/20 canla bitirdi. İki yalıtılmış test dünyasındaki kaydedilmiş on oyuncu ölüm sayacının
 hepsi sıfırdı. Üretim dosyaları salt okunurdu; seçilen yedi kaynak karmasının hepsi önceki envanterle
 hâlâ eşleşiyor. Hiçbir savaş becerisi içe aktarılmadı. İstemci başlatma, bağlantı ve bilinen uyarıların
-işlenmesi `ai/CLIENT_TEST_AUTOMATION.md` içinde belgelenen özel `ai/client-join/join.py` otomasyonunu
+işlenmesi yayımlanmayan özel istemci test otomasyonunu
 kullandı; yeni geniş duraklatma menüsü şablonu da denetlendi. Yerel bulut geçiş çalıştırıcısı Geyser'ın
 canlı temsilini değil, atılabilir Java varlığını değiştirir.
 

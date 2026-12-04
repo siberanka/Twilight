@@ -35,6 +35,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * cannot change under it. A replaced version is kept until every reconnect that may still use it is over.
  */
 final class PackStore {
+    static final int MAX_AUTO_VERSIONS_PER_SERVER = 16;
+    private static final long AUTO_VERSION_BYTES_MULTIPLIER = 4;
+
     private final Platform platform;
     private final Path packs;
     private final Path cache;
@@ -42,6 +45,8 @@ final class PackStore {
     private final Map<String, PackFiles.Pack> current = new ConcurrentHashMap<>();
     /** Version files no longer current -> when they were replaced. */
     private final Map<Path, Long> retired = new ConcurrentHashMap<>();
+    /** Auto versions charged to a backend until the last reconnect can no longer use them. */
+    private final Map<String, Map<Path, Long>> autoVersions = new java.util.HashMap<>();
     private volatile java.util.function.Consumer<PackFiles.Pack> listener = pack -> {};
     private boolean started;
     private final Set<String> downloading = ConcurrentHashMap.newKeySet();
@@ -62,7 +67,7 @@ final class PackStore {
     }
 
     /** Applies a configuration: loads files and caches now, downloads links in the background. */
-    void reload(ProxyConfig config, Iterable<String> servers) throws IOException {
+    synchronized void reload(ProxyConfig config, Iterable<String> servers) throws IOException {
         this.config = config;
         this.http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL)
                 .connectTimeout(Duration.ofSeconds(Math.min(30, config.downloadTimeoutSeconds()))).build();
@@ -115,11 +120,23 @@ final class PackStore {
     }
 
     /** A pack Twilight on {@code server} sent; replaces the cached one when it checks out. */
-    void acceptAuto(String server, Path received, long seconds) throws IOException {
+    synchronized void acceptAuto(String server, Path received, long seconds) throws IOException {
+        String key = server.toLowerCase(Locale.ROOT);
+        if (!auto(key)) throw new IOException("Automatic pack transfer is disabled for " + server);
         PackFiles.Pack checked = PackFiles.inspect(received, config.maxPackBytes());
+        Path version = versions.resolve(checked.hex() + ".mcpack");
+        Map<Path, Long> admitted = autoVersions.getOrDefault(key, Map.of());
+        if (!admitted.containsKey(version)) {
+            long bytes = admitted.values().stream().mapToLong(Long::longValue).sum();
+            if (admitted.size() >= MAX_AUTO_VERSIONS_PER_SERVER ||
+                    bytes + checked.size() > config.maxPackBytes() * AUTO_VERSION_BYTES_MULTIPLIER) {
+                throw new IOException("Too many pack versions are still retained for reconnects");
+            }
+        }
         Path target = cache.resolve(PackFiles.safeName(server) + ".mcpack");
         PackFiles.moveInto(received, target);
-        use(server.toLowerCase(Locale.ROOT), new PackFiles.Pack(target, checked.sha256(), checked.size()));
+        use(key, new PackFiles.Pack(target, checked.sha256(), checked.size()));
+        autoVersions.computeIfAbsent(key, ignored -> new java.util.HashMap<>()).put(version, checked.size());
         platform.info("Received the Bedrock pack of " + server + " from Twilight (" + checked.size() / 1024 + " KiB, "
                 + checked.hex().substring(0, 12) + ", " + seconds + " s).");
     }
@@ -128,7 +145,7 @@ final class PackStore {
      * The export of Twilight on {@code server}, read from its folder on this machine. Replaces the cached pack when
      * it differs; returns true when it did.
      */
-    boolean acceptLocal(String server, Path export) throws IOException {
+    synchronized boolean acceptLocal(String server, Path export) throws IOException {
         String key = server.toLowerCase(Locale.ROOT);
         if (Files.isSymbolicLink(export)) throw new IOException("the export is a symbolic link");
         PackFiles.Pack checked = PackFiles.inspect(export, config.maxPackBytes());
@@ -150,7 +167,7 @@ final class PackStore {
     }
 
     /** Makes {@code pack} the current one of {@code server}, through an immutable version copy. */
-    private void use(String server, PackFiles.Pack pack) throws IOException {
+    private synchronized void use(String server, PackFiles.Pack pack) throws IOException {
         PackFiles.Pack version = version(pack);
         PackFiles.Pack previous = current.put(server, version);
         if (previous != null && !previous.path().equals(version.path())) retireIfUnused(previous);
@@ -188,7 +205,7 @@ final class PackStore {
     }
 
     /** Deletes versions replaced longer than {@code keepMillis} ago (no reconnect can still be loading them). */
-    void sweepVersions(long keepMillis) {
+    synchronized void sweepVersions(long keepMillis) {
         long now = System.currentTimeMillis();
         retired.entrySet().removeIf(entry -> {
             if (inUse(entry.getKey())) return true;
@@ -198,6 +215,10 @@ final class PackStore {
             } catch (IOException locked) {
                 return false;
             }
+            autoVersions.values().removeIf(admitted -> {
+                admitted.remove(entry.getKey());
+                return admitted.isEmpty();
+            });
             return true;
         });
     }
@@ -212,7 +233,12 @@ final class PackStore {
         try {
             if (source instanceof ProxyConfig.PackSource.Auto) {
                 Path cached = cache.resolve(PackFiles.safeName(server) + ".mcpack");
-                if (Files.isRegularFile(cached)) use(server, PackFiles.inspect(cached, config.maxPackBytes()));
+                if (Files.isRegularFile(cached)) {
+                    PackFiles.Pack checked = PackFiles.inspect(cached, config.maxPackBytes());
+                    use(server, checked);
+                    autoVersions.computeIfAbsent(server, ignored -> new java.util.HashMap<>())
+                            .put(current.get(server).path(), checked.size());
+                }
             } else if (source instanceof ProxyConfig.PackSource.File file) {
                 Path path = packs.resolve(file.name()).normalize();
                 if (!path.startsWith(packs)) throw new IOException("pack file outside packs/");

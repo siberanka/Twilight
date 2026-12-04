@@ -30,7 +30,7 @@ final class TextureAnimation {
     static final int MAX_ENTITY_STATES = 32;
     /** Most entries of a schedule (a flipbook's frame list, an entity texture array). */
     static final int MAX_UNITS = 1024;
-    /** Longest combined cycle in ticks (20 minutes). */
+    /** Longest combined cycle in ticks (20 minutes), also the upper bound for parsed segments. */
     static final long MAX_PERIOD = 24_000;
     /** Most pixels all states of one texture may hold together. */
     static final long MAX_PIXELS = 16_000_000L;
@@ -84,6 +84,7 @@ final class TextureAnimation {
     record Animated(BufferedImage base, List<Layer> layers) {
         Animated squared() {
             int side = Math.max(base.getWidth(), base.getHeight());
+            if ((long) side * side > MAX_PIXELS / 2 || side > MAX_STRIP_HEIGHT / 2) return null;
             BufferedImage image = new BufferedImage(side, side, BufferedImage.TYPE_INT_ARGB);
             Graphics2D graphics = image.createGraphics();
             try {
@@ -164,26 +165,49 @@ final class TextureAnimation {
                         if (object.has("time")) time = object.get("time").getAsInt();
                     } else index = entry.getAsInt();
                     if (time < 1 || index < 0 || index >= total) { skipped++; continue; }
+                    if (segments.size() == MAX_PERIOD) {
+                        return freezeOversized(name, sheet, width, height, columns, segments.getFirst()[0], notes);
+                    }
                     segments.add(new int[]{index, time});
                 }
             } else {
+                if (total > MAX_PERIOD) return freezeOversized(name, sheet, width, height, columns, 0, notes);
                 for (int index = 0; index < total; index++) segments.add(new int[]{index, defaultTime});
             }
             if (skipped > 0) notes.add(name + ": " + skipped + " animation frame(s) have a missing index or a duration below one;"
                     + " Java skips them");
-            List<BufferedImage> frames = new ArrayList<>();
-            for (int index = 0; index < total; index++) {
-                frames.add(sheet.getSubimage((index % columns) * width, (index / columns) * height, width, height));
-            }
             int first = segments.isEmpty() ? 0 : segments.getFirst()[0];
-            if (segments.size() <= 1) return new Parsed(frames.get(first), null);
+            if (segments.size() <= 1) return new Parsed(frame(sheet, width, height, columns, first), null);
+            List<BufferedImage> frames = new ArrayList<>();
+            Map<Integer, Integer> selected = new LinkedHashMap<>();
             int[] image = new int[segments.size()], ticks = new int[segments.size()];
-            for (int i = 0; i < image.length; i++) { image[i] = segments.get(i)[0]; ticks[i] = segments.get(i)[1]; }
+            for (int i = 0; i < image.length; i++) {
+                int[] segment = segments.get(i);
+                int tile = segment[0];
+                Integer frameIndex = selected.get(tile);
+                if (frameIndex == null) {
+                    frameIndex = frames.size();
+                    selected.put(tile, frameIndex);
+                    frames.add(frame(sheet, width, height, columns, tile));
+                }
+                image[i] = frameIndex;
+                ticks[i] = segment[1];
+            }
             return new Parsed(frames.get(image[0]), new Track(name, List.copyOf(frames), image, ticks, interpolate));
         } catch (RuntimeException invalid) {
             notes.add(name + ": its animation metadata is not valid (" + invalid.getMessage() + "); the whole image is used");
             return new Parsed(sheet, null);
         }
+    }
+
+    private static Parsed freezeOversized(String name, BufferedImage sheet, int width, int height,
+                                          int columns, int first, List<String> notes) {
+        notes.add(name + ": its animation has too many frames; it shows its first frame");
+        return new Parsed(frame(sheet, width, height, columns, first), null);
+    }
+
+    private static BufferedImage frame(BufferedImage sheet, int width, int height, int columns, int index) {
+        return sheet.getSubimage((index % columns) * width, (index / columns) * height, width, height);
     }
 
     /**

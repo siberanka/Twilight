@@ -64,6 +64,7 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
     private volatile java.util.function.Consumer<List<String>> displayed = ignored -> { };
     private volatile java.util.function.Consumer<PackChannel.Viewers> viewers = ignored -> { };
     private volatile java.util.function.Consumer<PackChannel.ModelReady> modelReady = ignored -> { };
+    private volatile java.util.function.Consumer<UUID> viewerQuit = ignored -> { };
     private final java.util.concurrent.atomic.AtomicLong modelMessages = new java.util.concurrent.atomic.AtomicLong();
 
     private ProxyPackChannel(Plugin plugin, java.util.function.ObjLongConsumer<Runnable> later, Path pack,
@@ -87,6 +88,10 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
     /** Receives the model ids the proxy's Geyser has definitions for (verified). */
     public void onModelReady(java.util.function.Consumer<PackChannel.ModelReady> listener) {
         modelReady = listener;
+    }
+
+    public void onViewerQuit(java.util.function.Consumer<UUID> listener) {
+        viewerQuit = listener;
     }
 
     /**
@@ -208,9 +213,11 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
+        UUID player = event.getPlayer().getUniqueId();
         synchronized (this) {
-            if (active != null && active.player.equals(event.getPlayer().getUniqueId())) active = null;
+            if (active != null && active.player.equals(player)) active = null;
         }
+        viewerQuit.accept(player);
     }
 
     /** Announces the current pack to the proxy through any online player (after a new build). */

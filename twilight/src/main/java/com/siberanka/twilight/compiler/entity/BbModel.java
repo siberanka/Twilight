@@ -171,6 +171,10 @@ public final class BbModel {
             return null;
         }
         String uuid = str(node, "uuid", null);
+        if (uuid != null && groupsByUuid.containsKey(uuid)) {
+            unsupported.add("reused-outliner-group");
+            return null;
+        }
         JsonObject source = node;
         if (uuid != null && details.containsKey(uuid)) {
             source = new JsonObject();
@@ -181,6 +185,9 @@ public final class BbModel {
         if (!source.has("children") && !source.has("origin") && !source.has("name")) return null;
         Group group = new Group();
         group.uuid = uuid == null ? "g" + groupsByUuid.size() : uuid;
+        if (uuid == null) {
+            while (groupsByUuid.containsKey(group.uuid) || details.containsKey(group.uuid)) group.uuid += "_";
+        }
         group.name = str(source, "name", "bone");
         group.origin = vec(source, "origin", 3, 0);
         group.rotation = vec(source, "rotation", 3, 0);

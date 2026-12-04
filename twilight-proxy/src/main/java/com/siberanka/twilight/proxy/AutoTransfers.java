@@ -117,7 +117,7 @@ final class AutoTransfers {
 
     private synchronized void onChunk(String server, PackChannel.Chunk chunk) {
         Active transfer = active.get(server);
-        if (transfer == null || !MessageDigest.isEqual(transfer.nonce, chunk.nonce())) return;
+        if (transfer == null || transfer.finishing || !MessageDigest.isEqual(transfer.nonce, chunk.nonce())) return;
         if (chunk.index() != transfer.next || chunk.total() != transfer.total) {
             drop(server, transfer);
             return;
@@ -134,22 +134,29 @@ final class AutoTransfers {
             transfer.next++;
             transfer.touched = System.currentTimeMillis();
             if (transfer.next < transfer.total) return;
-            active.remove(server);
             transfer.channel.close();
             if (!MessageDigest.isEqual(transfer.digest.digest(), transfer.sha256)) throw new IOException("checksum mismatch");
-            Path file = transfer.file;
+            transfer.finishing = true;
             long seconds = (System.currentTimeMillis() - transfer.started + 500) / 1000;
-            platform.async(() -> {
-                try {
-                    store.acceptAuto(server, file, seconds);
-                } catch (IOException failure) {
-                    platform.warn("Refused the Bedrock pack of " + server + ": " + failure.getMessage(), null);
-                    delete(file);
-                }
-            });
-        } catch (IOException failure) {
+            platform.async(() -> finish(server, transfer, seconds));
+        } catch (IOException | java.util.concurrent.RejectedExecutionException failure) {
             platform.warn("The Bedrock pack transfer of " + server + " failed: " + failure.getMessage(), null);
             drop(server, transfer);
+        }
+    }
+
+    private void finish(String server, Active transfer, long seconds) {
+        try {
+            synchronized (this) {
+                if (active.get(server) != transfer) return;
+            }
+            if (store.auto(server)) store.acceptAuto(server, transfer.file, seconds);
+        } catch (IOException failure) {
+            platform.warn("Refused the Bedrock pack of " + server + ": " + failure.getMessage(), null);
+        } finally {
+            synchronized (this) {
+                drop(server, transfer);
+            }
         }
     }
 
@@ -197,6 +204,7 @@ final class AutoTransfers {
         final FileChannel channel;
         final MessageDigest digest;
         int next;
+        boolean finishing;
         final long started = System.currentTimeMillis();
         long touched = started;
 
@@ -215,7 +223,7 @@ final class AutoTransfers {
         }
 
         boolean idle() {
-            return System.currentTimeMillis() - touched > IDLE_MILLIS;
+            return !finishing && System.currentTimeMillis() - touched > IDLE_MILLIS;
         }
     }
 }

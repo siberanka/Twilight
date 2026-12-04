@@ -79,6 +79,14 @@ class PngImagesTest {
     }
 
     @Test
+    void rejectsDimensionsOutsideTheDecodeBudget() throws Exception {
+        byte[] png = encode(new int[][]{{1, 2, 3}, {4, 5, 6}}, 6, 8, false, null, null, false);
+        assertThrows(PngImages.TooLarge.class, () -> PngImages.readBounded(png, 2, 2, 6));
+        assertThrows(PngImages.TooLarge.class, () -> PngImages.readBounded(png, 3, 2, 5));
+        assertEquals(3, PngImages.readBounded(png, 3, 2, 6).getWidth());
+    }
+
+    @Test
     void validImagesStillUseImageIoAndGarbageIsRejected() throws Exception {
         BufferedImage source = new BufferedImage(3, 2, BufferedImage.TYPE_INT_ARGB);
         source.setRGB(1, 1, 0x80FF0000);

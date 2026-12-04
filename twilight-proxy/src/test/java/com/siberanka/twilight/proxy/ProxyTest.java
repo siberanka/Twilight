@@ -202,11 +202,39 @@ class ProxyTest {
     }
 
     @Test
+    void limitsRetainedAutoPackVersionsPerBackend() throws Exception {
+        TestPlatform platform = new TestPlatform(Files.createDirectory(root.resolve("versions")));
+        Path settings = platform.dataDirectory().resolve("config.yml");
+        Files.writeString(settings, "packs:\n  default: auto\n");
+        PackStore store = new PackStore(platform);
+        store.reload(ProxyConfig.load(settings), List.of("lobby", "other"));
+        Path oldest = null;
+        for (int index = 0; index < PackStore.MAX_AUTO_VERSIONS_PER_SERVER; index++) {
+            store.acceptAuto("lobby", zip("version-" + index + ".zip", "manifest.json", "{}", "data.txt", "v" + index), 0);
+            if (oldest == null) oldest = store.pack("lobby").orElseThrow().path();
+        }
+        Path previous = store.pack("lobby").orElseThrow().path();
+        Path next = zip("next.zip", "manifest.json", "{}", "data.txt", "new version");
+        assertThrows(IOException.class, () -> store.acceptAuto("lobby", next, 0));
+        assertEquals(previous, store.pack("lobby").orElseThrow().path());
+        assertTrue(Files.isRegularFile(oldest), "the rejected update keeps versions still in use by reconnects");
+        store.acceptAuto("other", zip("other.zip", "manifest.json", "{}"), 0);
+        store.sweepVersions(0);
+        assertFalse(Files.isRegularFile(oldest));
+        store.acceptAuto("lobby", next, 0);
+        assertNotEquals(previous, store.pack("lobby").orElseThrow().path());
+    }
+
+    @Test
     void checksPackArchivesBeforeUse() throws Exception {
         Path good = zip("good.mcpack", "manifest.json", "{}");
         assertEquals(Files.size(good), PackFiles.inspect(good, 1 << 20).size());
         assertThrows(IOException.class, () -> PackFiles.inspect(zip("nomanifest.zip", "pack/manifest.json", "{}"), 1 << 20));
         assertThrows(IOException.class, () -> PackFiles.inspect(zip("escape.zip", "manifest.json", "{}", "../evil.txt", "x"), 1 << 20));
+        assertThrows(IOException.class, () -> PackFiles.inspect(zip("multiple.zip", "manifest.json", "{}",
+                "subpack/manifest.json", "{}"), 1 << 20));
+        assertThrows(IOException.class, () -> PackFiles.inspect(zip("invalid-path.zip", "manifest.json", "{}",
+                "textures/..", "x"), 1 << 20));
         assertThrows(IOException.class, () -> PackFiles.inspect(good, 10));
         Path notZip = root.resolve("text.mcpack");
         Files.writeString(notZip, "not a zip");
@@ -282,6 +310,8 @@ class ProxyTest {
             byte[] data = Arrays.copyOfRange(bytes, index * PackChannel.CHUNK_BYTES, index * PackChannel.CHUNK_BYTES + length);
             assertNull(transfers.onMessage("lobby", PackChannel.chunk(KEY, decoded.nonce(), index, total, data, length), max));
         }
+        assertNull(transfers.onMessage("lobby", PackChannel.announce(KEY, System.currentTimeMillis(), sha, bytes.length), max),
+                "queued validation still holds the transfer slot");
         platform.runAsync();
         assertArrayEquals(sha, store.pack("LOBBY").orElseThrow().sha256());
         // The same pack is not requested again.

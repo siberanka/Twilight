@@ -194,6 +194,46 @@ class ModelMirrorTest {
     }
 
     @Test
+    void epochTransitionsCannotReplenishABackendBudget() {
+        var ops = java.util.Collections.<ModelWire.Op>nCopies(100, new ModelWire.Heartbeat());
+        for (int epoch = 1; epoch <= ModelMirror.OPS_PER_SECOND / ops.size(); epoch++) {
+            assertTrue(mirror.apply("sky", new ModelWire.State(epoch, 1, ops), clock.get()));
+        }
+        var next = new ModelWire.State(100, 1, List.of(mark("twilight:m_known", 4)));
+        assertFalse(mirror.apply("sky", next, clock.get()));
+        assertEquals(0, mirror.marks("sky"));
+        clock.addAndGet(1000);
+        assertTrue(mirror.apply("sky", next, clock.get()), "rejection left the epoch and revision available");
+    }
+
+    @Test
+    void wireByteBudgetIsScopedAndSurvivesModelCleanup() {
+        assertTrue(mirror.admitBytes("Sky", ModelMirror.BYTES_PER_SECOND));
+        mirror.clear("sky");
+        assertFalse(mirror.admitBytes("sky", 1));
+        assertTrue(mirror.admitBytes("other", 1));
+        clock.addAndGet(1000);
+        assertTrue(mirror.admitBytes("sky", 1));
+    }
+
+    @Test
+    void totalBoneLinksStayWithinTheServerBudget() {
+        int capacity = ModelMirror.MAX_BONE_LINKS_PER_SERVER / ModelWire.MAX_BONES;
+        Set<Integer> ids = java.util.stream.IntStream.range(0, ModelWire.MAX_BONES).boxed()
+                .collect(java.util.stream.Collectors.toSet());
+        List<ModelWire.Op> operations = new ArrayList<>();
+        for (int i = 0; i <= capacity; i++) {
+            UUID model = new UUID(0, i);
+            operations.add(new ModelWire.Mark(model, i, "twilight:m_known", "p", "k", new ModelFrame(Map.of(), 1f, 1f, 1f)));
+            operations.add(new ModelWire.Bones(model, ids));
+        }
+        assertTrue(mirror.apply("sky", operations));
+        assertEquals(capacity, target.calls.stream().filter(call -> call.startsWith("bones ")).count());
+        mirror.apply("sky", List.of(new ModelWire.Forget(new UUID(0, 0)), new ModelWire.Bones(new UUID(0, capacity), ids)));
+        assertEquals(capacity + 1, target.calls.stream().filter(call -> call.startsWith("bones ")).count());
+    }
+
+    @Test
     void unmarkForgetAndResetClean() {
         mirror.apply("sky", List.of(mark("twilight:m_known", 3)));
         mirror.apply("sky", List.of(new ModelWire.Unmark(uuid, 3)));

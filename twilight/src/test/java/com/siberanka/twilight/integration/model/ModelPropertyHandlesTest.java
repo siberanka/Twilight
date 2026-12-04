@@ -3,14 +3,36 @@ package com.siberanka.twilight.integration.model;
 
 import org.geysermc.geyser.api.entity.property.type.GeyserFloatEntityProperty;
 import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
+import org.geysermc.geyser.api.entity.property.BatchPropertyUpdater;
+import org.geysermc.geyser.api.entity.property.GeyserEntityProperty;
 import org.geysermc.geyser.api.util.Identifier;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ModelPropertyHandlesTest {
+    @Test void forwardsOnlyValuesThatMatchRegisteredPropertyTypesAndBounds() {
+        var pose = new FloatProperty(new PropertyId("twilight", "rx"), -180, 180, 0f);
+        var animation = new IntProperty(new PropertyId("twilight", "a0"), 0, 255, 0);
+        List<Object> values = new ArrayList<>();
+        var batch = new BatchPropertyUpdater() {
+            @Override public <T> void update(GeyserEntityProperty<T> property, T value) {
+                values.add(value);
+            }
+        };
+        ModelPropertyHandles.update(batch, pose, 90f);
+        ModelPropertyHandles.update(batch, pose, 90);
+        ModelPropertyHandles.update(batch, pose, Float.POSITIVE_INFINITY);
+        ModelPropertyHandles.update(batch, pose, 181f);
+        ModelPropertyHandles.update(batch, animation, 22f);
+        ModelPropertyHandles.update(batch, animation, 255);
+        ModelPropertyHandles.update(batch, animation, 256);
+        assertEquals(List.of(90f, 255), values);
+    }
+
     private record PropertyId(String namespace, String path) implements Identifier {}
 
     private record FloatProperty(Identifier identifier, float min, float max, Float defaultValue)

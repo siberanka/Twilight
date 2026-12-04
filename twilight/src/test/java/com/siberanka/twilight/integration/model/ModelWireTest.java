@@ -16,6 +16,19 @@ class ModelWireTest {
     static final PackChannel.Key OTHER = PackChannel.Key.derive("another-shared-secret-of-length-16");
     final UUID uuid = UUID.randomUUID();
 
+    @Test
+    void signedStatementsRequirePositiveUnixTimeWithinTheClockWindow() {
+        long now = 1_000_000;
+        for (long invalid : new long[]{0, -1, Long.MIN_VALUE, now - PackChannel.MAX_AGE_MILLIS - 1,
+                now + PackChannel.MAX_AGE_MILLIS + 1}) {
+            assertNull(PackChannel.read(PackChannel.viewers(KEY, invalid, List.of()), List.of(KEY), now));
+        }
+        for (long valid : new long[]{now - PackChannel.MAX_AGE_MILLIS, now + PackChannel.MAX_AGE_MILLIS}) {
+            assertInstanceOf(PackChannel.Viewers.class,
+                    PackChannel.read(PackChannel.viewers(KEY, valid, List.of()), List.of(KEY), now));
+        }
+    }
+
     List<ModelWire.Op> sample() {
         return List.of(new ModelWire.Reset(),
                 new ModelWire.Mark(uuid, 17, "twilight:m_abcdef0123", "modelengine", "bear_black", new ModelFrame(Map.of("twilight:a0", 5, "twilight:hx", -12.5f), 1.5f, 0.6f, 1.9f)),

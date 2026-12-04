@@ -89,7 +89,7 @@ Attach each model to a stationary invulnerable carrier with AI and gravity
 disabled, enable creative mode for both test players, and download the converted
 pack through Geyser. Reconnect through the local client-join automation, then
 capture the same camera coordinates in each client. Restore idle after sampling.
-The private `ai/MODEL_MATRIX.md` describes the automated local runner and its
+Private notes describe the automated local runner and its
 guards; neither it nor the private asset packs are published.
 
 Both players had 20/20 health after the capture sequences. All saved player death
@@ -228,7 +228,7 @@ Seçilen modellerin lisanslı yerel kopyalarını özgün sağlayıcılarıyla k
 yerçekimi kapalı, sabit ve hasar almayan bir taşıyıcıya bağlayın, iki test oyuncusu için yaratıcı modu
 açın ve dönüştürülmüş paketi Geyser üzerinden indirin. Yerel istemci katılım otomasyonuyla yeniden
 bağlanın, ardından her istemcide aynı kamera koordinatlarını çekin. Örneklemeden sonra bekleme durumuna
-dönün. Özel `ai/MODEL_MATRIX.md` otomatik yerel çalıştırıcıyı ve korumalarını anlatır; ne o ne de özel
+dönün. Özel notlar otomatik yerel çalıştırıcıyı ve korumalarını anlatır; ne o ne de özel
 varlık paketleri yayımlanır.
 
 Çekim dizilerinden sonra iki oyuncunun da canı 20/20'ydi. İki test dünyasındaki tüm kayıtlı oyuncu ölüm

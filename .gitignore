@@ -120,7 +120,7 @@ run-server/
 # Never commit, package, publish, or upload anything from this directory.
 test-material/
 
-# Local Codex recovery notes and working context. Never publish this directory.
+# Local working notes and context. Never publish this directory.
 /ai/
 
 # Local Minecraft client logs may contain account and server details.

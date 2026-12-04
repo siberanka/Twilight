@@ -1,6 +1,8 @@
 /* Copyright (c) 2026 siberanka. Twilight License (PolyForm Noncommercial 1.0.0 + terms), see LICENSE. */
 package com.siberanka.twilight.integration.model;
 
+import com.siberanka.twilight.protocol.PackChannel;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -67,11 +69,11 @@ public final class ProxyModelSink implements ModelSink {
     private final Map<UUID, Entry> entries = new LinkedHashMap<>();
     /** Tombstones to send: uuid to the java id (unmark) or -1 (forget). */
     private final Map<UUID, Integer> removals = new LinkedHashMap<>();
-    private volatile Set<UUID> viewers = Set.of();
-    private volatile long viewersTime;
-    private volatile Set<String> ready = Set.of();
-    private volatile long readyTime;
-    private boolean active;
+    private record Statement<T>(long signedAt, long receivedAt, Set<T> values) {}
+
+    private volatile Statement<UUID> viewers = new Statement<>(Long.MIN_VALUE, 0, Set.of());
+    private volatile Statement<String> ready = new Statement<>(Long.MIN_VALUE, 0, Set.of());
+    private boolean active, resetPending;
     private long nextRefresh, nextHeartbeat;
     private long windowStart, windowBytes;
     private final AtomicLong ops = new AtomicLong(), messages = new AtomicLong(), bytes = new AtomicLong(), deferred = new AtomicLong(), resyncs = new AtomicLong();
@@ -85,25 +87,37 @@ public final class ProxyModelSink implements ModelSink {
 
     // ---- what the proxy said (any thread) ----
 
-    public void viewers(List<UUID> players) {
-        viewers = Set.copyOf(players);
-        viewersTime = clock.getAsLong();
+    public synchronized void viewers(PackChannel.Viewers statement) {
+        if (statement.time() <= viewers.signedAt()) return;
+        Set<UUID> players = Set.copyOf(statement.players());
+        if (!players.equals(viewers.values())) {
+            for (Entry entry : entries.values()) entry.trackedViewers.keySet().retainAll(players);
+        }
+        viewers = new Statement<>(statement.time(), clock.getAsLong(), players);
     }
 
-    public void ready(boolean reset, List<String> ids) {
-        Set<String> next = reset ? new HashSet<>() : new HashSet<>(ready);
-        if (next.size() + ids.size() <= 16_384) next.addAll(ids);
-        ready = Set.copyOf(next);
-        readyTime = clock.getAsLong();
+    public synchronized void ready(PackChannel.ModelReady statement) {
+        if (statement.reset() ? statement.time() <= ready.signedAt() : statement.time() != ready.signedAt()) return;
+        Set<String> next = statement.reset() ? new HashSet<>() : new HashSet<>(ready.values());
+        next.addAll(statement.ids());
+        if (next.size() > 16_384 || (!statement.reset() && next.size() == ready.values().size())) return;
+        long receivedAt = statement.reset() ? clock.getAsLong() : ready.receivedAt();
+        ready = new Statement<>(statement.time(), receivedAt, Set.copyOf(next));
+    }
+
+    public synchronized void forgetViewer(UUID player) {
+        if (!viewers.values().contains(player)) return;
+        for (Entry entry : entries.values()) entry.trackedViewers.remove(player);
     }
 
     /** The Bedrock players the proxy can show models to right now (empty when its statement is stale). */
     public Set<UUID> viewers() {
-        return clock.getAsLong() - viewersTime <= VIEWERS_TTL_MILLIS ? viewers : Set.of();
+        Statement<UUID> last = viewers;
+        return clock.getAsLong() - last.receivedAt() <= VIEWERS_TTL_MILLIS ? last.values() : Set.of();
     }
 
     public boolean proxyKnown() {
-        return viewersTime > 0 || readyTime > 0;
+        return viewers.signedAt() != Long.MIN_VALUE || ready.signedAt() != Long.MIN_VALUE;
     }
 
     // ---- ModelSink (server thread) ----
@@ -111,10 +125,11 @@ public final class ProxyModelSink implements ModelSink {
     @Override public EntityModelCatalog catalog() { return catalog; }
 
     @Override public boolean has(String modelId) {
-        return clock.getAsLong() - readyTime <= READY_TTL_MILLIS && ready.contains(modelId);
+        Statement<String> last = ready;
+        return clock.getAsLong() - last.receivedAt() <= READY_TTL_MILLIS && last.values().contains(modelId);
     }
 
-    @Override public void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
+    @Override public synchronized void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
         Entry old = entries.get(uuid);
         if (old != null && old.modelId.equals(modelId)) {
             old.frame = frame;
@@ -127,25 +142,34 @@ public final class ProxyModelSink implements ModelSink {
 
     private void retire(UUID uuid, Entry old) {
         entries.remove(uuid);
-        if (old.everSent) removals.put(uuid, old.javaId);
+        if (old.everSent) queueRemoval(uuid, old.javaId);
     }
 
-    @Override public void unmark(UUID uuid, int javaId) {
+    @Override public synchronized void unmark(UUID uuid, int javaId) {
         Entry old = entries.get(uuid);
         if (old != null) retire(uuid, old);
     }
 
-    @Override public void forget(UUID uuid) {
+    @Override public synchronized void forget(UUID uuid) {
         Entry old = entries.remove(uuid);
-        if (old != null && old.everSent) removals.put(uuid, -1);
+        if (old != null && old.everSent) queueRemoval(uuid, -1);
     }
 
-    @Override public void bones(UUID uuid, Set<Integer> ids) {
+    private void queueRemoval(UUID uuid, int javaId) {
+        if (resetPending) return;
+        removals.put(uuid, javaId);
+        if (removals.size() <= MAX_MARKS) return;
+        removals.clear();
+        resetPending = true;
+        resetTracking();
+    }
+
+    @Override public synchronized void bones(UUID uuid, Set<Integer> ids) {
         Entry entry = entries.get(uuid);
         if (entry != null) entry.bones = ids.size() > ModelWire.MAX_BONES ? Set.of() : Set.copyOf(ids);
     }
 
-    @Override public void update(int javaId, UUID uuid, ModelFrame frame, boolean full) {
+    @Override public synchronized void update(int javaId, UUID uuid, ModelFrame frame, boolean full) {
         Entry entry = entries.get(uuid);
         if (entry == null) return;
         if (entry.javaId != javaId) {
@@ -157,15 +181,15 @@ public final class ProxyModelSink implements ModelSink {
         entry.full |= full;
     }
 
-    @Override public void reveal(UUID uuid) {
+    @Override public synchronized void reveal(UUID uuid) {
         Entry entry = entries.get(uuid);
         if (entry != null) entry.reveal = true;
     }
 
     /** Sends the full mark and bone links on the connection about to track them. */
-    public boolean beforeTrack(UUID viewer, UUID carrier, int displayId,
+    public synchronized boolean beforeTrack(UUID viewer, UUID carrier, int displayId,
                                java.util.function.BiPredicate<UUID, byte[]> send) {
-        if (!viewers().contains(viewer)) return false;
+        if (resetPending || !viewers().contains(viewer)) return false;
         UUID uuid = carrier;
         Entry entry = entries.get(uuid);
         if (entry == null && displayId >= 0) {
@@ -212,7 +236,7 @@ public final class ProxyModelSink implements ModelSink {
     // ---- flush (server thread, every other tick) ----
 
     /** Sends what changed, within the budget. */
-    @Override public void flush() {
+    @Override public synchronized void flush() {
         long now = clock.getAsLong();
         boolean wanted = !viewers().isEmpty();
         if (!wanted) {
@@ -224,21 +248,11 @@ public final class ProxyModelSink implements ModelSink {
         if (!active) {
             active = true;
             resyncs.incrementAndGet();
-            for (Entry e : entries.values()) {
-                e.markSent = false;
-                e.sent = null;
-                e.sentBones = null;
-                e.trackedViewers.clear();
-            }
+            resetTracking();
             nextRefresh = now + REFRESH_MILLIS;
         } else if (now >= nextRefresh) {
             nextRefresh = now + REFRESH_MILLIS;
-            for (Entry e : entries.values()) {
-                e.markSent = false;
-                e.sent = null;
-                e.sentBones = null;
-                e.trackedViewers.clear();
-            }
+            resetTracking();
         }
         if (now - windowStart >= 1000) {
             windowStart = now;
@@ -246,6 +260,11 @@ public final class ProxyModelSink implements ModelSink {
         }
         List<ModelWire.Op> batch = new ArrayList<>();
         int sentMessages = 0;
+        if (resetPending) {
+            sentMessages = send(List.of(new ModelWire.Reset()), 1);
+            if (sentMessages == 0) return;
+            resetPending = false;
+        }
         // A dropped removal can leave a viewer without its fallback bones. Keep it until the transport accepts it.
         for (var removal : removals.entrySet()) {
             int javaId = removal.getValue();
@@ -254,7 +273,7 @@ public final class ProxyModelSink implements ModelSink {
             if (batch.size() == MAX_OPS_PER_MESSAGE) break;
         }
         if (!batch.isEmpty()) {
-            sentMessages += send(batch, MAX_MESSAGES_PER_FLUSH);
+            sentMessages += send(batch, MAX_MESSAGES_PER_FLUSH - sentMessages);
             if (sentMessages == 0) return;
             batch = new ArrayList<>();
         }
@@ -295,6 +314,15 @@ public final class ProxyModelSink implements ModelSink {
         }
         if (!batch.isEmpty()) sentMessages += send(batch, MAX_MESSAGES_PER_FLUSH - sentMessages);
         if (sentMessages == 0 && nextHeartbeat != 0 && now >= nextHeartbeat) send(List.of(new ModelWire.Heartbeat()), MAX_MESSAGES_PER_FLUSH);
+    }
+
+    private void resetTracking() {
+        for (Entry entry : entries.values()) {
+            entry.markSent = false;
+            entry.sent = null;
+            entry.sentBones = null;
+            entry.trackedViewers.clear();
+        }
     }
 
     /** Encodes and sends a batch, splitting it when it does not fit one message; returns the messages sent. */
@@ -361,7 +389,7 @@ public final class ProxyModelSink implements ModelSink {
         }
     }
 
-    public void close() {
+    public synchronized void close() {
         windowBytes = 0;
         send(List.of(new ModelWire.Reset()), 1);
         entries.clear();
@@ -379,10 +407,10 @@ public final class ProxyModelSink implements ModelSink {
     @Override public int removedDisplays() { return 0; }
 
     /** Lines for {@code /twilight diagnose}. */
-    public List<String> report() {
+    public synchronized List<String> report() {
         List<String> lines = new ArrayList<>();
         long now = clock.getAsLong();
-        int readyCount = now - readyTime <= READY_TTL_MILLIS ? ready.size() : 0;
+        int readyCount = now - ready.receivedAt() <= READY_TTL_MILLIS ? ready.values().size() : 0;
         String state = !proxyKnown() ? "waiting for proxy model capabilities"
                 : viewers().isEmpty() ? "idle (no eligible Bedrock viewers)"
                 : readyCount == 0 ? "display mode (no current proxy model definitions)"
@@ -397,7 +425,7 @@ public final class ProxyModelSink implements ModelSink {
     }
 
     /** Marks per model id (diagnostics). */
-    public Map<String, Integer> marks() {
+    public synchronized Map<String, Integer> marks() {
         Map<String, Integer> counts = new TreeMap<>();
         for (Entry e : entries.values()) counts.merge(e.modelId, 1, Integer::sum);
         return counts;

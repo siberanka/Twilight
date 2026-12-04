@@ -116,6 +116,54 @@ class ResourceIndexOverlayTest {
         }
     }
 
+    @Test void directoryAssetsRemainBoundedByTheirIndexedSize() throws Exception {
+        Path asset = root.resolve(ASSET);
+        Files.createDirectories(asset.getParent());
+        Files.writeString(asset, "old");
+        try (ResourceIndex index = ResourceIndex.build(sources(root), config())) {
+            var entry = index.find(ASSET).orElseThrow();
+            assertEquals("old", entry.readUtf8());
+            Files.writeString(asset, "replacement");
+            assertThrows(java.io.IOException.class, entry::readBytes);
+        }
+    }
+
+    /** Some pack packers write one name twice; the pack still loads and the entry the archive resolves wins. */
+    @Test void archivesWithARepeatedEntryNameStillIndex() throws Exception {
+        Path archive = root.resolve("repeated.zip");
+        String twin = ASSET.replace("test.json", "tesX.json");
+        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(archive))) {
+            for (String[] entry : new String[][]{{"pack.mcmeta", METADATA}, {ASSET, "one"}, {twin, "two"}}) {
+                zip.putNextEntry(new ZipEntry(entry[0]));
+                zip.write(entry[1].getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        byte[] bytes = Files.readAllBytes(archive);
+        byte[] from = "tesX.json".getBytes(StandardCharsets.US_ASCII), to = "test.json".getBytes(StandardCharsets.US_ASCII);
+        for (int i = 0; i + from.length <= bytes.length; i++) {
+            if (Arrays.equals(bytes, i, i + from.length, from, 0, from.length)) System.arraycopy(to, 0, bytes, i, to.length);
+        }
+        Files.write(archive, bytes);
+        String expected;
+        try (ZipFile zip = new ZipFile(archive.toFile())) {
+            assertEquals(2, Collections.list(zip.entries()).stream().filter(entry -> entry.getName().equals(ASSET)).count());
+            expected = new String(zip.getInputStream(zip.getEntry(ASSET)).readAllBytes(), StandardCharsets.UTF_8);
+        }
+        try (ResourceIndex index = ResourceIndex.build(sources(archive), config(), ignored -> new ResourceIndex.PackFormat(88,1))) {
+            assertEquals(expected, index.find(ASSET).orElseThrow().readUtf8());
+        }
+    }
+
+    @Test void modelDirectoryUsesTheConfiguredAggregateLimit() throws Exception {
+        Files.writeString(root.resolve("first.bbmodel"), "12345");
+        Files.writeString(root.resolve("second.bbmodel"), "12345");
+        var sources = List.of(new ContentSource("bettermodel", ContentSource.Kind.MODEL_SOURCE, root, 0));
+        var limited = new TwilightConfig(false, false, false, false, 40, 100, 9, 1000,
+                false, true, List.of(), "auto", false, false, 3);
+        assertThrows(java.io.IOException.class, () -> ResourceIndex.build(sources, limited));
+    }
+
     private static Map<String,String> entries() {
         Map<String,String> entries = new LinkedHashMap<>();
         entries.put("pack.mcmeta", METADATA);

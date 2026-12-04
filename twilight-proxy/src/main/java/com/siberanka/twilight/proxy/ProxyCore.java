@@ -983,7 +983,7 @@ public final class ProxyCore implements TwilightProxyApi {
         if (message.length > 4 && message[0] == 'T' && message[1] == 'W' && message[3] == PackChannel.MODEL_STATE) {
             // Entity model state: verified once here, not again by the pack transfers.
             ProxyModels shown = models;
-            if (shown == null) return java.util.List.of();
+            if (shown == null || !shown.admitState(server, message.length)) return java.util.List.of();
             Object decoded = PackChannel.read(message, transfers.keys(), System.currentTimeMillis());
             if (decoded instanceof PackChannel.ModelState state) shown.onState(server, state);
             else shown.rejected(server);

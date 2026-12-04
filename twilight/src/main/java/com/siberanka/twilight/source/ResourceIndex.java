@@ -5,6 +5,7 @@ import com.siberanka.twilight.config.TwilightConfig;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -93,13 +94,20 @@ public final class ResourceIndex implements AutoCloseable {
                 String original = ContentInspector.safeEntry(entry.getName(), source.path());
                 String logical = logicalPath(original);
                 if (logical == null && !original.endsWith("pack.mcmeta")) continue;
-                if (entry.getSize() < 0) throw new IOException("Archive entry has unknown expanded size: " + original);
-                expandedBytes = Math.addExact(expandedBytes, entry.getSize());
+                // Some packers write the same name twice. Like the Java client, read the entry the archive
+                // resolves for that name, once, and account for that entry's size.
+                if (collected.containsKey(original)) continue;
+                ZipEntry resolved = zip.getEntry(entry.getName());
+                if (resolved == null) resolved = entry;
+                long size = resolved.getSize();
+                if (size < 0) throw new IOException("Archive entry has unknown expanded size: " + original);
+                expandedBytes = Math.addExact(expandedBytes, size);
                 if (expandedBytes > config.maximumSourceBytes()) throw new IOException("Expanded archive exceeds size limit: " + source.path());
-                collected.put(original, new Asset(source, logical, entry.getSize(), () -> {
-                    ZipEntry selected = zip.getEntry(entry.getName());
-                    if (selected == null) throw new IOException("Archive entry disappeared: " + entry.getName());
-                    try (InputStream input = zip.getInputStream(selected)) { return readLimited(input, config.maximumSourceBytes(), original); }
+                String name = entry.getName();
+                collected.put(original, new Asset(source, logical, size, () -> {
+                    ZipEntry selected = zip.getEntry(name);
+                    if (selected == null) throw new IOException("Archive entry disappeared: " + name);
+                    try (InputStream input = zip.getInputStream(selected)) { return readLimited(input, size, original); }
                 }));
             }
             selectLayers(collected, target, alternatives, packFormat, source.kind());
@@ -112,7 +120,9 @@ public final class ResourceIndex implements AutoCloseable {
         long totalBytes = 0;
         int entries = 0;
         try (var stream = Files.walk(root, 20)) {
-            for (Path file : stream.filter(Files::isRegularFile).toList()) {
+            var files = stream.filter(Files::isRegularFile).iterator();
+            while (files.hasNext()) {
+                Path file = files.next();
                 if (Files.isSymbolicLink(file)) throw new IOException("Symbolic pack entry rejected: " + file);
                 String original = root.relativize(file).toString().replace('\\', '/');
                 String logical = logicalPath(original);
@@ -122,7 +132,7 @@ public final class ResourceIndex implements AutoCloseable {
                 totalBytes = Math.addExact(totalBytes, size);
                 if (totalBytes > config.maximumSourceBytes()) throw new IOException("Source directory exceeds size limit: " + root);
                 if (++entries > config.maximumArchiveEntries()) throw new IOException("Source directory entry limit exceeded: " + root);
-                collected.put(original, new Asset(source, logical, size, () -> Files.readAllBytes(file)));
+                collected.put(original, new Asset(source, logical, size, () -> readFile(root, file, size)));
             }
         }
         selectLayers(collected, target, alternatives, packFormat, source.kind());
@@ -154,13 +164,20 @@ public final class ResourceIndex implements AutoCloseable {
     private static void indexModelDirectory(ContentSource source, Map<String, Asset> target,
                                             Map<String, List<Asset>> alternatives, TwilightConfig config) throws IOException {
         Path root = source.path().toRealPath();
+        long totalBytes = 0;
+        int entries = 0;
         try (var stream = Files.walk(root, 20)) {
-            for (Path file : stream.filter(path -> Files.isRegularFile(path) && path.getFileName().toString().endsWith(".bbmodel")).toList()) {
+            var files = stream.filter(path -> path.getFileName().toString().endsWith(".bbmodel") && Files.isRegularFile(path)).iterator();
+            while (files.hasNext()) {
+                Path file = files.next();
+                if (Files.isSymbolicLink(file)) throw new IOException("Symbolic model source rejected: " + file);
                 String relative = root.relativize(file).toString().replace('\\', '/');
                 long size = Files.size(file);
-                if (size > config.maximumSourceBytes()) throw new IOException("Oversized model source: " + file);
+                totalBytes = Math.addExact(totalBytes, size);
+                if (totalBytes > config.maximumSourceBytes()) throw new IOException("Model sources exceed size limit: " + root);
+                if (++entries > config.maximumArchiveEntries()) throw new IOException("Model source entry limit exceeded: " + root);
                 String logical = "blueprints/" + source.provider() + "/" + relative;
-                add(target, alternatives, logical, new Asset(source, logical, size, () -> Files.readAllBytes(file)));
+                add(target, alternatives, logical, new Asset(source, logical, size, () -> readFile(root, file, size)));
             }
         }
     }
@@ -171,7 +188,9 @@ public final class ResourceIndex implements AutoCloseable {
         long totalBytes = 0;
         int entries = 0;
         try (var stream = Files.walk(root, 20)) {
-            for (Path file : stream.filter(Files::isRegularFile).toList()) {
+            var files = stream.filter(Files::isRegularFile).iterator();
+            while (files.hasNext()) {
+                Path file = files.next();
                 if (Files.isSymbolicLink(file)) throw new IOException("Symbolic provider metadata rejected: " + file);
                 if (!ContentInspector.isProviderMetadata(file)) continue;
                 long size = Files.size(file);
@@ -180,7 +199,7 @@ public final class ResourceIndex implements AutoCloseable {
                 if (++entries > config.maximumArchiveEntries()) throw new IOException("Provider metadata entry limit exceeded: " + root);
                 String relative = root.relativize(file).toString().replace('\\', '/');
                 String logical = "provider-data/" + source.provider() + '/' + root.getFileName().toString().toLowerCase(Locale.ROOT) + '/' + relative;
-                add(target, alternatives, logical, new Asset(source, logical, size, () -> Files.readAllBytes(file)));
+                add(target, alternatives, logical, new Asset(source, logical, size, () -> readFile(root, file, size)));
             }
         }
     }
@@ -214,10 +233,17 @@ public final class ResourceIndex implements AutoCloseable {
         for (int read; (read = input.read(buffer)) >= 0;) {
             if (read == 0) continue;
             total += read;
-            if (total > maximum) throw new IOException("Expanded archive entry exceeds size limit: " + name);
+            if (total > maximum) throw new IOException("Source entry exceeds its indexed size: " + name);
             output.write(buffer, 0, read);
         }
         return output.toByteArray();
+    }
+
+    private static byte[] readFile(Path root, Path file, long maximum) throws IOException {
+        if (!file.toRealPath().startsWith(root)) throw new IOException("Source entry escapes root: " + file);
+        try (InputStream input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            return readLimited(input, maximum, file.toString());
+        }
     }
 
     @FunctionalInterface

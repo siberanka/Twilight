@@ -13,11 +13,13 @@ import com.siberanka.twilight.integration.model.EntityModelCatalog;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +38,7 @@ import java.util.TreeSet;
 final class ModelPool {
     /** The persisted pool in the plugin's data folder. */
     static final String FILE = "entity-model-pool.json";
+    private static final int MAX_BYTES = 16 << 20;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     /**
@@ -79,17 +82,14 @@ final class ModelPool {
         }
         List<EntityModelCatalog.Model> kept = new ArrayList<>();
         for (EntityModelCatalog.Model model : models.values()) if (!dropped.contains(model.id())) kept.add(model);
+        EntityModelCatalog catalog = EntityModelCatalog.definitions(kept);
         Map<String, Set<String>> byServer = new TreeMap<>();
         ids.forEach((server, set) -> {
             Set<String> own = new TreeSet<>(set);
-            own.removeAll(dropped);
+            own.retainAll(catalog.models().keySet());
             byServer.put(server, Set.copyOf(own));
         });
-        try {
-            return new Merged(parse(kept), byServer, List.copyOf(dropped));
-        } catch (IOException impossible) {
-            throw new IllegalStateException(impossible);
-        }
+        return new Merged(catalog, byServer, List.copyOf(dropped));
     }
 
     /** Ids and property layouts, in a stable order. */
@@ -114,11 +114,6 @@ final class ModelPool {
             out.append(p.name()).append(p.decimal() ? ":f:" : ":i:").append(p.min()).append(':').append(p.max()).append(':').append(p.def()).append(';');
         }
         return out.toString();
-    }
-
-    /** A catalog that carries only what Geyser needs to define the entities (ids and properties). */
-    private static EntityModelCatalog parse(List<EntityModelCatalog.Model> models) throws IOException {
-        return EntityModelCatalog.parse(json(models));
     }
 
     static String json(List<EntityModelCatalog.Model> models) {
@@ -153,14 +148,24 @@ final class ModelPool {
     /** Writes the pool atomically; returns whether the file changed. */
     static boolean write(Path file, EntityModelCatalog catalog) throws IOException {
         byte[] bytes = (json(new ArrayList<>(new TreeMap<>(catalog.models()).values())) + "\n").getBytes(StandardCharsets.UTF_8);
-        if (Files.isRegularFile(file) && java.util.Arrays.equals(Files.readAllBytes(file), bytes)) return false;
-        Files.createDirectories(file.toAbsolutePath().getParent());
-        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.write(temporary, bytes);
+        if (bytes.length > MAX_BYTES) throw new IOException("Entity model pool exceeds size limit");
+        if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && Files.size(file) == bytes.length) {
+            try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                if (Arrays.equals(input.readNBytes(bytes.length + 1), bytes)) return false;
+            }
+        }
+        Path parent = file.toAbsolutePath().getParent();
+        Files.createDirectories(parent);
+        Path temporary = Files.createTempFile(parent, file.getFileName() + ".", ".tmp");
         try {
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            Files.write(temporary, bytes, LinkOption.NOFOLLOW_LINKS);
+            try {
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException unsupported) {
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
         }
         return true;
     }
@@ -168,8 +173,12 @@ final class ModelPool {
     /** The persisted pool; empty when there is none or it is unreadable. */
     static EntityModelCatalog read(Path file) {
         try {
-            if (!Files.isRegularFile(file) || Files.size(file) > (16 << 20)) return EntityModelCatalog.EMPTY;
-            return EntityModelCatalog.parse(Files.readString(file, StandardCharsets.UTF_8));
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_BYTES) return EntityModelCatalog.EMPTY;
+            try (var input = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                byte[] bytes = input.readNBytes(MAX_BYTES + 1);
+                if (bytes.length > MAX_BYTES) return EntityModelCatalog.EMPTY;
+                return EntityModelCatalog.parse(new String(bytes, StandardCharsets.UTF_8));
+            }
         } catch (IOException | RuntimeException unreadable) {
             return EntityModelCatalog.EMPTY;
         }

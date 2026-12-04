@@ -28,7 +28,7 @@ public final class DisplayPose {
     public static boolean normalize(float[] values, float[] out) {
         if (values.length != SIZE || out.length != SIZE) throw new IllegalArgumentException("Expected 14 transformation components");
         for (int i = 0; i < SIZE; i++) {
-            if (!Float.isFinite(values[i])) return false;
+            if (!Float.isFinite(values[i]) || i < 6 && Math.abs(values[i]) > DisplayWire.PROPERTY_LIMIT) return false;
             out[i] = values[i];
         }
         return normalizeQuaternion(out, 6) && normalizeQuaternion(out, 10);
@@ -39,7 +39,7 @@ public final class DisplayPose {
         for (int i = offset; i < offset + 4; i++) squared += (double) values[i] * values[i];
         if (squared < 1e-20) return false;
         double length = Math.sqrt(squared);
-        for (int i = offset; i < offset + 4; i++) values[i] /= (float) length;
+        for (int i = offset; i < offset + 4; i++) values[i] = (float) (values[i] / length);
         return true;
     }
 
