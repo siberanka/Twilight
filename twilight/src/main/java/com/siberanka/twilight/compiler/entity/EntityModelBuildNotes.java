@@ -32,17 +32,14 @@ public final class EntityModelBuildNotes {
             lines.add("Entity models: " + models.get("models").getAsInt() + " model(s) in the pack, " + entity
                     + " as Bedrock entity models, " + display + " in display mode"
                     + (display == 0 ? "." : ", for these reasons:"));
-            if (display > 0 && report.has("notices")) {
+            if (display > 0 && models.has("fallbacks")) {
                 int listed = 0;
-                for (JsonElement notice : report.getAsJsonArray("notices")) {
-                    String text = notice.getAsString();
-                    if (!text.contains(" stays in display mode: ")) continue;
-                    if (++listed > MAX_LISTED) {
-                        lines.add("  ... and " + (display - MAX_LISTED) + " more (build-report.json)");
-                        break;
-                    }
-                    lines.add("  " + text);
+                for (JsonElement notice : models.getAsJsonArray("fallbacks")) {
+                    if (listed == MAX_LISTED) break;
+                    lines.add("  " + notice.getAsString().replaceAll("[\\p{Cc}\\p{Zl}\\p{Zp}]+", " "));
+                    listed++;
                 }
+                if (display > listed) lines.add("  ... and " + (display - listed) + " more (build-report.json)");
             }
         } catch (IOException | RuntimeException unreadable) {
             lines.clear();

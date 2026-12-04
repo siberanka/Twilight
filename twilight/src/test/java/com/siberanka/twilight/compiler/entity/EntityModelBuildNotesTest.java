@@ -21,8 +21,9 @@ class EntityModelBuildNotesTest {
     }
 
     @Test void listsEveryModelThatStaysInDisplayModeWithItsReason() throws IOException {
-        var lines = EntityModelBuildNotes.lines(report("{\"entity_models\":{\"models\":8,\"entity\":7,\"display\":1},"
-                + "\"notices\":[\"unrelated\",\"bettermodel/blue_wizard.bbmodel stays in display mode: expression-keyframes\"]}"));
+        var lines = EntityModelBuildNotes.lines(report("{\"entity_models\":{\"models\":8,\"entity\":7,\"display\":1,"
+                + "\"fallbacks\":[\"bettermodel/blue_wizard.bbmodel stays in display mode: expression-keyframes\"]},"
+                + "\"notices\":[\"unrelated stays in display mode: misleading\"]}"));
         assertEquals(2, lines.size());
         assertTrue(lines.get(0).contains("8 model(s)") && lines.get(0).contains("7 as Bedrock entity models") && lines.get(0).contains("1 in display mode"));
         assertTrue(lines.get(1).contains("blue_wizard") && lines.get(1).contains("expression-keyframes"));
@@ -43,8 +44,18 @@ class EntityModelBuildNotesTest {
     @Test void longListsAreCut() throws IOException {
         StringBuilder notices = new StringBuilder();
         for (int i = 0; i < 25; i++) notices.append(i == 0 ? "" : ",").append("\"m").append(i).append(" stays in display mode: mesh-element\"");
-        var lines = EntityModelBuildNotes.lines(report("{\"entity_models\":{\"models\":25,\"entity\":0,\"display\":25},\"notices\":[" + notices + "]}"));
+        var lines = EntityModelBuildNotes.lines(report("{\"entity_models\":{\"models\":25,\"entity\":0,\"display\":25,\"fallbacks\":[" + notices + "]}}"));
         assertEquals(1 + 10 + 1, lines.size());
         assertTrue(lines.getLast().contains("15 more"));
+    }
+
+    @Test void unreadableSourcesCountAsDisplayModels() {
+        var sources = new java.util.LinkedHashMap<String, byte[]>();
+        sources.put("bettermodel/unreadable.bbmodel", null);
+        var result = EntityModels.build("", sources);
+        assertEquals(1, result.summary().models());
+        assertEquals(1, result.summary().display());
+        assertEquals(java.util.Map.of("unreadable", 1), result.summary().reasons());
+        assertEquals("bettermodel/unreadable.bbmodel stays in display mode: unreadable", result.summary().fallbacks().getFirst());
     }
 }

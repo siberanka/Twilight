@@ -30,7 +30,9 @@ models:
   #   entity:  like auto, and every model that stays a display model is reported as a warning.
   #   display: every bone is a display entity (works with any Geyser version).
   # Entity models need Geyser 2.11.3 or newer on this server or, behind a proxy, twilight-proxy with Geyser there.
-  # Changing it rebuilds the pack on the next start; one restart is enough.
+  # Changing it rebuilds the pack on the next start. Geyser registers new or changed entity models when it
+  # starts, so they need a restart after that build, like item changes (see geyser.restart-for-item-changes);
+  # until then those models are display models.
   render: auto
 
 sources:

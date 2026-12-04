@@ -77,6 +77,12 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     private Runnable cancelFolia;
     private volatile boolean closed;
     private boolean flushQueued;
+    private java.util.function.Predicate<EntityModelCatalog.Model> availableModels = model -> true;
+
+    public EntityModelRuntime availableModels(java.util.function.Predicate<EntityModelCatalog.Model> available) {
+        availableModels = available;
+        return this;
+    }
 
     public static boolean isFolia() {
         try {
@@ -540,9 +546,16 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             tracked.remove(t.id, t);
             return;
         }
-        EntityModelCatalog.Model definition = pick(snapshot);
+        var candidates = bridge.catalog().byKey(snapshot.key());
+        EntityModelCatalog.Model definition = preferred(candidates, snapshot.provider(), id -> true);
         if (definition == null) {
-            fallback(t, bridge.catalog().byKey(snapshot.key()).isEmpty() ? "not-converted" : "no-bedrock-definition");
+            boolean matchingProvider = candidates.stream().anyMatch(model -> fromProvider(model, snapshot.provider()));
+            fallback(t, matchingProvider ? "ambiguous-model-source" : "not-converted");
+            return;
+        }
+        if (!bridge.has(definition.id()) || !availableModels.test(definition)) {
+            t.definition = definition;
+            fallback(t, bridge.has(definition.id()) ? "model-pack-pending-or-changed" : "no-bedrock-definition");
             return;
         }
         if (snapshot.unsupported() != null) {
@@ -575,19 +588,21 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         t.last = frame;
     }
 
-    private EntityModelCatalog.Model pick(ModelSnapshot snapshot) {
-        return preferred(bridge.catalog().byKey(snapshot.key()), snapshot.provider(), bridge::has);
+    private static boolean fromProvider(EntityModelCatalog.Model model, String provider) {
+        return model.source() != null && model.source().startsWith(provider + "/");
     }
 
     /**
      * Both providers can have a model of the same name. Only use this provider's own definition.
      */
     static EntityModelCatalog.Model preferred(java.util.List<EntityModelCatalog.Model> candidates, String provider, java.util.function.Predicate<String> defined) {
+        EntityModelCatalog.Model chosen = null;
         for (EntityModelCatalog.Model m : candidates) {
-            if (!defined.test(m.id())) continue;
-            if (m.source() != null && m.source().startsWith(provider + "/")) return m;
+            if (!fromProvider(m, provider)) continue;
+            if (chosen != null) return null;
+            chosen = m;
         }
-        return null;
+        return chosen != null && defined.test(chosen.id()) ? chosen : null;
     }
 
     private void fallback(Tracked t, String reason) {
@@ -598,7 +613,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             String key = (t.definition != null ? t.definition.key()
                     : t.entity != null ? t.entity.getType().name() : t.source.provider()) + ": " + reason;
             reasons.merge(reason, 1, Integer::sum);
-            if (reported.add(key)) {
+            if (!reason.equals("model-pack-pending-or-changed") && reported.add(key)) {
                 String text = "Model " + key + ": shown in display mode.";
                 if (strict) plugin.getLogger().warning(text);
                 else plugin.getLogger().info(text);

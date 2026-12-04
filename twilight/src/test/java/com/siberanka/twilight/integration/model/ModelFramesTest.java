@@ -175,6 +175,15 @@ class ModelFramesTest {
     }
 
     @Test
+    void sameProviderAndBasenameInTwoFoldersKeepsDisplayMode() throws IOException {
+        String twin = MANIFEST.replace("twilight:m_abc", "twilight:m_def").replace("modelengine/Bear_Black", "modelengine/other/Bear_Black");
+        var both = EntityModelCatalog.parse(MANIFEST.substring(0, MANIFEST.length() - 2) + "," + twin.substring(twin.indexOf("{\"id\"")));
+        assertEquals(2, both.byKey("bear_black").size());
+        assertNull(EntityModelRuntime.preferred(both.byKey("bear_black"), "modelengine", id -> true));
+        assertNull(EntityModelRuntime.preferred(both.byKey("bear_black"), "modelengine", id -> id.equals("twilight:m_abc")));
+    }
+
+    @Test
     void aProxyThatNeverSaidItShowsModelsKeepsEveryModelInDisplayMode() throws IOException {
         // twilight-proxy with bedrock.entity-models: false never sends its ready ids, so no model is "defined" for the sink.
         var catalog = EntityModelCatalog.parse(MANIFEST);
@@ -182,6 +191,18 @@ class ModelFramesTest {
         assertNull(EntityModelRuntime.preferred(catalog.byKey("bear_black"), "modelengine", sink::has), "no definition: display mode");
         sink.ready(new com.siberanka.twilight.protocol.PackChannel.ModelReady(1, true, java.util.List.of("twilight:m_abc")));
         assertNotNull(EntityModelRuntime.preferred(catalog.byKey("bear_black"), "modelengine", sink::has), "a proxy that opts in shows it");
+    }
+
+    @Test
+    void aProxyBackendCanPublishItsFirstModelWithoutRecreatingTheSink() throws IOException {
+        var sink = new ProxyModelSink(EntityModelCatalog.EMPTY, body -> true, () -> 1_000_000L);
+        assertTrue(sink.catalog().isEmpty());
+        sink.published(EntityModelCatalog.parse(MANIFEST));
+        assertNull(EntityModelRuntime.preferred(sink.catalog().byKey("bear_black"), "modelengine", sink::has));
+        sink.ready(new com.siberanka.twilight.protocol.PackChannel.ModelReady(1, true, java.util.List.of("twilight:m_abc")));
+        assertNotNull(EntityModelRuntime.preferred(sink.catalog().byKey("bear_black"), "modelengine", sink::has));
+        sink.published(EntityModelCatalog.EMPTY);
+        assertNull(EntityModelRuntime.preferred(sink.catalog().byKey("bear_black"), "modelengine", sink::has));
     }
 
     public interface Registry { String remove(String name); String remove(Integer id); }

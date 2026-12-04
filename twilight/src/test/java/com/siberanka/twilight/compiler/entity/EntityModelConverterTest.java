@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -50,6 +51,38 @@ class EntityModelConverterTest {
         assertEquals(original.id(), EntityModelConverter.convert("", "modelengine/test.bbmodel", source).id());
         assertNotEquals(original.id(), changed.id());
         assertTrue(original.id().matches("twilight:m_[0-9a-f]{32}"));
+    }
+
+    @Test
+    void registrationFollowsThePublishedBuildWhenAModelChangesOrBecomesCorrupt(@TempDir java.nio.file.Path dir) throws Exception {
+        String key = "modelengine/test.bbmodel";
+        byte[] original = simple().bytes();
+        byte[] changed = new String(original, StandardCharsets.UTF_8).replace("0.5", "0.75").getBytes(StandardCharsets.UTF_8);
+        var before = EntityModels.build("", Map.of(key, original));
+        var after = EntityModels.build("", Map.of(key, changed));
+        var corrupt = EntityModels.build("", Map.of(key, new byte[]{1}));
+        var registered = published(dir.resolve("startup.zip"), before);
+        var served = published(dir.resolve("next.zip"), after);
+        var failed = published(dir.resolve("corrupt.zip"), corrupt);
+        var old = registered.byKey("test").getFirst();
+        assertTrue(registered.supports(old));
+        assertFalse(served.supports(old));
+        assertEquals(1, served.missingFrom(registered, registered.models().keySet()));
+        assertFalse(failed.supports(old));
+        assertEquals(java.util.Set.of(key), failed.listedSources());
+        assertTrue(published(dir.resolve("deleted.zip"), EntityModels.build("", Map.of())).listedSources().isEmpty());
+    }
+
+    private static com.siberanka.twilight.integration.model.EntityModelCatalog published(java.nio.file.Path path,
+            EntityModels.Output output) throws java.io.IOException {
+        try (var zip = new java.util.zip.ZipOutputStream(java.nio.file.Files.newOutputStream(path))) {
+            for (var file : output.files().entrySet()) {
+                zip.putNextEntry(new java.util.zip.ZipEntry(file.getKey()));
+                zip.write(file.getValue());
+                zip.closeEntry();
+            }
+        }
+        return com.siberanka.twilight.integration.model.EntityModelCatalog.read(path);
     }
 
     @Test

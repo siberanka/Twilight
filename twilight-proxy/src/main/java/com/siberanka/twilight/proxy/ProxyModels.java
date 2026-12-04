@@ -187,7 +187,7 @@ final class ProxyModels implements AutoCloseable {
     // ---- sessions ----
 
     private final class SessionScope implements EntityModelBridge.Scoping {
-        private final Map<Path, Set<String>> ids = new ConcurrentHashMap<>();
+        private final Map<Path, EntityModelCatalog> sessionCatalogs = new ConcurrentHashMap<>();
 
         @Override public String scope(GeyserConnection connection) {
             UUID player = connection.javaUuid();
@@ -196,21 +196,20 @@ final class ProxyModels implements AutoCloseable {
         }
 
         @Override public boolean usable(GeyserConnection connection, String modelId) {
-            return sessionIds(connection).contains(modelId);
+            return sessionCatalog(connection).supports(bridge.catalog().byId(modelId));
         }
 
-        Set<String> sessionIds(GeyserConnection connection) {
+        EntityModelCatalog sessionCatalog(GeyserConnection connection) {
             String xuid = connection.xuid();
-            if (xuid == null || xuid.isEmpty()) return Set.of();
+            if (xuid == null || xuid.isEmpty()) return EntityModelCatalog.EMPTY;
             Optional<Path> pack = host.sessionPack(xuid);
-            if (pack.isEmpty()) return Set.of();
-            Set<String> known = ids.get(pack.get());
-            if (known == null) {
-                known = Set.copyOf(catalog(pack.get()).models().keySet());
-                if (ids.size() >= MAX_CATALOGS) ids.clear();
-                ids.put(pack.get(), known);
-            }
-            return known;
+            if (pack.isEmpty()) return EntityModelCatalog.EMPTY;
+            EntityModelCatalog known = sessionCatalogs.get(pack.get());
+            if (known != null) return known;
+            EntityModelCatalog read = catalog(pack.get());
+            if (sessionCatalogs.size() >= MAX_CATALOGS) sessionCatalogs.clear();
+            sessionCatalogs.put(pack.get(), read);
+            return read;
         }
     }
 
@@ -344,19 +343,24 @@ final class ProxyModels implements AutoCloseable {
     }
 
     private boolean hasModels(GeyserConnection connection) {
-        Set<String> own = sessions.sessionIds(connection);
-        if (own.isEmpty()) return false;
-        Set<String> defined = bridge.definedIds();
-        for (String id : own) if (defined.contains(id)) return true;
+        var offered = sessions.sessionCatalog(connection);
+        for (String id : bridge.definedIds()) if (offered.supports(bridge.catalog().byId(id))) return true;
         return false;
+    }
+
+    static Set<String> compatibleIds(EntityModelCatalog offered, EntityModelCatalog registered, Set<String> defined) {
+        Set<String> ids = new TreeSet<>();
+        for (String id : defined) {
+            if (offered.supports(registered.byId(id))) ids.add(id);
+        }
+        return ids;
     }
 
     private void sendReady(String server, List<PackChannel.Key> keys, long now) {
         if (keys.isEmpty()) return;
         Optional<Path> pack = host.pack(server);
         if (pack.isEmpty()) return;
-        Set<String> ids = new TreeSet<>(catalog(pack.get()).models().keySet());
-        ids.retainAll(bridge.definedIds());
+        Set<String> ids = compatibleIds(catalog(pack.get()), bridge.catalog(), bridge.definedIds());
         String text = ids.toString();
         Sent last = readySent.get(server);
         if (last != null && last.what.equals(text) && now - last.time < READY_REFRESH_MILLIS) return;

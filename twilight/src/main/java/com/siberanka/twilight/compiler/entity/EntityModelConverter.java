@@ -711,6 +711,10 @@ public final class EntityModelConverter {
         }
     }
 
+    static Result unreadable(String namespace, String source) {
+        return fallback("twilight:m_" + hash(namespace + "\n" + source), source, "unreadable", List.of());
+    }
+
     private static Result fallback(String id, String source, String reason, List<String> notices) {
         JsonObject manifest = new JsonObject();
         manifest.addProperty("id", id);

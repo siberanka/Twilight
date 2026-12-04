@@ -20,7 +20,7 @@ public final class EntityModels {
     public static final String MANIFEST = "twilight/entity-models.json";
 
     public record Summary(int models, int entity, int display, Map<String, Integer> reasons, int bones, int animations,
-                          long bytes, List<String> notices) {
+                          long bytes, List<String> notices, List<String> fallbacks) {
         public String line() {
             return models + " models: " + entity + " as entity models, " + display + " stay in display mode"
                     + (reasons.isEmpty() ? "" : " (" + reasons + ")");
@@ -31,16 +31,19 @@ public final class EntityModels {
 
     private EntityModels() {}
 
-    /** @param sources model key (provider and path, for example {@code modelengine/dragon.bbmodel}) -> bbmodel bytes */
+    /** @param sources model key (provider and path) to bbmodel bytes, or null for a source that could not be read */
     public static Output build(String namespace, Map<String, byte[]> sources) {
         Map<String, byte[]> files = new LinkedHashMap<>();
         JsonArray models = new JsonArray();
         Map<String, Integer> reasons = new TreeMap<>();
         List<String> notices = new ArrayList<>();
+        List<String> fallbacks = new ArrayList<>();
         int entity = 0, display = 0, bones = 0, animations = 0;
         long bytes = 0;
         for (Map.Entry<String, byte[]> source : new TreeMap<>(sources).entrySet()) {
-            EntityModelConverter.Result result = EntityModelConverter.convert(namespace, source.getKey(), source.getValue());
+            EntityModelConverter.Result result = source.getValue() == null
+                    ? EntityModelConverter.unreadable(namespace, source.getKey())
+                    : EntityModelConverter.convert(namespace, source.getKey(), source.getValue());
             models.add(result.manifest());
             if (result.entity()) {
                 entity++;
@@ -53,7 +56,9 @@ public final class EntityModels {
             } else {
                 display++;
                 reasons.merge(result.reason(), 1, Integer::sum);
-                notices.add(source.getKey() + " stays in display mode: " + result.reason());
+                String message = source.getKey() + " stays in display mode: " + result.reason();
+                fallbacks.add(message);
+                notices.add(message);
             }
         }
         JsonObject manifest = new JsonObject();
@@ -61,6 +66,7 @@ public final class EntityModels {
         manifest.addProperty("namespace", namespace);
         manifest.add("models", models);
         files.put(MANIFEST, EntityModelConverter.JSON.toJson(manifest).getBytes(StandardCharsets.UTF_8));
-        return new Output(files, manifest, new Summary(sources.size(), entity, display, reasons, bones, animations, bytes, notices));
+        return new Output(files, manifest, new Summary(sources.size(), entity, display, reasons, bones, animations, bytes,
+                notices, fallbacks));
     }
 }

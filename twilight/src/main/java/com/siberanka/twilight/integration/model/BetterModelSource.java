@@ -39,6 +39,7 @@ public final class BetterModelSource implements ModelSource {
 
     BetterModelSource(Plugin plugin) {
         this.plugin = plugin;
+        if (plugin == null) return;
         try {
             loader = plugin.getClass().getClassLoader();
             Class<?> api = Class.forName("kr.toxicity.model.api.BetterModel", false, loader);
@@ -66,25 +67,31 @@ public final class BetterModelSource implements ModelSource {
     }
 
     /** The live trackers of an entity: the registry's, else the one its create event announced. */
-    private List<Object> liveTrackers(UUID uuid) {
+    private List<Object> liveTrackers(Entity entity) {
+        UUID uuid = entity.getUniqueId();
+        Object announced = created.get(uuid);
         List<Object> live = new ArrayList<>();
         Object registry = registry(uuid);
         if (registry != null && !Reflect.bool(Reflect.call(registry, "isClosed")) && Reflect.call(registry, "trackers") instanceof Collection<?> trackers) {
-            for (Object t : trackers) if (!Reflect.bool(Reflect.call(t, "isClosed"))) live.add(t);
+            for (Object t : trackers) if (currentCarrier(t, entity)) live.add(t);
         }
-        if (live.isEmpty()) {
-            Object announced = created.get(uuid);
-            if (announced != null) {
-                if (Reflect.bool(Reflect.call(announced, "isClosed"))) created.remove(uuid, announced);
-                else live.add(announced);
-            }
-        } else created.remove(uuid);
+        if (announced != null) {
+            if (!currentCarrier(announced, entity) || live.stream().anyMatch(t -> t == announced)) {
+                created.remove(uuid, announced);
+            } else if (live.isEmpty()) live.add(announced);
+        }
         return live;
+    }
+
+    static boolean currentCarrier(Object tracker, Entity entity) {
+        if (Reflect.bool(Reflect.call(tracker, "isClosed"))) return false;
+        Entity carrier = bukkitEntity(Reflect.call(tracker, "sourceEntity"));
+        return carrier == null || carrier == entity;
     }
 
     @Override public ModelSnapshot snapshot(Entity entity) {
         if (!available() || entity == null) return null;
-        List<Object> live = liveTrackers(entity.getUniqueId());
+        List<Object> live = liveTrackers(entity);
         if (live.isEmpty()) return null;
         return read(live.get(0), entity, live.size() > 1 ? "multiple-models" : null);
     }
@@ -119,21 +126,16 @@ public final class BetterModelSource implements ModelSource {
         Object scaler = Reflect.call(tracker, "scaler");
         float scale = Reflect.number(Reflect.call(scaler, "scale", tracker), 1f);
         Object source = Reflect.call(tracker, "sourceEntity");
-        float pitch = 0, head = 0, body = 0;
-        if (source != null) {
-            pitch = Reflect.number(Reflect.call(source, "pitch"), 0f);
-            body = Reflect.number(Reflect.call(source, "bodyYaw"), carrier.getLocation().getYaw());
-            head = Reflect.number(Reflect.call(source, "headYaw"), body);
-        } else {
-            body = carrier.getLocation().getYaw();
-            head = body;
-        }
+        float carrierYaw = carrier.getLocation().getYaw();
+        float pitch = Reflect.number(Reflect.call(source, "pitch"), 0f);
+        float body = Reflect.number(Reflect.call(source, "bodyYaw"), carrierYaw);
         // The model turns with BetterModel's own rotation when it has one (its body rotator smooths the entity's yaw).
         Object rotation = Reflect.call(tracker, "rotation");
         if (Reflect.call(rotation, "y") instanceof Number y && Float.isFinite(y.floatValue())) body = y.floatValue();
+        float head = Reflect.number(Reflect.call(source, "headYaw"), body);
         var box = carrier.getBoundingBox();
         return new Snapshot(key.toLowerCase(Locale.ROOT), scale, (float) box.getWidthX(), (float) box.getHeight(), visible, tint,
-                List.copyOf(running), ModelFrames.wrap(head - body), pitch, body, carrier.getLocation().getYaw(), carrier.getUniqueId(), carrier.getEntityId(),
+                List.copyOf(running), ModelFrames.wrap(head - body), pitch, body, carrierYaw, carrier.getUniqueId(), carrier.getEntityId(),
                 Set.copyOf(ids), unsupported);
     }
 
@@ -175,7 +177,7 @@ public final class BetterModelSource implements ModelSource {
     /** What the API says about an entity (diagnostics). */
     public String probe(Entity entity) {
         if (!available()) return "unavailable";
-        return "trackers=" + liveTrackers(entity.getUniqueId()).size();
+        return "trackers=" + liveTrackers(entity).size();
     }
 
     @Override public void resend(Entity entity, UUID viewer) {
@@ -245,7 +247,7 @@ public final class BetterModelSource implements ModelSource {
                     // The wrapper knows its Bukkit entity; a lookup by id is only allowed on the main thread (BetterModel fires these
                     // events from its workers and from Geyser's connection threads, where the lookup is refused).
                     Entity carrier = bukkitEntity(source);
-                    if (carrier == null && Bukkit.isPrimaryThread()) carrier = Bukkit.getEntity(uuid);
+                    if (carrier == null && !EntityModelRuntime.isFolia() && Bukkit.isPrimaryThread()) carrier = Bukkit.getEntity(uuid);
                     if (carrier != null) consumer.accept(carrier);
                 } catch (RuntimeException failure) {
                     owner.getLogger().fine("BetterModel event ignored: " + failure);

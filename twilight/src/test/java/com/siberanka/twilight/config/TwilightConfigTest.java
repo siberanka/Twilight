@@ -1,7 +1,11 @@
 package com.siberanka.twilight.config;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -61,5 +65,26 @@ class TwilightConfigTest {
         assertEquals("entity", TwilightConfig.read(yaml, java.nio.file.Path.of(".")).modelsRender());
         assertEquals("entity", shortForm.withModelsRender("entity").withStrict(false).modelsRender(), "other copies keep it");
         assertEquals("entity", shortForm.withModelsRender("entity").withAnimatedTextures("off").modelsRender());
+    }
+
+    @Test
+    void newConfigUsesAutoAndUpgradesKeepTheExistingEffectiveMode(@TempDir Path dir) throws Exception {
+        String bundled;
+        try (var resource = getClass().getResourceAsStream("/config.yml")) {
+            bundled = new String(java.util.Objects.requireNonNull(resource).readAllBytes(), StandardCharsets.UTF_8);
+        }
+        var fresh = new org.bukkit.configuration.file.YamlConfiguration();
+        fresh.loadFromString(bundled);
+        assertEquals("auto", TwilightConfig.read(fresh, dir).modelsRender());
+        for (String value : List.of("", "display", "entity", "auto")) {
+            Path folder = Files.createDirectory(dir.resolve("upgrade-" + value));
+            Path file = folder.resolve("config.yml");
+            Files.writeString(file, value.isEmpty() ? "generation:\n  animated-textures: off\n" : "models:\n  render: " + value + "\n");
+            var result = com.siberanka.twilight.settings.ConfigMaintenance.run(file, BackendConfigCheck.upgradeDefaults(bundled),
+                    new BackendConfigCheck(dir), BackendConfigCheck.FREE_FORM, ignored -> {}, ignored -> {}, java.time.LocalDateTime.now());
+            assertNull(result.skipped());
+            var upgraded = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file.toFile());
+            assertEquals(value.isEmpty() ? "display" : value, upgraded.getString("models.render"));
+        }
     }
 }
