@@ -611,9 +611,9 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         for (Key key : batch.restores()) restore(session, viewer, scope, key);
         if (closed || scope == null) return;
         batch.visitFrames(key -> reconcileKey(session, viewer, scope, key), () -> {
-            for (Entity entity : session.getEntityCache().getEntitiesUnsafe().values()) {
-                if (entity.uuid() != null) reconcileFrame(session, viewer, new Key(scope, entity.uuid()), entity);
-            }
+            // Geyser's entity map has a relocated fastutil type in its signature (NoSuchMethodError on every shaded
+            // platform jar): walk the marked models and look each entity up by its Java id instead.
+            for (Key key : marked.keySet()) reconcileKey(session, viewer, scope, key);
             Entity self = session.getPlayerEntity();
             if (self != null && self.uuid() != null) reconcileFrame(session, viewer, new Key(scope, self.uuid()), self);
         });
