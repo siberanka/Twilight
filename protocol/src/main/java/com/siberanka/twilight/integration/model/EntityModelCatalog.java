@@ -28,6 +28,19 @@ import java.util.zip.ZipFile;
 public final class EntityModelCatalog {
     public static final String MANIFEST = "twilight/entity-models.json";
     static final int MAX_CHARS = 16 << 20, MAX_MODELS = 4096, MAX_BONES = 4096, MAX_ANIMATIONS = 1024, MAX_PROPERTIES = 64;
+    /**
+     * How many models of this catalog have no usable Bedrock entity: Geyser defines entities once, when it starts, so a model
+     * that is new or whose properties changed since {@code registered} was read needs a restart.
+     */
+    public int missingFrom(EntityModelCatalog registered, java.util.Set<String> definedIds) {
+        int missing = 0;
+        for (Model model : byId.values()) {
+            Model known = registered.byId.get(model.id());
+            if (!definedIds.contains(model.id()) || known == null || !known.properties().equals(model.properties())) missing++;
+        }
+        return missing;
+    }
+
     public static final EntityModelCatalog EMPTY = new EntityModelCatalog(Map.of(), Map.of());
     private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
     private static final Pattern TAG = Pattern.compile("^(hi|h|p|sp|tag|mtag|ptag|g|l|b|ob|ih|ir|il|seg|segf|tl|tlf)(\\[[^\\]]*\\])?_");

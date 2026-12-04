@@ -1357,12 +1357,19 @@ public final class TwilightPlugin extends JavaPlugin {
     static final String UPDATE_PERMISSION = "twilight.update";
     private volatile long restartPendingSince;
     private volatile boolean restarting;
+    private volatile boolean restartForItems, restartForModels;
 
     /**
      * Geyser registers custom items only when the server starts. Tells the console and players with twilight.admin,
      * and with {@code geyser.restart-for-item-changes: when-empty} restarts the server once nobody is online.
      */
     private void pendRestart() {
+        pendRestart(true, false);
+    }
+
+    private void pendRestart(boolean items, boolean models) {
+        if (items) restartForItems = true;
+        if (models) restartForModels = true;
         boolean first = restartPendingSince == 0;
         if (first) restartPendingSince = System.currentTimeMillis();
         boolean automatic = restartWhenEmpty();
@@ -1380,7 +1387,9 @@ public final class TwilightPlugin extends JavaPlugin {
     }
 
     private String restartNotice() {
-        return "Bedrock custom items changed. Restart the server so Geyser shows them"
+        String what = restartForItems && restartForModels ? "Bedrock custom items and entity models changed"
+                : restartForModels ? "Bedrock entity models changed" : "Bedrock custom items changed";
+        return what + ". Restart the server so Geyser shows them"
                 + (restartWhenEmpty() ? "; it restarts by itself once nobody is online." : ".");
     }
 
@@ -1405,6 +1414,23 @@ public final class TwilightPlugin extends JavaPlugin {
                         .clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(release.page()))));
     }
 
+    /**
+     * How many models of the pack just deployed have no Bedrock entity in the running Geyser (Geyser defines entities only
+     * when it starts). Zero in display mode, without a local Geyser, or when everything is registered already.
+     */
+    private int pendingEntityModels() {
+        if (config.modelsRender().equals("display") || getServer().getPluginManager().getPlugin("Geyser-Spigot") == null
+                || com.siberanka.twilight.integration.model.EntityModelRuntime.isFolia()) return 0;
+        try {
+            var next = com.siberanka.twilight.integration.model.EntityModelCatalog.read(servedPack());
+            var bridge = entityModelBridge;
+            return next.missingFrom(bridge == null ? com.siberanka.twilight.integration.model.EntityModelCatalog.EMPTY : bridge.catalog(),
+                    bridge == null ? java.util.Set.of() : bridge.definedIds());
+        } catch (java.io.IOException | RuntimeException | LinkageError failure) {
+            return 0;
+        }
+    }
+
     private void reloadGeyser(OperationLog operationLog, DeploymentResult deploymentResult) throws Exception {
         var live = livePacks;
         if (live != null && deploymentResult.success()) {
@@ -1413,9 +1439,11 @@ public final class TwilightPlugin extends JavaPlugin {
             if (languageBridge != null) languageBridge.refresh();
             operationLog.info("live-pack", "Bedrock players get the new pack when they join");
         }
-        if (deploymentResult.restartRequired()) {
-            operationLog.warn("geyser-restart-required", deploymentResult.message());
-            pendRestart();
+        int models = pendingEntityModels();
+        if (deploymentResult.restartRequired() || models > 0) {
+            operationLog.warn("geyser-restart-required", deploymentResult.restartRequired() ? deploymentResult.message()
+                    : "The new pack has " + models + " entity model(s) Geyser has not registered; a restart registers them.");
+            pendRestart(deploymentResult.restartRequired(), models > 0);
             return;
         }
         if (!config.reloadAfterDeploy()) {
