@@ -29,8 +29,17 @@ On Folia 1.21.11 with Geyser-Spigot 2.12.1 and ViaVersion (required by that Geys
 Bedrock tests covered BetterModel 3.3.0 entity rendering, animation, near and far viewing, reloads, melee
 and bows. ModelEngine R4.1.0 tests covered entity rendering, animation, tint, reload, hits and right clicks.
 ModelEngine R4.1.0 can log `main thread check` errors from its own save cache on Folia. See the
-[changelog](CHANGELOG.md#102), [model setup](WIKI.md#entity-models) and
+[changelog](CHANGELOG.md), [model setup](WIKI.md#entity-models) and
 [compatibility matrix](docs/COMPATIBILITY.md).
+
+Update both JARs to the same version and restart once after the first build.
+
+The [JARs and SHA-256 files](artifacts/) were built locally under siberanka using Java 25; 739 tests
+across 111 suites passed. Both JARs carry `LICENSE` and `NOTICE` in `META-INF`. No hosted CI was run.
+
+Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom content enabled;
+for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer.
+The runtime bridges target Geyser 2.11.3, 2.12.0 and 2.12.1; other Geyser core versions require validation.
 
 ---
 
@@ -517,8 +526,18 @@ Folia 1.21.11 üzerinde Geyser-Spigot 2.12.1 ve ViaVersion (bu Geyser sürümün
 yapılan Bedrock testleri, BetterModel 3.3.0 için varlık çizimini, animasyonu, yakın ve uzak mesafeden görünümü,
 yeniden yüklemeyi, yakın dövüşü ve yayı kapsadı. ModelEngine R4.1.0 için varlık çizimi, animasyon, renk tonu,
 yeniden yükleme, vuruşlar ve sağ tıklama kontrol edildi. ModelEngine R4.1.0, Folia'da kendi kayıt önbelleğinden
-`main thread check` hataları yazabilir. [Değişiklik günlüğüne](CHANGELOG.md#102-1),
+`main thread check` hataları yazabilir. [Değişiklik günlüğüne](CHANGELOG.md#türkçe),
 [model kurulumuna](WIKI.md#varlık-modelleri) ve [uyumluluk tablosuna](docs/COMPATIBILITY.md#türkçe) bakın.
+
+İki JAR'ı da aynı sürüme güncelleyin ve ilk derlemeden sonra bir kez yeniden başlatın.
+
+[JAR'lar ve SHA-256 dosyaları](artifacts/) siberanka adına Java 25 ile yerelde derlendi; 111 paketteki
+739 test geçti. İki JAR da `META-INF` içinde `LICENSE` ve `NOTICE` taşır. Barındırılan CI çalıştırılmadı.
+
+Çalışma zamanı gereksinimleri: Java 21+, Paper/Folia/Spigot 1.21.4+, özel içeriği açık Geyser; twilight-proxy
+için proxy'de Geyser bulunan Velocity veya BungeeCord. Varlık modelleri Geyser 2.11.3 veya daha yenisini ister.
+Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0 ve 2.12.1'i hedefler; diğer Geyser çekirdek sürümleri doğrulama
+gerektirir.
 
 ---
 

@@ -16,4 +16,3 @@ dependencyResolutionManagement {
 rootProject.name = "twilight-parent"
 include(":twilight")
 include(":twilight-proxy")
-include(":w6-spike")

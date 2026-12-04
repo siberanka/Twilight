@@ -1,4 +1,4 @@
-# Twilight 1.0.2-pre.1 prerelease build
+# Twilight 1.0.2 release build
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -8,7 +8,7 @@
 
 Built locally by siberanka using Java 25.0.2 and Gradle 9.6.0, with
 `:twilight:build :twilight-proxy:build --offline --no-daemon --no-configuration-cache`.
-493 tests across 78 suites passed. No hosted CI was used.
+739 tests across 111 suites passed. No hosted CI was used.
 
 The corresponding source is in this commit under `twilight/`, `twilight-proxy/` and `protocol/`, with build files
 at the repository root. Licensed under the [Twilight License](../LICENSE) (the PolyForm Noncommercial
@@ -18,14 +18,14 @@ selling it is not permitted, and copied or adapted parts must credit Twilight ([
 Read the [release notes](../RELEASE_NOTES.md), the [wiki](../WIKI.md) and the
 [status and compatibility](../README.md#status-and-compatibility) summary before deployment.
 Install the same version of both JARs and restart once after the first build.
-1.0.2-pre.1 plays animated textures on Bedrock and detects and resolves conflicts with other Bedrock content
-tools. The stable release is 1.0.1 (see the releases page).
+1.0.2 is the stable release: it renders ModelEngine and BetterModel models as Bedrock entities (also through
+twilight-proxy), supports Folia, plays animated textures and resolves conflicts with other Bedrock content tools.
 
 ---
 
 ## Türkçe
 
-### Twilight 1.0.2-pre.1 ön sürüm derlemesi
+### Twilight 1.0.2 sürüm derlemesi
 
 [Twilight.jar indir](Twilight.jar?raw=true) | [SHA-256](Twilight.jar.sha256) (arka uç sunucuları)
 
@@ -33,7 +33,7 @@ tools. The stable release is 1.0.1 (see the releases page).
 
 siberanka tarafından Java 25.0.2 ve Gradle 9.6.0 ile yerel olarak
 `:twilight:build :twilight-proxy:build --offline --no-daemon --no-configuration-cache`
-komutuyla derlendi. 78 paketteki 493 test geçti. Barındırılan CI kullanılmadı.
+komutuyla derlendi. 111 paketteki 739 test geçti. Barındırılan CI kullanılmadı.
 
 İlgili kaynak kod bu commit içinde `twilight/`, `twilight-proxy/` ve `protocol/` altında, derleme
 dosyaları depo kökündedir. [Twilight License](../LICENSE) ile (ek koşullarla birlikte PolyForm
@@ -44,5 +44,5 @@ satılması yasaktır ve kopyalanan veya uyarlanan parçalar Twilight'ı kaynak 
 Dağıtımdan önce [sürüm notlarını](../RELEASE_NOTES.md), [wiki'yi](../WIKI.md) ve
 [durum ve uyumluluk](../README.md#durum-ve-uyumluluk) özetini okuyun. İki JAR'ın aynı sürümünü
 kurun ve ilk derlemeden sonra bir kez yeniden başlatın.
-1.0.2-pre.1, animasyonlu dokuları Bedrock'ta oynatır ve diğer Bedrock içerik araçlarıyla çakışmaları algılayıp
-çözer. Kararlı sürüm 1.0.1'dir (sürümler sayfasına bakın).
+1.0.2 kararlı sürümdür: ModelEngine ve BetterModel modellerini Bedrock varlıkları olarak çizer (twilight-proxy
+üzerinden de), Folia'yı destekler, animasyonlu dokuları oynatır ve diğer Bedrock içerik araçlarıyla çakışmaları çözer.

@@ -4,7 +4,7 @@
 
 All notable changes in Twilight are documented here.
 
-## 1.0.2
+## 1.0.2 - 2026-12-04
 
 ### Highlights
 
@@ -321,7 +321,7 @@ First public beta of Twilight and twilight-proxy.
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
 
-#### 1.0.2
+#### 1.0.2 - 2026-12-04
 
 ##### Öne çıkanlar
 
