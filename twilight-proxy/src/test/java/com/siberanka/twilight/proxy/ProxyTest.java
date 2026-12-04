@@ -244,6 +244,27 @@ class ProxyTest {
     }
 
     @Test
+    void checksActualManifestSizeIndependentlyOfTheZipHeader() throws Exception {
+        Path small = zip("declared-large.mcpack", "manifest.json", "{}");
+        declareManifestSize(small, 2 << 20);
+        assertEquals(Files.size(small), PackFiles.inspect(small, 1 << 20).size());
+
+        Path large = zip("declared-small.mcpack", "manifest.json", " ".repeat((1 << 20) + 1));
+        declareManifestSize(large, 1);
+        var failure = assertThrows(IOException.class, () -> PackFiles.inspect(large, 1 << 20));
+        assertTrue(failure.getMessage().contains("oversized manifest.json"));
+    }
+
+    /** The fixture has one central directory record and no ZIP comment. */
+    private static void declareManifestSize(Path file, int size) throws IOException {
+        byte[] bytes = Files.readAllBytes(file);
+        var zip = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int central = zip.getInt(bytes.length - 22 + 16);
+        zip.putInt(central + 24, size);
+        Files.write(file, bytes);
+    }
+
+    @Test
     void signedMessagesRejectTamperingWrongKeysAndOldTimestamps() {
         long now = System.currentTimeMillis();
         byte[] sha = new byte[32];

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -19,6 +20,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 public final class ResourceIndex implements AutoCloseable {
+    static final int MAX_ARCHIVE_ENTRY_BYTES = 128 * 1024 * 1024;
     private final Map<String, Asset> assets;
     private final Map<String, List<Asset>> alternatives;
     private final List<ZipFile> archives;
@@ -86,31 +88,53 @@ public final class ResourceIndex implements AutoCloseable {
                                      Map<String, List<Asset>> alternatives, TwilightConfig config, PackFormatSupplier packFormat) throws IOException {
             Map<String, Asset> collected = new LinkedHashMap<>();
             if (zip.size() > config.maximumArchiveEntries()) throw new IOException("Archive entry limit exceeded: " + source.path());
+        var seen = new HashSet<String>();
+        byte[] buffer = new byte[65_536];
             long expandedBytes = 0;
             var entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 if (entry.isDirectory()) continue;
-                String original = ContentInspector.safeEntry(entry.getName(), source.path());
-                String logical = logicalPath(original);
-                if (logical == null && !original.endsWith("pack.mcmeta")) continue;
+                String name = entry.getName();
+                String original = ContentInspector.safeEntry(name, source.path());
                 // Some packers write the same name twice. Like the Java client, read the entry the archive
                 // resolves for that name, once, and account for that entry's size.
-                if (collected.containsKey(original)) continue;
-                ZipEntry resolved = zip.getEntry(entry.getName());
-                if (resolved == null) resolved = entry;
-                long size = resolved.getSize();
-                if (size < 0) throw new IOException("Archive entry has unknown expanded size: " + original);
-                expandedBytes = Math.addExact(expandedBytes, size);
-                if (expandedBytes > config.maximumSourceBytes()) throw new IOException("Expanded archive exceeds size limit: " + source.path());
-                String name = entry.getName();
+                if (!seen.add(name)) continue;
+                String logical = logicalPath(original);
+                // Entries Twilight never reads (sounds, other files) are not decompressed or counted.
+                if ((logical == null && !original.endsWith("pack.mcmeta")) || collected.containsKey(original)) continue;
+                long size;
+                try (InputStream input = zip.getInputStream(zip.getEntry(name))) {
+                    size = measureEntry(input, buffer, config.maximumSourceBytes() - expandedBytes, source.path(), name);
+                }
+                expandedBytes += size;
                 collected.put(original, new Asset(source, logical, size, () -> {
                     ZipEntry selected = zip.getEntry(name);
                     if (selected == null) throw new IOException("Archive entry disappeared: " + name);
-                    try (InputStream input = zip.getInputStream(selected)) { return readLimited(input, size, original); }
+                    try (InputStream input = zip.getInputStream(selected)) {
+                        byte[] bytes = input.readNBytes((int) size + 1);
+                        if (bytes.length != size) throw new IOException("Source archive changed while reading " + name
+                                + " in " + source.path() + "; retry the build after the archive has finished writing");
+                        return bytes;
+                    }
                 }));
             }
             selectLayers(collected, target, alternatives, packFormat, source.kind());
+    }
+
+    /** Validate the archive before handing any asset to a caller that might skip unreadable input. */
+    static long measureEntry(InputStream input, byte[] buffer, long remaining, Path archive, String name) throws IOException {
+        long limit = Math.min(remaining, MAX_ARCHIVE_ENTRY_BYTES);
+        long size = 0;
+        while (size <= limit) {
+            int read = input.read(buffer, 0, (int) Math.min(buffer.length, limit - size + 1));
+            if (read < 0) return size;
+            size += read;
+        }
+        if (size > remaining) throw new IOException("Expanded archive exceeds size limit: " + archive
+                + ". Raise generation.maximum-source-bytes to allow a larger archive.");
+        throw new IOException("Entry " + name + " in " + archive
+                + " exceeds the 128 MiB expanded entry limit. Split or reduce the entry.");
     }
 
     private static void indexDirectory(ContentSource source, Map<String, Asset> target,

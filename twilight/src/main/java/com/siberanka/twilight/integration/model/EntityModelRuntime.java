@@ -42,6 +42,8 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         long tick;
         UUID carrier;
         int carrierId;
+        ModelWire.Target base;
+        List<ModelWire.Target> pivots = List.of();
 
         Tracked(Entity entity, ModelSource source) {
             this.id = entity.getUniqueId();
@@ -255,7 +257,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
                 if (!current(source)) return;
                 events++;
                 discover(entity, source, true);
-                if (!folia) publishBeforeTracking(tracked.get(entity.getUniqueId()));
+                publishBeforeTracking(tracked.get(entity.getUniqueId()));
             });
             // ModelEngine fires AddModelEvent before it commits the new model.
             if (!(source instanceof ModelEngineSource)) discover.run();
@@ -306,7 +308,9 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     private void scan() {
         if (sources.values().stream().noneMatch(ModelSource::available)) return;
         if (sources.get("modelengine") instanceof ModelEngineSource engine) {
-            engine.locations(model -> trackLocation(engine, model));
+            engine.models(entity -> owned(entity, () -> {
+                if (!closed && current(engine)) probe(entity);
+            }), model -> trackLocation(engine, model));
         }
         if (folia) Folia.scan(this);
         else scanLoaded(Bukkit.getWorlds());
@@ -413,7 +417,12 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         // A model can move while its callback is queued. The next tick routes to its new location.
         Location current = location.get();
         if (current == null || !owns.test(current)) return;
-        ModelSnapshot snapshot = readSnapshot(read);
+        ModelSnapshot snapshot;
+        try {
+            snapshot = read.get();
+        } catch (RuntimeException transientRead) {
+            return;
+        }
         current = location.get();
         if (current != null && owns.test(current)) publish.accept(snapshot);
     }
@@ -429,7 +438,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         for (Entity e : event.getEntities()) {
             owned(e, () -> {
                 probe(e);
-                if (!folia) publishBeforeTracking(tracked.get(e.getUniqueId()));
+                publishBeforeTracking(tracked.get(e.getUniqueId()));
             });
         }
     }
@@ -529,7 +538,18 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
 
     /** Reads the model once and applies the result: frame to the bridge, or a switch of mode. */
     private void refresh(Tracked t) {
-        applySnapshot(t, current(t.source) ? readSnapshot(t::snapshot) : null);
+        if (!current(t.source)) {
+            applySnapshot(t, null);
+            return;
+        }
+        ModelSnapshot snapshot;
+        try {
+            snapshot = t.snapshot();
+        } catch (RuntimeException transientRead) {
+            // The renderer may be publishing a new frame. Keep the current links until a successful read.
+            return;
+        }
+        applySnapshot(t, snapshot);
     }
 
     private static ModelSnapshot readSnapshot(java.util.function.Supplier<ModelSnapshot> read) {
@@ -543,37 +563,52 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     private void applySnapshot(Tracked t, ModelSnapshot snapshot) {
         if (snapshot == null) {
             fallback(t, "model-removed");
+            if (t.carrier != null) bridge.forget(t.carrier);
             tracked.remove(t.id, t);
             return;
         }
+        ModelWire.Target target = null;
+        if ("modelengine".equals(snapshot.provider()) && t.entity != null && t.entity.isValid()
+                && snapshot.carrierUuid() != null && !t.id.equals(snapshot.carrierUuid())
+                && t.entity.getEntityId() != snapshot.carrierId()) {
+            target = new ModelWire.Target(t.entity.getEntityId(), t.entity.getUniqueId());
+        }
+        List<ModelWire.Target> pivots = snapshot.pivots();
         var candidates = bridge.catalog().byKey(snapshot.key());
         EntityModelCatalog.Model definition = preferred(candidates, snapshot.provider(), id -> true);
         if (definition == null) {
             boolean matchingProvider = candidates.stream().anyMatch(model -> fromProvider(model, snapshot.provider()));
             fallback(t, matchingProvider ? "ambiguous-model-source" : "not-converted");
+            displayInteraction(t, snapshot, target, pivots);
             return;
         }
         if (!bridge.has(definition.id()) || !availableModels.test(definition)) {
             t.definition = definition;
             fallback(t, bridge.has(definition.id()) ? "model-pack-pending-or-changed" : "no-bedrock-definition");
+            displayInteraction(t, snapshot, target, pivots);
             return;
         }
         if (snapshot.unsupported() != null) {
             t.definition = definition;
             fallback(t, snapshot.unsupported());
+            displayInteraction(t, snapshot, target, pivots);
             return;
         }
         if (snapshot.carrierUuid() == null) {
             // The model plugin has not created its hitbox entity yet: look again on the next read.
             t.definition = definition;
             if (t.entityMode) fallback(t, "pending");
+            if (t.carrier != null) {
+                bridge.forget(t.carrier);
+                t.carrier = null;
+            }
             else if (t.reason == null) t.reason = "pending";
             return;
         }
         ModelFrame frame = ModelFrames.map(definition, snapshot);
         if (snapshot.hurt()) hurtFrames++;
         boolean fresh = !t.entityMode || t.definition != definition || !snapshot.carrierUuid().equals(t.carrier)
-                || snapshot.carrierId() != t.carrierId;
+                || snapshot.carrierId() != t.carrierId || !java.util.Objects.equals(t.base, target) || !t.pivots.equals(pivots);
         t.definition = definition;
         if (fresh) {
             if (t.carrier != null && !t.carrier.equals(snapshot.carrierUuid())) bridge.unmark(t.carrier, t.carrierId);
@@ -581,11 +616,36 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             t.reason = null;
             t.carrier = snapshot.carrierUuid();
             t.carrierId = snapshot.carrierId();
-            bridge.mark(t.carrier, definition.id(), snapshot.provider(), snapshot.key(), frame);
+            t.base = target;
+            t.pivots = pivots;
+            bridge.mark(t.carrier, definition.id(), snapshot.provider(), snapshot.key(), frame, target, pivots);
         }
         bridge.bones(t.carrier, snapshot.boneIds());
         bridge.update(t.carrierId, t.carrier, frame, fresh || (t.tick++ % (FULL_TICKS / READ_TICKS)) == 0);
         t.last = frame;
+    }
+
+    private void displayInteraction(Tracked t, ModelSnapshot snapshot, ModelWire.Target target,
+                                    List<ModelWire.Target> pivots) {
+        UUID carrier = snapshot.carrierUuid();
+        int carrierId = snapshot.carrierId();
+        boolean valid = "modelengine".equals(snapshot.provider()) && carrier != null && carrierId >= 0;
+        if (t.carrier != null && (!valid
+                || !t.carrier.equals(carrier) || t.carrierId != carrierId)) {
+            bridge.unmark(t.carrier, t.carrierId);
+            t.carrier = null;
+        }
+        if (!valid) return;
+        ModelFrame frame = new ModelFrame(java.util.Map.of(), 1, snapshot.hitboxWidth(), snapshot.hitboxHeight());
+        if (t.carrier == null || !java.util.Objects.equals(t.base, target) || !t.pivots.equals(pivots)) {
+            t.carrier = carrier;
+            t.carrierId = carrierId;
+            t.base = target;
+            t.pivots = pivots;
+            bridge.mark(carrier, ModelWire.INTERACTION, snapshot.provider(), snapshot.key(), frame, target, pivots);
+        }
+        bridge.bones(carrier, snapshot.boneIds());
+        bridge.update(carrierId, carrier, frame, (t.tick++ % (FULL_TICKS / READ_TICKS)) == 0);
     }
 
     private static boolean fromProvider(EntityModelCatalog.Model model, String provider) {
@@ -688,6 +748,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         lines.add("Entity models: " + entity + (bridge instanceof ProxyModelSink ? " marked for proxy entity mode, " : " marked for local entity mode, ") + display + " in display mode"
                 + (now.isEmpty() ? "" : " " + now) + "; " + bridge.liveEntities() + " alive for Bedrock viewers, "
                 + bridge.spawns() + " spawned since start (" + bridge.spawnStats() + "), " + bridge.removedDisplays() + " bone displays removed");
+        if (bridge instanceof EntityModelBridge local) lines.addAll(local.interactionReport());
         if (!models.isEmpty()) lines.add("  entity models: " + models);
         if (!folia && !bedrock.isEmpty()) {
             Map<String, Integer> near = new TreeMap<>();

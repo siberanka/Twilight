@@ -22,6 +22,10 @@ final class DisplayActor {
         return withheld;
     }
 
+    boolean exposed(boolean currentScope, boolean hasSpawnScope, boolean tracksHitbox) {
+        return !withheld && (currentScope || !hasSpawnScope && tracksHitbox);
+    }
+
     void reconcile(boolean current, boolean suppress, long uniqueId, Consumer<RemoveEntityPacket> remove, Runnable restore) {
         if (!current || withheld == suppress) return;
         withheld = suppress;

@@ -43,6 +43,64 @@ class ProxyModelSinkTest {
     }
 
     @Test
+    void sendsTheBaseOnlyAfterTheProxyAdvertisesSupport() {
+        proxyReady();
+        UUID model = UUID.randomUUID();
+        var base = new ModelWire.Target(11, UUID.randomUUID());
+        sink.mark(model, "twilight:m_known", "modelengine", "bear", frame(1), base);
+        sink.update(7, model, frame(1), true);
+        sink.flush();
+        assertTrue(sent.stream().flatMap(List::stream).anyMatch(op -> op instanceof ModelWire.Mark mark
+                && mark.uuid().equals(model) && mark.target() == null));
+
+        sent.clear();
+        ready(true, List.of("twilight:m_known", ModelWire.INTERACTION));
+        sink.flush();
+        assertTrue(sent.stream().flatMap(List::stream).anyMatch(op -> op instanceof ModelWire.Mark mark
+                && mark.uuid().equals(model) && base.equals(mark.target())));
+    }
+
+    @Test
+    void sendsPivotIdentitiesOnlyToPeersAdvertisingTheNewRevision() {
+        proxyReady();
+        ready(true, List.of("twilight:m_known", ModelWire.INTERACTION));
+        UUID model = UUID.randomUUID();
+        var base = new ModelWire.Target(11, UUID.randomUUID());
+        var pivots = List.of(new ModelWire.Target(8, UUID.randomUUID()), new ModelWire.Target(9, UUID.randomUUID()));
+        sink.mark(model, "twilight:m_known", "modelengine", "bear", frame(1), base, pivots);
+        sink.update(7, model, frame(1), true);
+        sink.flush();
+        assertTrue(sent.stream().flatMap(List::stream).anyMatch(op -> op instanceof ModelWire.Mark mark
+                && mark.uuid().equals(model) && base.equals(mark.target()) && mark.pivots().isEmpty()));
+
+        sent.clear();
+        ready(true, List.of("twilight:m_known", ModelWire.INTERACTION, ModelWire.PIVOT_LINKS));
+        sink.flush();
+        assertTrue(sent.stream().flatMap(List::stream).anyMatch(op -> op instanceof ModelWire.Mark mark
+                && mark.uuid().equals(model) && base.equals(mark.target()) && pivots.equals(mark.pivots())));
+    }
+
+    @Test
+    void sendsDisplayModeBoneLinksForAProviderDummyToACapableProxy() {
+        proxyReady();
+        UUID hitbox = UUID.randomUUID();
+        var frame = new ModelFrame(Map.of(), 1, 1, 1);
+        var bones = Set.of(8, 9);
+        sink.mark(hitbox, ModelWire.INTERACTION, "modelengine", "bear", frame, null);
+        sink.bones(hitbox, bones);
+        sink.update(10, hitbox, frame, true);
+        sink.flush();
+        assertFalse(sent.stream().flatMap(List::stream).anyMatch(op -> hitbox.equals(op.uuid())));
+
+        sent.clear();
+        ready(true, List.of(ModelWire.INTERACTION));
+        sink.flush();
+        assertTrue(sent.stream().flatMap(List::stream).anyMatch(op -> op instanceof ModelWire.Mark mark
+                && mark.uuid().equals(hitbox) && mark.modelId().equals(ModelWire.INTERACTION) && mark.target() == null));
+        assertTrue(sent.stream().flatMap(List::stream).anyMatch(op -> op.equals(new ModelWire.Bones(hitbox, bones))));
+    }
+
+    @Test
     void staleViewerStatementsDoNotOverwriteCurrentViewersOrRenewTheLease() {
         var current = new PackChannel.Viewers(viewerStatement + 1, List.of(viewer));
         sink.viewers(current);

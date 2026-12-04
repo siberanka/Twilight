@@ -22,6 +22,16 @@ import java.util.UUID;
 public final class ModelWire {
     /** Model protocol revision, the first byte of every body. */
     public static final byte REVISION = 1;
+    private static final byte TARGET_REVISION = 2, PIVOT_REVISION = 3;
+    public static final String PIVOT_LINKS = "twilight:interaction_pivots";
+    /** Reserved MODEL_READY capability and display-only mark id. */
+    public static final String INTERACTION = "twilight:interaction_v2";
+
+    public record Target(int javaId, UUID uuid) {
+        public Target {
+            if (javaId < 0 || uuid == null) throw new IllegalArgumentException("invalid model base");
+        }
+    }
     public static final int MAX_OPS = 128, MAX_VALUES = 128, MAX_BONES = 1024, MAX_NAME = 64;
 
     public sealed interface Op permits Reset, Heartbeat, Mark, Frame, Bones, Unmark, Forget, Reveal {
@@ -33,7 +43,20 @@ public final class ModelWire {
     public record Heartbeat() implements Op {}
 
     /** A model carrier: the entity and the model it shows, with the full frame. */
-    public record Mark(UUID uuid, int javaId, String modelId, String provider, String key, ModelFrame frame) implements Op {}
+    public record Mark(UUID uuid, int javaId, String modelId, String provider, String key, ModelFrame frame,
+                       Target target, List<Target> pivots) implements Op {
+        public Mark {
+            pivots = List.copyOf(pivots);
+            if (pivots.size() > 2) throw new IllegalArgumentException("pivot count");
+        }
+
+        public Mark(UUID uuid, int javaId, String modelId, String provider, String key, ModelFrame frame, Target target) {
+            this(uuid, javaId, modelId, provider, key, frame, target, List.of());
+        }
+        public Mark(UUID uuid, int javaId, String modelId, String provider, String key, ModelFrame frame) {
+            this(uuid, javaId, modelId, provider, key, frame, null);
+        }
+    }
 
     /** @param body whether {@code scale}, {@code width} and {@code height} are present; {@code values} are the changed ones (all when full) */
     public record Frame(UUID uuid, int javaId, boolean full, boolean body, float scale, float width, float height,
@@ -78,7 +101,9 @@ public final class ModelWire {
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream(256);
             DataOutputStream out = new DataOutputStream(bytes);
-            out.writeByte(REVISION);
+            boolean targets = ops.stream().anyMatch(op -> op instanceof Mark m && m.target() != null);
+            boolean pivots = ops.stream().anyMatch(op -> op instanceof Mark m && !m.pivots().isEmpty());
+            out.writeByte(pivots ? PIVOT_REVISION : targets ? TARGET_REVISION : REVISION);
             out.writeShort(ops.size());
             for (Op op : ops) {
                 switch (op) {
@@ -95,6 +120,20 @@ public final class ModelWire {
                         out.writeFloat(m.frame().width());
                         out.writeFloat(m.frame().height());
                         values(out, m.frame().values());
+                        if (targets || pivots) {
+                            out.writeBoolean(m.target() != null);
+                            if (m.target() != null) {
+                                out.writeInt(m.target().javaId());
+                                uuid(out, m.target().uuid());
+                            }
+                        }
+                        if (pivots) {
+                            out.writeByte(m.pivots().size());
+                            for (Target pivot : m.pivots()) {
+                                out.writeInt(pivot.javaId());
+                                uuid(out, pivot.uuid());
+                            }
+                        }
                     }
                     case Frame f -> {
                         out.writeByte(FRAME);
@@ -142,7 +181,8 @@ public final class ModelWire {
         if (body == null || body.length < 3) return null;
         ByteBuffer in = ByteBuffer.wrap(body);
         try {
-            if (in.get() != REVISION) return null;
+            byte revision = in.get();
+            if (revision != REVISION && revision != TARGET_REVISION && revision != PIVOT_REVISION) return null;
             int count = Short.toUnsignedInt(in.getShort());
             if (count == 0 || count > MAX_OPS) return null;
             List<Op> ops = new ArrayList<>(count);
@@ -157,7 +197,21 @@ public final class ModelWire {
                         float scale = in.getFloat(), width = in.getFloat(), height = in.getFloat();
                         Map<String, Number> values = values(in);
                         if (modelId == null || provider == null || key == null || values == null || !finite(scale, width, height)) yield null;
-                        yield new Mark(uuid, javaId, modelId, provider, key, new ModelFrame(values, scale, width, height));
+                        Target target = null;
+                        if (revision >= TARGET_REVISION) {
+                            byte present = in.get();
+                            if (present == 1) target = new Target(in.getInt(), uuid(in));
+                            else if (present != 0) yield null;
+                        }
+                        List<Target> pivots = List.of();
+                        if (revision == PIVOT_REVISION) {
+                            int n = Byte.toUnsignedInt(in.get());
+                            if (n > 2) yield null;
+                            var read = new ArrayList<Target>(n);
+                            for (int j = 0; j < n; j++) read.add(new Target(in.getInt(), uuid(in)));
+                            pivots = read;
+                        }
+                        yield new Mark(uuid, javaId, modelId, provider, key, new ModelFrame(values, scale, width, height), target, pivots);
                     }
                     case FRAME -> {
                         UUID uuid = uuid(in);

@@ -12,6 +12,7 @@ import org.geysermc.geyser.api.entity.type.GeyserEntity;
 import org.geysermc.geyser.api.event.EventRegistrar;
 import org.geysermc.geyser.api.event.java.ServerSpawnEntityEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntitiesEvent;
+import org.geysermc.geyser.api.event.lifecycle.GeyserPostInitializeEvent;
 import org.geysermc.geyser.api.event.lifecycle.GeyserDefineEntityPropertiesEvent;
 import org.geysermc.geyser.api.util.Identifier;
 
@@ -67,15 +68,20 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     }
 
     private static final class Entry {
-        final String scope, modelId;
+        final String scope, modelId, provider;
+        final UUID uuid;
         final Retirement retirement;
         volatile State state;
+        volatile ModelWire.Target target;
+        volatile java.util.List<ModelWire.Target> pivots = java.util.List.of();
         volatile Set<Integer> bones = Set.of();
         volatile Vector3f seat;
 
-        Entry(String scope, String modelId, ModelFrame frame, Retirement retirement) {
+        Entry(String scope, UUID uuid, String modelId, String provider, ModelFrame frame, Retirement retirement) {
             this.scope = scope;
+            this.uuid = uuid;
             this.modelId = modelId;
+            this.provider = provider;
             this.retirement = retirement;
             this.state = new State(frame, null, 0);
         }
@@ -131,6 +137,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     private final Map<String, Map<String, GeyserEntityProperty<?>>> properties = new ConcurrentHashMap<>();
     private final Scoping scoping;
     private final Map<Key, Entry> marked = new ConcurrentHashMap<>();
+    private final Map<Key, Entry> ownedEntities = new ConcurrentHashMap<>();
     private final Map<GeyserSession, Viewer> viewers = new ConcurrentHashMap<>();
     private final Set<GeyserSession> disconnected = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
     private volatile boolean closed;
@@ -170,9 +177,60 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntitiesEvent.class, this::define);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, this::defineProperties);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, ServerSpawnEntityEvent.class, this::swap);
+        com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserPostInitializeEvent.class,
+                event -> interactions.install());
+        interactions.install();
+        com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar,
+                org.geysermc.geyser.api.event.bedrock.SessionJoinEvent.class, event -> interactions.install());
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar,
                 org.geysermc.geyser.api.event.bedrock.SessionDisconnectEvent.class,
                 event -> dropSession(event.connection()));
+    }
+
+    private final ModelInteractions interactions = new ModelInteractions(this::interactionTarget);
+
+    private ModelInteractions.ScopedTarget interactionTarget(GeyserSession session, ModelInteractions.Source source) {
+        String scope = scoping.scope(session);
+        if (closed || scope == null) {
+            interactions.count(ModelInteractions.Outcome.WRONG_SESSION);
+            return null;
+        }
+        var links = boneLinks.get(scope);
+        Entry entry = source.bone() ? (links == null ? null : links.get(source.entity().javaId()))
+                : marked.get(new Key(scope, source.entity().uuid()));
+        if (entry == null && !source.bone()) entry = ownedEntities.get(new Key(scope, source.entity().uuid()));
+        if (entry == null || !"modelengine".equals(entry.provider)) {
+            interactions.count(source.bone() ? ModelInteractions.Outcome.BONE_NOT_LINKED : ModelInteractions.Outcome.NO_MARK);
+            return null;
+        }
+        if (marked.get(new Key(scope, entry.uuid)) != entry) {
+            interactions.count(ModelInteractions.Outcome.STALE);
+            return null;
+        }
+        var route = ModelInteractions.findTarget(scope, source, entry.provider, entry.uuid, entry.state.javaId(),
+                entry.bones, entry.target, entry.pivots);
+        if (route == null) interactions.count(ModelInteractions.Outcome.STALE);
+        return route;
+    }
+
+    public boolean ensureInteractions() {
+        interactions.install();
+        return interactions.installed();
+    }
+
+    /** Counts are read only on diagnose. Click accounting uses fixed atomic counters. */
+    public synchronized java.util.List<String> interactionReport() {
+        var scopes = new java.util.TreeMap<String, int[]>();
+        marked.keySet().forEach(key -> scopes.putIfAbsent(key.scope(), new int[2]));
+        boneLinks.forEach((scope, links) ->
+                scopes.put(scope, new int[]{new java.util.HashSet<>(links.values()).size(), links.size()}));
+        var lines = new java.util.ArrayList<String>();
+        lines.add(interactions.report());
+        lines.addAll(interactions.clickSources());
+        if (scopes.isEmpty()) lines.add("  Model bone links: 0 models, 0 bone IDs");
+        scopes.forEach((scope, counts) -> lines.add("  Model bone links for " + (scope.isEmpty() ? "local" : scope) + ": "
+                + counts[0] + " models, " + counts[1] + " bone IDs"));
+        return lines;
     }
 
     private void define(GeyserDefineEntitiesEvent event) {
@@ -313,22 +371,56 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
      */
     @Override
     public void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
-        mark(LOCAL, uuid, modelId, provider, key, frame);
+        mark(LOCAL, uuid, modelId, provider, key, frame, null);
+    }
+
+    @Override
+    public void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame, ModelWire.Target target) {
+        mark(LOCAL, uuid, modelId, provider, key, frame, target);
+    }
+
+    @Override
+    public void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame, ModelWire.Target target,
+                     java.util.List<ModelWire.Target> pivots) {
+        mark(LOCAL, uuid, modelId, provider, key, frame, target, pivots);
     }
 
     /** A mark that exists already for the same model only takes the new frame (the live entities keep their link to it). */
     public synchronized void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
+        mark(scope, uuid, modelId, provider, key, frame, null);
+    }
+
+    public synchronized void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                                  ModelWire.Target target) {
+        mark(scope, uuid, modelId, provider, key, frame, target, java.util.List.of());
+    }
+
+    public synchronized void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                                  ModelWire.Target target, java.util.List<ModelWire.Target> pivots) {
         if (closed) return;
         Key model = new Key(scope, uuid);
         Entry current = marked.compute(model, (k, old) -> {
-            if (old != null && old.modelId.equals(modelId)) {
+            if (old != null && old.modelId.equals(modelId) && old.provider.equals(provider)) {
                 old.setFrame(frame, null, false);
                 return old;
             }
-            if (old != null) unlinkBones(old);
-            return new Entry(scope, modelId, frame, old == null ? new Retirement() : old.retirement);
+            if (old != null) {
+                unlinkBones(old);
+                unlinkOwnedEntities(old);
+            }
+            return new Entry(scope, uuid, modelId, provider, frame, old == null ? new Retirement() : old.retirement);
         });
+        unlinkOwnedEntities(current);
+        current.target = target;
+        current.pivots = java.util.List.copyOf(pivots);
+        if (target != null) ownedEntities.put(new Key(scope, target.uuid()), current);
+        for (var pivot : current.pivots) ownedEntities.put(new Key(scope, pivot.uuid()), current);
         if (current.state.javaId() != null) forScope(scope, viewer -> viewer.work.frame(model));
+    }
+
+    private void unlinkOwnedEntities(Entry entry) {
+        if (entry.target != null) ownedEntities.remove(new Key(entry.scope, entry.target.uuid()), entry);
+        for (var pivot : entry.pivots) ownedEntities.remove(new Key(entry.scope, pivot.uuid()), entry);
     }
 
     private void unlinkBones(Entry entry) {
@@ -350,6 +442,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         discardFrame(key);
         marked.remove(key);
         unlinkBones(entry);
+        unlinkOwnedEntities(entry);
         if (javaId >= 0) requestRestore(key);
         recheckScope(scope);
     }
@@ -430,6 +523,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         Entry entry = marked.remove(key);
         if (entry != null) {
             unlinkBones(entry);
+            unlinkOwnedEntities(entry);
             requestRestore(key);
             recheckScope(scope);
         }
@@ -446,6 +540,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
             }
         }
         boneLinks.remove(scope);
+        ownedEntities.keySet().removeIf(key -> scope.equals(key.scope()));
         forScope(scope, viewer -> viewer.work.refresh());
         recheckScope(scope);
         return n;
@@ -467,7 +562,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         bones(LOCAL, uuid, ids);
     }
 
-    public void bones(String scope, UUID uuid, java.util.Set<Integer> ids) {
+    public synchronized void bones(String scope, UUID uuid, java.util.Set<Integer> ids) {
         Entry entry = marked.get(new Key(scope, uuid));
         if (entry == null || entry.bones.equals(ids)) return;
         unlinkBones(entry);
@@ -766,6 +861,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
+        interactions.close();
         GeyserApi.api().eventBus().unregisterAll(registrar);
         viewers.values().forEach(viewer -> viewer.work.discardFrames(key -> true));
         marked.clear();
@@ -782,5 +878,6 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         });
         viewers.clear();
         boneLinks.clear();
+        ownedEntities.clear();
     }
 }

@@ -145,6 +145,11 @@ public final class GeyserDisplayBridge implements AutoCloseable {
         if (displays != null && displays.remove(display) && displays.isEmpty()) modelDisplays.remove(display.getSession(), displays);
     }
 
+    /** Our displays retain their spawn scope even while withheld. Other translations use the tracked hitbox as scope evidence. */
+    public static boolean canTargetModelBone(org.geysermc.geyser.entity.type.Entity entity, boolean tracksHitbox) {
+        return entity instanceof TwilightItemDisplay display ? display.exposedToBedrock(tracksHitbox) : tracksHitbox;
+    }
+
     boolean sameScope(TwilightItemDisplay display, String scope) {
         return Objects.equals(scope, scope(display.getSession()));
     }

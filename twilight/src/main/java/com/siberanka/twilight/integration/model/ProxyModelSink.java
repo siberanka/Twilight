@@ -46,6 +46,8 @@ public final class ProxyModelSink implements ModelSink {
     private static final class Entry {
         final String modelId, provider, key;
         int javaId;
+        ModelWire.Target target;
+        List<ModelWire.Target> pivots = List.of();
         ModelFrame frame, sent;
         Set<Integer> bones = Set.of(), sentBones;
         boolean markSent, everSent, full, reveal;
@@ -102,6 +104,8 @@ public final class ProxyModelSink implements ModelSink {
         next.addAll(statement.ids());
         if (next.size() > 16_384 || (!statement.reset() && next.size() == ready.values().size())) return;
         long receivedAt = statement.reset() ? clock.getAsLong() : ready.receivedAt();
+        if (next.contains(ModelWire.INTERACTION) != ready.values().contains(ModelWire.INTERACTION)
+                || next.contains(ModelWire.PIVOT_LINKS) != ready.values().contains(ModelWire.PIVOT_LINKS)) resetTracking();
         ready = new Statement<>(statement.time(), receivedAt, Set.copyOf(next));
     }
 
@@ -132,7 +136,7 @@ public final class ProxyModelSink implements ModelSink {
         while (iterator.hasNext()) {
             var entry = iterator.next();
             Entry model = entry.getValue();
-            if (next.supports(previous.byId(model.modelId))) continue;
+            if (ModelWire.INTERACTION.equals(model.modelId) || next.supports(previous.byId(model.modelId))) continue;
             iterator.remove();
             if (model.everSent) queueRemoval(entry.getKey(), model.javaId);
         }
@@ -144,14 +148,30 @@ public final class ProxyModelSink implements ModelSink {
     }
 
     @Override public synchronized void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame) {
+        mark(uuid, modelId, provider, key, frame, null);
+    }
+
+    @Override public synchronized void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                                             ModelWire.Target target) {
+        mark(uuid, modelId, provider, key, frame, target, List.of());
+    }
+
+    @Override public synchronized void mark(UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                                            ModelWire.Target target, List<ModelWire.Target> pivots) {
         Entry old = entries.get(uuid);
         if (old != null && old.modelId.equals(modelId)) {
+            if (!java.util.Objects.equals(old.target, target) || !old.pivots.equals(pivots)) old.markSent = false;
+            old.pivots = List.copyOf(pivots);
+            old.target = target;
             old.frame = frame;
             return;
         }
         if (old == null && entries.size() >= MAX_MARKS) return;
         if (old != null) retire(uuid, old);
-        entries.put(uuid, new Entry(modelId, provider, key, -1, frame));
+        Entry entry = new Entry(modelId, provider, key, -1, frame);
+        entry.target = target;
+        entry.pivots = List.copyOf(pivots);
+        entries.put(uuid, entry);
     }
 
     private void retire(UUID uuid, Entry old) {
@@ -224,7 +244,7 @@ public final class ProxyModelSink implements ModelSink {
         byte[] body;
         try {
             body = ModelWire.encodeState(epoch, ++revision, List.of(new ModelWire.Mark(uuid, entry.javaId, entry.modelId, entry.provider,
-                    entry.key, entry.frame), new ModelWire.Bones(uuid, entry.bones)), BODY_LIMIT);
+                    entry.key, entry.frame, interactionTarget(entry), interactionPivots(entry)), new ModelWire.Bones(uuid, entry.bones)), BODY_LIMIT);
         } catch (IllegalArgumentException oversized) {
             return false;
         }
@@ -309,7 +329,7 @@ public final class ProxyModelSink implements ModelSink {
             }
             UUID uuid = e.getKey();
             if (!entry.markSent) {
-                batch.add(new ModelWire.Mark(uuid, entry.javaId, entry.modelId, entry.provider, entry.key, entry.frame));
+                batch.add(new ModelWire.Mark(uuid, entry.javaId, entry.modelId, entry.provider, entry.key, entry.frame, interactionTarget(entry), interactionPivots(entry)));
             } else {
                 boolean full = entry.full;
                 boolean body = !entry.frame.sameBody(entry.sent);
@@ -328,6 +348,14 @@ public final class ProxyModelSink implements ModelSink {
         }
         if (!batch.isEmpty()) sentMessages += send(batch, MAX_MESSAGES_PER_FLUSH - sentMessages);
         if (sentMessages == 0 && nextHeartbeat != 0 && now >= nextHeartbeat) send(List.of(new ModelWire.Heartbeat()), MAX_MESSAGES_PER_FLUSH);
+    }
+
+    private ModelWire.Target interactionTarget(Entry entry) {
+        return has(ModelWire.INTERACTION) ? entry.target : null;
+    }
+
+    private List<ModelWire.Target> interactionPivots(Entry entry) {
+        return has(ModelWire.PIVOT_LINKS) ? entry.pivots : List.of();
     }
 
     private void resetTracking() {
@@ -432,6 +460,11 @@ public final class ProxyModelSink implements ModelSink {
         lines.add("Entity models over twilight-proxy: " + state
                 + "; " + viewers().size() + " viewer(s), " + readyCount + " model id(s) the proxy can show, "
                 + entries.size() + " marked");
+        long withBones = entries.values().stream().filter(entry -> !entry.bones.isEmpty()).count();
+        long linkedIds = entries.values().stream().mapToLong(entry -> entry.bones.size()).sum();
+        lines.add("  Model bone links to proxy: " + withBones + " models, " + linkedIds + " bone IDs; interaction capability "
+                + (has(ModelWire.INTERACTION) ? "advertised" : "unavailable") + "; pivot links "
+                + (has(ModelWire.PIVOT_LINKS) ? "advertised" : "unavailable"));
         lines.add("  sent " + ops.get() + " operation(s) in " + messages.get() + " message(s), " + bytes.get() / 1024 + " KiB; "
                 + deferred.get() + " deferred by the rate limit, " + resyncs.get() + " full resync(s)");
         if (!proxyKnown()) lines.add("  the proxy has not said anything yet: no twilight-proxy with entity-models in front of this server, or no Bedrock player has joined");

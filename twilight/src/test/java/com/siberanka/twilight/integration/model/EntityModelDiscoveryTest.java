@@ -24,9 +24,15 @@ class EntityModelDiscoveryTest {
     private final Entity carrier = stub(Entity.class, (proxy, method, args) -> switch (method.getName()) {
         case "getUniqueId" -> id;
         case "isValid" -> true;
+        case "getEntityId" -> 3;
         case "getType" -> org.bukkit.entity.EntityType.ARMOR_STAND;
         default -> fail("Unexpected entity access: " + method);
     });
+    private ModelWire.Target lastTarget;
+    private final List<ModelWire.Target> pivots = List.of(new ModelWire.Target(6, UUID.randomUUID()));
+    private Object lastPivots;
+    private String lastModelId;
+    private java.util.Set<?> lastBones;
     private final List<UUID> marked = new ArrayList<>(), unmarked = new ArrayList<>();
     private final AtomicReference<ModelSnapshot> model = new AtomicReference<>();
     private final AtomicBoolean owned = new AtomicBoolean();
@@ -42,9 +48,16 @@ class EntityModelDiscoveryTest {
         ModelSink sink = stub(ModelSink.class, (proxy, method, args) -> switch (method.getName()) {
             case "catalog" -> catalog;
             case "has" -> true;
-            case "mark" -> { marked.add((UUID) args[0]); yield null; }
-            case "unmark" -> { unmarked.add((UUID) args[0]); yield null; }
-            case "bones", "update", "reveal" -> null;
+            case "mark" -> {
+                marked.add((UUID) args[0]);
+                lastModelId = (String) args[1];
+                lastTarget = args.length >= 6 ? (ModelWire.Target) args[5] : null;
+                lastPivots = args.length >= 7 ? args[6] : null;
+                yield null;
+            }
+            case "unmark", "forget" -> { unmarked.add((UUID) args[0]); yield null; }
+            case "bones" -> { lastBones = (java.util.Set<?>) args[1]; yield null; }
+            case "update", "reveal" -> null;
             default -> fail("Unexpected sink call: " + method);
         });
         runtime = new EntityModelRuntime(owner, sink, false, ignored -> source = new ModelSource() {
@@ -114,14 +127,54 @@ class EntityModelDiscoveryTest {
         assertEquals(List.of(id, replacement), marked);
     }
 
-    @Test void modelEngineIndexFindsLocationModelsWithoutReadingTheirState() {
+    @Test void displayModePublishesTheBaseAndRetiresTheBindingWhenTheHitboxDisappears() throws Exception {
+        setup("ModelEngine", "modelengine");
+        runtime.availableModels(ignored -> false);
+        owned.set(true);
+        UUID hitbox = UUID.randomUUID();
+        model.set(snapshot("modelengine", hitbox));
+        runtime.probe(carrier);
+
+        assertEquals(List.of(hitbox), marked);
+        assertEquals(ModelWire.INTERACTION, lastModelId);
+        assertEquals(pivots, lastPivots);
+        assertEquals(java.util.Set.of(8), lastBones);
+        assertEquals(new ModelWire.Target(3, id), lastTarget);
+        assertEquals(0, runtime.entityCount());
+
+        model.set(snapshot("modelengine", null));
+        assertTrue(runtime.discover(carrier, source, true));
+        assertEquals(List.of(hitbox), unmarked);
+    }
+
+    @Test void restoredModelPublishesEntityBoneLinksWithoutAnAddEvent() throws Exception {
+        setup("ModelEngine", "modelengine");
+        owned.set(true);
+        UUID hitbox = UUID.randomUUID();
+        model.set(snapshot("modelengine", hitbox));
+        World world = stub(World.class, (proxy, method, args) -> switch (method.getName()) {
+            case "getEntities" -> List.of(carrier);
+            default -> fail("Unexpected world access: " + method);
+        });
+        runtime.scanLoaded(List.of(world));
+        assertEquals(List.of(hitbox), marked);
+        assertEquals("twilight:m_bear", lastModelId);
+        assertEquals(java.util.Set.of(8), lastBones);
+        assertEquals(new ModelWire.Target(3, id), lastTarget);
+    }
+
+    @Test void modelEngineIndexFindsBothBaseKindsWithoutReadingTheirState() {
         var index = new java.util.concurrent.ConcurrentHashMap<UUID, EngineModel>();
         UUID syntheticId = UUID.randomUUID();
         index.put(syntheticId, new EngineModel(new EngineBase(null)));
         index.put(id, new EngineModel(new EngineBase(carrier)));
         List<ModelEngineSource.LocationModel> found = new ArrayList<>();
 
-        ModelEngineSource.locationModels(index, found::add);
+        var entities = new ArrayList<Entity>();
+        ModelEngineSource.discoverModels(index, entities::add, found::add);
+
+        assertEquals(1, entities.size());
+        assertSame(carrier, entities.getFirst());
 
         assertEquals(1, found.size());
         assertEquals(syntheticId, found.getFirst().id());
@@ -190,6 +243,7 @@ class EntityModelDiscoveryTest {
         return stub(ModelSnapshot.class, (proxy, method, args) -> switch (method.getName()) {
             case "provider" -> provider;
             case "key" -> "bear";
+            case "pivots" -> provider.equals("modelengine") ? pivots : List.of();
             case "carrierUuid" -> uuid;
             case "carrierId" -> 7;
             case "boneIds" -> java.util.Set.of(8);

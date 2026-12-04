@@ -41,4 +41,10 @@ class ModelEngineFoliaSchedulingTest {
         EntityModelRuntime.refreshAtOwnedLocation(() -> null, location -> fail("No location to check"),
                 () -> fail("No owning region"), snapshot -> fail("No owning region"));
     }
+
+    @Test void aTransientRendererReadDoesNotPublishRemoval() {
+        EntityModelRuntime.refreshAtOwnedLocation(() -> oldRegion, oldRegion::equals, () -> {
+            throw new java.util.ConcurrentModificationException();
+        }, snapshot -> fail("A failed read cannot retire the active mark"));
+    }
 }

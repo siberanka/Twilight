@@ -29,6 +29,15 @@ final class ModelMirror {
     /** What the entity bridge does; scoped by backend name. */
     interface Target {
         void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame);
+        default void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                          ModelWire.Target base) {
+            mark(scope, uuid, modelId, provider, key, frame);
+        }
+
+        default void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                          ModelWire.Target base, List<ModelWire.Target> pivots) {
+            mark(scope, uuid, modelId, provider, key, frame, base);
+        }
 
         void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full);
 
@@ -187,6 +196,7 @@ final class ModelMirror {
     }
 
     private boolean valid(String modelId, Map<String, Number> values) {
+        if (ModelWire.INTERACTION.equals(modelId)) return values.isEmpty();
         EntityModelCatalog.Model model = schema.apply(modelId);
         if (model == null) return false;
         for (var entry : values.entrySet()) {
@@ -263,7 +273,18 @@ final class ModelMirror {
                     target.clear(scope);
                 }
                 case ModelWire.Mark m -> {
-                    String why = refuse.apply(m.modelId());
+                    boolean interactionOnly = ModelWire.INTERACTION.equals(m.modelId());
+                    String why = interactionOnly
+                            ? ("modelengine".equals(m.provider()) && m.javaId() >= 0 ? null : "invalid-hitbox")
+                            : refuse.apply(m.modelId());
+                    if (m.target() != null && (!"modelengine".equals(m.provider()) || m.javaId() < 0
+                            || m.javaId() == m.target().javaId() || m.uuid().equals(m.target().uuid()))) {
+                        why = "invalid-base";
+                    }
+                    if (!m.pivots().isEmpty() && (!"modelengine".equals(m.provider()) || m.javaId() < 0
+                            || m.pivots().stream().anyMatch(pivot -> pivot.javaId() == m.javaId() || pivot.uuid().equals(m.uuid())))) {
+                        why = "invalid-pivot";
+                    }
                     if (why == null && !valid(m.modelId(), m.frame().values())) why = "invalid-properties";
                     if (why != null) {
                         refusals.merge(why, 1, Integer::sum);
@@ -290,7 +311,7 @@ final class ModelMirror {
                     }
                     mark.renewed = now;
                     table.put(m.uuid(), mark);
-                    target.mark(scope, m.uuid(), m.modelId(), m.provider(), m.key(), mark.frame());
+                    target.mark(scope, m.uuid(), m.modelId(), m.provider(), m.key(), mark.frame(), m.target(), m.pivots());
                     target.update(scope, mark.javaId, m.uuid(), mark.frame(), true);
                 }
                 case ModelWire.Frame f -> {
