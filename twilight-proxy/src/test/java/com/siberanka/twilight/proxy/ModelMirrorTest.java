@@ -18,12 +18,18 @@ class ModelMirrorTest {
         final List<String> calls = new ArrayList<>();
         ModelFrame lastFrame;
         ModelWire.Target lastTarget;
+        List<ModelWire.Target> lastPivots;
 
         @Override public void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame) { calls.add("mark " + scope + " " + modelId); }
         @Override public void mark(String scope, UUID uuid, String modelId, String provider, String key,
                                    ModelFrame frame, ModelWire.Target base) {
             lastTarget = base;
             mark(scope, uuid, modelId, provider, key, frame);
+        }
+        @Override public void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                                   ModelWire.Target base, List<ModelWire.Target> pivots) {
+            lastPivots = pivots;
+            mark(scope, uuid, modelId, provider, key, frame, base);
         }
         @Override public void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full) { calls.add("update " + scope + " " + javaId + (full ? " full" : "")); lastFrame = frame; }
         @Override public void unmark(String scope, UUID uuid, int javaId) { calls.add("unmark " + scope + " " + javaId); }
@@ -75,10 +81,11 @@ class ModelMirrorTest {
     }
 
     @Test
-    void aSignedModelBaselineCarriesBothTargetAndBoneLinksIntoTheBackendScope() {
+    void aSignedModelBaselineCarriesBasePivotsAndBonesIntoTheBackendScope() {
         var base = new ModelWire.Target(12, UUID.randomUUID());
+        var pivots = List.of(new ModelWire.Target(13, UUID.randomUUID()), new ModelWire.Target(14, UUID.randomUUID()));
         var existing = mark("twilight:m_known", 42);
-        var binding = new ModelWire.Mark(uuid, 42, existing.modelId(), "modelengine", "bear", existing.frame(), base);
+        var binding = new ModelWire.Mark(uuid, 42, existing.modelId(), "modelengine", "bear", existing.frame(), base, pivots);
         byte[] body = ModelWire.encodeState(100, 1, List.of(binding, new ModelWire.Bones(uuid, Set.of(40, 41))), 1000);
         var key = com.siberanka.twilight.protocol.PackChannel.Key.derive("shared-key-for-model-test");
         var signed = com.siberanka.twilight.protocol.PackChannel.modelState(key, 1000, body);
@@ -86,6 +93,7 @@ class ModelMirrorTest {
                 com.siberanka.twilight.protocol.PackChannel.read(signed, List.of(key), 1000));
         assertTrue(mirror.apply("Sky", ModelWire.decodeState(verified.body()), verified.time()));
         assertEquals(base, target.lastTarget);
+        assertEquals(pivots, target.lastPivots);
         assertEquals(1, mirror.marks("sky"));
         assertEquals(0, mirror.marks("other"));
         assertTrue(target.calls.contains("bones 2"));

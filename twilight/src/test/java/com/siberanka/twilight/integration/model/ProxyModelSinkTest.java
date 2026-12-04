@@ -61,6 +61,26 @@ class ProxyModelSinkTest {
     }
 
     @Test
+    void sendsPivotIdentitiesOnlyToPeersAdvertisingTheNewRevision() {
+        proxyReady();
+        ready(true, List.of("twilight:m_known", ModelWire.INTERACTION));
+        UUID model = UUID.randomUUID();
+        var base = new ModelWire.Target(11, UUID.randomUUID());
+        var pivots = List.of(new ModelWire.Target(8, UUID.randomUUID()), new ModelWire.Target(9, UUID.randomUUID()));
+        sink.mark(model, "twilight:m_known", "modelengine", "bear", frame(1), base, pivots);
+        sink.update(7, model, frame(1), true);
+        sink.flush();
+        assertTrue(sent.stream().flatMap(List::stream).anyMatch(op -> op instanceof ModelWire.Mark mark
+                && mark.uuid().equals(model) && base.equals(mark.target()) && mark.pivots().isEmpty()));
+
+        sent.clear();
+        ready(true, List.of("twilight:m_known", ModelWire.INTERACTION, ModelWire.PIVOT_LINKS));
+        sink.flush();
+        assertTrue(sent.stream().flatMap(List::stream).anyMatch(op -> op instanceof ModelWire.Mark mark
+                && mark.uuid().equals(model) && base.equals(mark.target()) && pivots.equals(mark.pivots())));
+    }
+
+    @Test
     void sendsDisplayModeBoneLinksForAProviderDummyToACapableProxy() {
         proxyReady();
         UUID hitbox = UUID.randomUUID();

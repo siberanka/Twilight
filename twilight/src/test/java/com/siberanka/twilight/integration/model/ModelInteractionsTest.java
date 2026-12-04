@@ -39,15 +39,54 @@ class ModelInteractionsTest {
     }
 
     @Test
-    void nativeTranslationSeesOnlyTheValidatedRuntimeIdAndRestoresThePacketEvenIfItThrows() {
-        var packet = new org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket();
-        packet.setRuntimeEntityId(17);
-        assertThrows(IllegalArgumentException.class, () ->
-                ModelInteractions.translateWithTarget(17, 23, packet::setRuntimeEntityId, () -> {
-                    assertEquals(23, packet.getRuntimeEntityId());
-                    throw new IllegalArgumentException();
-                }));
-        assertEquals(17, packet.getRuntimeEntityId());
+    void exactBaseAndCloudPivotIdsUseTheModelRelayButOtherEntitiesDoNot() {
+        var pivot = new ModelWire.Target(32, UUID.randomUUID());
+        var installed = java.util.List.of(pivot);
+        for (var owned : java.util.List.of(base, pivot)) {
+            var source = new ModelInteractions.Source(owned, false);
+            var route = ModelInteractions.findTarget("sky", source, "modelengine", hitbox.uuid(),
+                    hitbox.javaId(), java.util.Set.of(), base, installed);
+            assertNotNull(route);
+            assertEquals(hitbox, route.destination(false, source));
+            assertEquals(hitbox, route.destination(true, source));
+            var packet = new ServerboundAttackPacket(owned.javaId());
+            assertEquals(new ServerboundAttackPacket(hitbox.javaId()),
+                    ModelInteractions.retargetPacket(packet, owned, route, route, hitbox));
+        }
+        var reused = new ModelInteractions.Source(new ModelWire.Target(pivot.javaId(), UUID.randomUUID()), false);
+        assertNull(ModelInteractions.findTarget("sky", reused, "modelengine", hitbox.uuid(),
+                hitbox.javaId(), java.util.Set.of(), base, installed));
+        var stale = new ModelInteractions.Source(new ModelWire.Target(pivot.javaId() + 1, pivot.uuid()), false);
+        assertNull(ModelInteractions.findTarget("sky", stale, "modelengine", hitbox.uuid(),
+                hitbox.javaId(), java.util.Set.of(), base, installed));
+    }
+
+    @Test
+    void p5gDirectBoneAttackAndInteractUseTheNativeJavaRelay() {
+        var click = new ModelWire.Target(41, UUID.randomUUID());
+        var carrier = new ModelWire.Target(65, UUID.randomUUID());
+        var source = new ModelInteractions.Source(click, true);
+        var route = ModelInteractions.findTarget("", source, "modelengine", carrier.uuid(), carrier.javaId(),
+                java.util.Set.of(click.javaId()), new ModelWire.Target(39, UUID.randomUUID()));
+        var attack = new ServerboundAttackPacket(click.javaId());
+        assertEquals(new ServerboundAttackPacket(carrier.javaId()), ModelInteractions.retargetPacket(attack, click, route, route, carrier));
+        var interact = new ServerboundInteractPacket(click.javaId(), Hand.MAIN_HAND, Vector3d.ZERO, false);
+        var delta = Vector3d.from(0.1, 0.2, 0.3);
+        assertEquals(interact.withEntityId(carrier.javaId()).withLocation(delta),
+                ModelInteractions.retargetPacket(interact, click, route, route, carrier, delta));
+    }
+
+    @Test
+    void traceKeepsTheLastEightSourcesWithTheirLinkAndBox() {
+        var trace = new ModelClickTrace();
+        assertTrue(trace.report().isEmpty());
+        for (int id = 1; id <= 10; id++) {
+            trace.add(String.class, Hand.MAIN_HAND, id, ModelClickTrace.Link.LINKED, 0.6f, 1.95f);
+        }
+        var lines = trace.report();
+        assertEquals(8, lines.size());
+        assertTrue(lines.getFirst().contains("String MAIN_HAND javaId=3 LINKED Bedrock width=0.6 height=1.95"));
+        assertTrue(lines.getLast().contains("javaId=10 "));
     }
 
     @Test

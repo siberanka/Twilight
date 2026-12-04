@@ -34,6 +34,11 @@ final class ModelMirror {
             mark(scope, uuid, modelId, provider, key, frame);
         }
 
+        default void mark(String scope, UUID uuid, String modelId, String provider, String key, ModelFrame frame,
+                          ModelWire.Target base, List<ModelWire.Target> pivots) {
+            mark(scope, uuid, modelId, provider, key, frame, base);
+        }
+
         void update(String scope, int javaId, UUID uuid, ModelFrame frame, boolean full);
 
         void unmark(String scope, UUID uuid, int javaId);
@@ -276,6 +281,10 @@ final class ModelMirror {
                             || m.javaId() == m.target().javaId() || m.uuid().equals(m.target().uuid()))) {
                         why = "invalid-base";
                     }
+                    if (!m.pivots().isEmpty() && (!"modelengine".equals(m.provider()) || m.javaId() < 0
+                            || m.pivots().stream().anyMatch(pivot -> pivot.javaId() == m.javaId() || pivot.uuid().equals(m.uuid())))) {
+                        why = "invalid-pivot";
+                    }
                     if (why == null && !valid(m.modelId(), m.frame().values())) why = "invalid-properties";
                     if (why != null) {
                         refusals.merge(why, 1, Integer::sum);
@@ -302,7 +311,7 @@ final class ModelMirror {
                     }
                     mark.renewed = now;
                     table.put(m.uuid(), mark);
-                    target.mark(scope, m.uuid(), m.modelId(), m.provider(), m.key(), mark.frame(), m.target());
+                    target.mark(scope, m.uuid(), m.modelId(), m.provider(), m.key(), mark.frame(), m.target(), m.pivots());
                     target.update(scope, mark.javaId, m.uuid(), mark.frame(), true);
                 }
                 case ModelWire.Frame f -> {

@@ -92,7 +92,7 @@ class ModelWireTest {
         unknown[3] = 99;
         assertNull(ModelWire.decode(unknown));
         byte[] revision = body.clone();
-        revision[0] = 3;
+        revision[0] = 4;
         assertNull(ModelWire.decode(revision));
         byte[] zero = body.clone();
         zero[1] = 0;

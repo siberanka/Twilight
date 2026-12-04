@@ -42,6 +42,8 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         long tick;
         UUID carrier;
         int carrierId;
+        ModelWire.Target base;
+        List<ModelWire.Target> pivots = List.of();
 
         Tracked(Entity entity, ModelSource source) {
             this.id = entity.getUniqueId();
@@ -571,24 +573,25 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
                 && t.entity.getEntityId() != snapshot.carrierId()) {
             target = new ModelWire.Target(t.entity.getEntityId(), t.entity.getUniqueId());
         }
+        List<ModelWire.Target> pivots = snapshot.pivots();
         var candidates = bridge.catalog().byKey(snapshot.key());
         EntityModelCatalog.Model definition = preferred(candidates, snapshot.provider(), id -> true);
         if (definition == null) {
             boolean matchingProvider = candidates.stream().anyMatch(model -> fromProvider(model, snapshot.provider()));
             fallback(t, matchingProvider ? "ambiguous-model-source" : "not-converted");
-            displayInteraction(t, snapshot, target);
+            displayInteraction(t, snapshot, target, pivots);
             return;
         }
         if (!bridge.has(definition.id()) || !availableModels.test(definition)) {
             t.definition = definition;
             fallback(t, bridge.has(definition.id()) ? "model-pack-pending-or-changed" : "no-bedrock-definition");
-            displayInteraction(t, snapshot, target);
+            displayInteraction(t, snapshot, target, pivots);
             return;
         }
         if (snapshot.unsupported() != null) {
             t.definition = definition;
             fallback(t, snapshot.unsupported());
-            displayInteraction(t, snapshot, target);
+            displayInteraction(t, snapshot, target, pivots);
             return;
         }
         if (snapshot.carrierUuid() == null) {
@@ -605,7 +608,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         ModelFrame frame = ModelFrames.map(definition, snapshot);
         if (snapshot.hurt()) hurtFrames++;
         boolean fresh = !t.entityMode || t.definition != definition || !snapshot.carrierUuid().equals(t.carrier)
-                || snapshot.carrierId() != t.carrierId;
+                || snapshot.carrierId() != t.carrierId || !java.util.Objects.equals(t.base, target) || !t.pivots.equals(pivots);
         t.definition = definition;
         if (fresh) {
             if (t.carrier != null && !t.carrier.equals(snapshot.carrierUuid())) bridge.unmark(t.carrier, t.carrierId);
@@ -613,14 +616,17 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             t.reason = null;
             t.carrier = snapshot.carrierUuid();
             t.carrierId = snapshot.carrierId();
-            bridge.mark(t.carrier, definition.id(), snapshot.provider(), snapshot.key(), frame, target);
+            t.base = target;
+            t.pivots = pivots;
+            bridge.mark(t.carrier, definition.id(), snapshot.provider(), snapshot.key(), frame, target, pivots);
         }
         bridge.bones(t.carrier, snapshot.boneIds());
         bridge.update(t.carrierId, t.carrier, frame, fresh || (t.tick++ % (FULL_TICKS / READ_TICKS)) == 0);
         t.last = frame;
     }
 
-    private void displayInteraction(Tracked t, ModelSnapshot snapshot, ModelWire.Target target) {
+    private void displayInteraction(Tracked t, ModelSnapshot snapshot, ModelWire.Target target,
+                                    List<ModelWire.Target> pivots) {
         UUID carrier = snapshot.carrierUuid();
         int carrierId = snapshot.carrierId();
         boolean valid = "modelengine".equals(snapshot.provider()) && carrier != null && carrierId >= 0;
@@ -631,10 +637,12 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         }
         if (!valid) return;
         ModelFrame frame = new ModelFrame(java.util.Map.of(), 1, snapshot.hitboxWidth(), snapshot.hitboxHeight());
-        if (t.carrier == null) {
+        if (t.carrier == null || !java.util.Objects.equals(t.base, target) || !t.pivots.equals(pivots)) {
             t.carrier = carrier;
             t.carrierId = carrierId;
-            bridge.mark(carrier, ModelWire.INTERACTION, snapshot.provider(), snapshot.key(), frame, target);
+            t.base = target;
+            t.pivots = pivots;
+            bridge.mark(carrier, ModelWire.INTERACTION, snapshot.provider(), snapshot.key(), frame, target, pivots);
         }
         bridge.bones(carrier, snapshot.boneIds());
         bridge.update(carrierId, carrier, frame, (t.tick++ % (FULL_TICKS / READ_TICKS)) == 0);
