@@ -214,6 +214,12 @@ public final class BetterModelSource implements ModelSource {
         tintFields.clear();
     }
 
+    /** The Bukkit entity behind BetterModel's entity wrapper ({@code BaseEntity.platform().source()}), or null. */
+    static Entity bukkitEntity(Object wrapper) {
+        if (Reflect.call(wrapper, "source") instanceof Entity direct) return direct;
+        return Reflect.call(Reflect.call(wrapper, "platform"), "source") instanceof Entity entity ? entity : null;
+    }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
     void subscribe(Plugin owner, String eventName, boolean creation, Consumer<Entity> consumer) {
         try {
@@ -236,7 +242,10 @@ public final class BetterModelSource implements ModelSource {
                     if (!(Reflect.call(source, "uuid") instanceof UUID uuid)) return;
                     if (creation) created.put(uuid, tracker);
                     else created.remove(uuid, tracker);
-                    Entity carrier = Reflect.call(source, "source") instanceof Entity entity ? entity : Bukkit.getEntity(uuid);
+                    // The wrapper knows its Bukkit entity; a lookup by id is only allowed on the main thread (BetterModel fires these
+                    // events from its workers and from Geyser's connection threads, where the lookup is refused).
+                    Entity carrier = bukkitEntity(source);
+                    if (carrier == null && Bukkit.isPrimaryThread()) carrier = Bukkit.getEntity(uuid);
                     if (carrier != null) consumer.accept(carrier);
                 } catch (RuntimeException failure) {
                     owner.getLogger().fine("BetterModel event ignored: " + failure);
