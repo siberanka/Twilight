@@ -46,7 +46,7 @@ are in the [reports](docs/); limits per feature are in [docs/COMPATIBILITY.md](d
 |---|---|
 | Java | 21 or newer (Twilight is built with Java 25, release 21) |
 | Backend server | Paper, Folia or Spigot 1.21.4 or newer; newest versions first (tested on Paper 26.2) |
-| Geyser | 2.x with custom content enabled; the runtime bridges are validated against Geyser 2.11.3, 2.12.0 and 2.12.1 (build 1298) |
+| Geyser | 2.x with custom content enabled; the runtime bridges target Geyser 2.11.3, 2.12.0 and 2.12.1. For 1.0.2 model test coverage, see [Geyser deployment](docs/COMPATIBILITY.md#geyser-deployment) |
 | Bedrock clients | The current release (tested with 1.26.5203); older ones as far as Geyser supports them |
 | Proxy (optional) | Velocity 3.x/4.x or BungeeCord/Waterfall with Geyser on the proxy (tested on Velocity 4.2.0 and BungeeCord 26.1) |
 
@@ -181,7 +181,7 @@ flow mappings are only read and checked, never changed.
 | `sync-provider-changes` | `true` | Build again after provider reload/pack events and commands |
 | `startup-delay-ticks` | `40` | Delay before automatic builds (1-72000) |
 | `provider-command-delay-ticks` | `100` | Delay after a provider command, for its output to be written |
-| `maximum-source-bytes` | `1073741824` | Upper limit of all source bytes read in one build |
+| `maximum-source-bytes` | `1073741824` | Byte limit per source directory or ZIP (minimum 1 MiB). For ZIPs, the limit applies to the file on disk and separately to the actual expanded bytes of entries Twilight reads. Each selected entry counts once and has a 128 MiB expanded ceiling. Entries outside `assets/` and `data/` are not decompressed |
 | `maximum-archive-entries` | `100000` | Upper limit of entries per source archive |
 | `download-vanilla-assets` | `true` | Download the version's client assets from Mojang (hash-verified) when a build needs them |
 | `animated-textures` | `full` | How `.mcmeta` animated textures are exported (see [Animated textures](#animated-textures)): `full` the authored frames, times and interpolation within the limits; `simple` cheaper (blocks as in full; items and displays get at most 8 evenly sampled states and no pre-rendered interpolation); `off` the first frame only, the pack is as without animation support. A build after changing it is never skipped as a duplicate; a rebuild is needed |
@@ -362,8 +362,9 @@ bedrock:                 # see "Bedrock runtime on the proxy"
 | `bedrock-network.*` | The [Bedrock network](#bedrock-network) layer on the proxy's Geyser, with the same keys as on a backend; `threads: auto` = a quarter of the processors (1-4) |
 
 Every pack is checked before use: it must be a ZIP below the size limit with `manifest.json` at its
-root and no entry that could escape a folder. A pack that fails the check, a failed download or an
-incomplete transfer keeps the previous pack.
+root and no entry that could escape a folder. The proxy checks the manifest's actual expanded size against
+its 1 MiB limit. A pack that fails the check, a failed download or an incomplete transfer keeps the previous
+pack.
 
 ### Attaching to Geyser
 
@@ -792,10 +793,12 @@ backend's pack after a switch may see displays until it reconnects or transfers 
 
 ### Providers and fallbacks
 
-- **ModelEngine R4.1.0.** Twilight uses ModelEngine's hitbox entity, so attacks and interactions reach its
-  hitbox. ModelEngine's death animation can continue until it removes the model. Twilight follows its
-  visibility behaviour, including drawing groups hidden only by Blockbench's eye icon. On Folia, model
-  discovery and tracking use Folia's entity and region schedulers.
+- **ModelEngine R4.1.0.** Bedrock attacks and right clicks on bone displays, packet-only pivots and the
+  base entity reach ModelEngine's hitbox in entity and display modes, including models restored after a
+  restart. With twilight-proxy on Velocity or BungeeCord, the proxy and backend negotiate click routing
+  support so older peers keep working. ModelEngine's death animation can continue until it removes the
+  model. Twilight follows its visibility behaviour, including drawing groups hidden only by Blockbench's
+  eye icon. On Folia, model discovery and tracking use Folia's entity and region schedulers.
 - **BetterModel 3.3.x and 3.4.x.** Twilight uses the tracker’s base entity and follows the tracker's bone
   visibility, animation and scale. Dummies without a carrier and entities with multiple trackers use displays.
   Reloading rediscovers active models.
@@ -907,6 +910,11 @@ settings for the next check.
 `/twilight diagnose` (alias `doctor`) and `/twilightproxy diagnose` print the platform, the layers with the reason
 each one is off, the conflict settings in force and every finding, and save the same lines to
 `reports/diagnostics.txt` (`plugins/twilight-proxy/reports/diagnostics.txt` on a proxy).
+
+On the server running Geyser, the ModelEngine interaction report shows whether the click-routing translator is
+installed, linked bone counts by scope (local or per backend), routed and native click counts, counters for each
+rejection reason, and up to eight recent click targets. With Geyser on a proxy, the backend reports its bone links
+to the proxy and whether the proxy advertised interaction support.
 
 Sample (a backend with GeyserModelEngine installed and another tool's mapping file; Leaf 1.21.11, Geyser 2.12):
 
@@ -1344,7 +1352,7 @@ Bu sayfa yöneticiler ve eklenti geliştiricileri için başvuru kaynağıdır. 
 |---|---|
 | Java | 21 veya üstü (Twilight Java 25 ile, release 21 olarak derlenir) |
 | Arka uç sunucu | Paper, Folia veya Spigot 1.21.4 veya üstü; önce en yeni sürümler (Paper 26.2 üzerinde test edildi) |
-| Geyser | Özel içeriği açık 2.x; çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0 ve 2.12.1'e (1298 numaralı derleme) karşı doğrulandı |
+| Geyser | Özel içeriği açık 2.x; çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0 ve 2.12.1'i hedefler. 1.0.2 model testlerinin kapsamı için [Geyser dağıtımına](docs/COMPATIBILITY.md#geyser-dağıtımı) bakın |
 | Bedrock istemcileri | Güncel sürüm (1.26.5203 ile test edildi); eskileri Geyser'ın desteklediği kadar |
 | Proxy (isteğe bağlı) | Proxy'de Geyser bulunan Velocity 3.x/4.x veya BungeeCord/Waterfall (Velocity 4.2.0 ve BungeeCord 26.1 üzerinde test edildi) |
 
@@ -1483,7 +1491,7 @@ yalnızca okunur ve denetlenir, asla değiştirilmez.
 | `sync-provider-changes` | `true` | Sağlayıcı yeniden yükleme/paket olaylarından ve komutlarından sonra yeniden derler |
 | `startup-delay-ticks` | `40` | Otomatik derlemelerden önceki gecikme (1-72000) |
 | `provider-command-delay-ticks` | `100` | Bir sağlayıcı komutundan sonra, çıktısının yazılması için gecikme |
-| `maximum-source-bytes` | `1073741824` | Bir derlemede okunan tüm kaynak baytlarının üst sınırı |
+| `maximum-source-bytes` | `1073741824` | Kaynak dizini veya ZIP başına bayt sınırı (en az 1 MiB). ZIP'lerde sınır hem diskteki dosyaya hem de Twilight'ın okuduğu girdilerin açılmış gerçek bayt toplamına ayrı ayrı uygulanır. Seçilen her girdi bir kez sayılır ve açıldığında en fazla 128 MiB olabilir. `assets/` ve `data/` dışındaki girdiler açılmaz |
 | `maximum-archive-entries` | `100000` | Kaynak arşivi başına girdi üst sınırı |
 | `download-vanilla-assets` | `true` | Bir derleme gerektirdiğinde sürümün istemci varlıklarını Mojang'dan indirir (karma doğrulamalı) |
 | `animated-textures` | `full` | `.mcmeta` animasyonlu dokuların nasıl dışa aktarılacağı ([Animasyonlu dokular](#animasyonlu-dokular)): `full` yazarın kareleri, süreleri ve ara geçişi sınırlar içinde; `simple` daha ucuz (bloklar full gibi; eşyalar ve görüntüler en çok 8 eşit aralıklı durum alır, önceden çizilmiş ara geçiş yok); `off` yalnızca ilk kare, paket animasyon desteği olmayan gibidir. Değiştirdikten sonra yapılan derleme yinelenen sayılıp atlanmaz; yeniden derleme gerekir |
@@ -1664,8 +1672,8 @@ bedrock:                 # "Proxy'de Bedrock çalışma zamanı" bölümüne bak
 | `bedrock-network.*` | Proxy'nin Geyser'ındaki [Bedrock ağı](#bedrock-ağı) katmanı, arka uçtakiyle aynı anahtarlarla; `threads: auto` = işlemcilerin dörtte biri (1-4) |
 
 Her paket kullanılmadan önce denetlenir: boyut sınırının altında, kökünde `manifest.json` bulunan ve hiçbir
-girdisi klasör dışına çıkamayan bir ZIP olmalıdır. Denetimi geçemeyen bir paket, başarısız bir indirme veya
-eksik bir aktarım önceki paketi korur.
+girdisi klasör dışına çıkamayan bir ZIP olmalıdır. Proxy, manifestin açılmış gerçek boyutunu 1 MiB sınırına
+göre denetler. Denetimi geçemeyen bir paket, başarısız bir indirme veya eksik bir aktarım önceki paketi korur.
 
 ##### Geyser'a bağlanma
 
@@ -2104,8 +2112,11 @@ modelleri görüntü modunda görebilir.
 
 ##### Sağlayıcılar ve görüntü moduna geçiş
 
-- **ModelEngine R4.1.0.** Twilight, ModelEngine'in çarpışma kutusu varlığını kullanır. Vuruşlar ve
-  etkileşimler bu kutuya ulaşır. ModelEngine modeli kaldırana kadar ölüm animasyonu oynayabilir. Twilight,
+- **ModelEngine R4.1.0.** Bedrock'ta kemik görüntülerine, yalnızca paketlerle gönderilen pivotlara ve temel
+  varlığa yapılan saldırılar ve sağ tıklamalar, yeniden başlatmada geri yüklenen modeller dahil varlık ve
+  görüntü modlarında ModelEngine'in çarpışma kutusuna ulaşır. Velocity veya BungeeCord üzerinde twilight-proxy
+  kullanıldığında proxy ve arka uç yönlendirme desteğini karşılıklı bildirir, eski sürümler çalışmaya devam
+  eder. ModelEngine modeli kaldırana kadar ölüm animasyonu oynayabilir. Twilight,
   yalnızca Blockbench'in göz simgesiyle gizlenen grupları çizmek dahil ModelEngine'in görünürlük davranışını
   izler. Folia'da model keşfi ve takibi, varlık ve bölge zamanlayıcılarını kullanır.
 - **BetterModel 3.3.x ve 3.4.x.** Twilight, model takipçisinin temel varlığını kullanır ve takipçinin kemik
@@ -2223,6 +2234,11 @@ varsayılanlarını korur. Model ve görüntü kararları başlangıçta verilir
 `/twilight diagnose` (takma ad `doctor`) ve `/twilightproxy diagnose`, platformu, her katmanı (kapalıysa nedeniyle),
 geçerli çakışma ayarlarını ve her bulguyu yazdırır, aynı satırları `reports/diagnostics.txt` dosyasına
 (proxy'de `plugins/twilight-proxy/reports/diagnostics.txt`) kaydeder.
+
+Geyser'ın çalıştığı sunucuda ModelEngine etkileşim raporu, tıklama yönlendiricisinin kurulu olup olmadığını,
+kapsam başına (yerel veya arka uç başına) bağlı kemik sayılarını, yönlendirilen ve doğrudan işlenen tıklamaların
+sayılarını, her ret nedeninin sayacını ve en fazla son sekiz tıklama hedefini gösterir. Geyser proxy'deyse arka uç,
+proxy'ye gönderdiği kemik bağlantılarını ve proxy'nin etkileşim desteği bildirip bildirmediğini raporlar.
 
 Örnek (GeyserModelEngine kurulu ve başka bir aracın eşleme dosyası olan bir arka uç; Leaf 1.21.11, Geyser 2.12): günlük satırları aynıdır (yukarıdaki İngilizce örneğe bakın; ileti metinleri İngilizcedir).
 

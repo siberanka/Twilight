@@ -28,7 +28,7 @@ installing, keep backups, and [report problems](https://github.com/siberanka/twi
 |---|---|---|
 | Java | 21 or newer | Built with Java 25 for release 21 |
 | Server | Paper, Folia, Spigot 1.21.4 or newer, and their forks | Tested on Paper 26.2 and 26.3, Leaf 26.3, 1.21.11, 1.21.8 and 1.21.4 |
-| Geyser | 2.x with `enable-custom-content: true` (Geyser's default) | The runtime layers (text layout, translations, biomes, item displays, loading protection) are validated against Geyser 2.11.3, 2.12.0 and 2.12.1 (build 1298, needed by Bedrock 26.6x clients). On another Geyser build, a layer that cannot attach turns itself off with a warning; packs and item mappings still work |
+| Geyser | 2.x with `enable-custom-content: true` (Geyser's default) | The runtime layers (text layout, translations, biomes, item displays, loading protection) target Geyser 2.11.3, 2.12.0 and 2.12.1. See the [1.0.2 model test coverage](docs/COMPATIBILITY.md#geyser-deployment). On another Geyser build, a layer that cannot attach turns itself off with a warning; packs and item mappings still work |
 | Bedrock clients | The current release | Tested with 1.26.5203 on Windows. Phones and consoles are not tested live; large packs load slowly on phones |
 | Java clients | What the server supports | Tested with 26.2 and 1.21.4 |
 | Proxy (optional) | Velocity; BungeeCord, Waterfall and FlameCord, with Geyser on the proxy and `TwilightProxy.jar` | Floodgate on the proxy and on the backends is supported; tested on Velocity 4.2.0, BungeeCord 26.1 and Waterfall 1.21 |
@@ -42,6 +42,8 @@ Before installing:
 - [Entity models](WIKI.md#entity-models) support ModelEngine R4.1.0 and BetterModel 3.3.x/3.4.x with
   Geyser 2.11.3 or newer, including twilight-proxy on Velocity and BungeeCord. New installs use
   `models.render: auto`. Existing configs keep their mode, and older configs without the key use `display`.
+- Bedrock attacks and right clicks on ModelEngine bone displays, pivots and base entities reach the model's
+  hitbox in entity and display modes.
 - On a JVM with a Turkish or Azerbaijani locale, start the server or proxy with
   `-Duser.language=en -Duser.country=US`, otherwise Geyser skips item mappings.
 - With Geyser on the proxy, text layout, translations, loading protection, custom blocks, item displays
@@ -362,7 +364,7 @@ yedek alın ve [sorunları bildirin](https://github.com/siberanka/twilight/issue
 |---|---|---|
 | Java | 21 veya daha yeni | Java 25 ile release 21 için derlenir |
 | Sunucu | Paper, Folia, Spigot 1.21.4 veya daha yeni ve bunların türevleri | Paper 26.2, 26.3 ve Leaf 26.3, 1.21.11, 1.21.8 ve 1.21.4 üzerinde test edildi |
-| Geyser | `enable-custom-content: true` ile 2.x (Geyser'ın varsayılanı) | Çalışma zamanı katmanları (yazı yerleşimi, çeviriler, biyomlar, eşya görüntüleri, yükleme koruması) Geyser 2.11.3, 2.12.0 ve 2.12.1'e (Bedrock 26.6x istemcilerinin gerektirdiği 1298 numaralı derleme) göre doğrulandı. Başka bir Geyser derlemesinde bağlanamayan bir katman uyarıyla kendini kapatır; paketler ve eşya eşlemeleri yine çalışır |
+| Geyser | `enable-custom-content: true` ile 2.x (Geyser'ın varsayılanı) | Çalışma zamanı katmanları (yazı yerleşimi, çeviriler, biyomlar, eşya görüntüleri, yükleme koruması) Geyser 2.11.3, 2.12.0 ve 2.12.1'i hedefler. [1.0.2 model testlerinin kapsamına](docs/COMPATIBILITY.md#geyser-dağıtımı) bakın. Başka bir Geyser derlemesinde bağlanamayan bir katman uyarıyla kendini kapatır; paketler ve eşya eşlemeleri yine çalışır |
 | Bedrock istemcileri | Güncel sürüm | Windows'ta 1.26.5203 ile test edildi. Telefonlar ve konsollar canlı test edilmedi; büyük paketler telefonlarda yavaş yüklenir |
 | Java istemcileri | Sunucunun desteklediği sürümler | 26.2 ve 1.21.4 ile test edildi |
 | Proxy (isteğe bağlı) | Velocity; BungeeCord, Waterfall ve FlameCord; proxy'de Geyser ve `TwilightProxy.jar` ile | Proxy'de ve arka uçlarda Floodgate desteklenir; Velocity 4.2.0, BungeeCord 26.1 ve Waterfall 1.21 üzerinde test edildi |
@@ -376,6 +378,8 @@ Kurmadan önce:
 - [Varlık modelleri](WIKI.md#varlık-modelleri), Geyser 2.11.3 veya üstüyle ModelEngine R4.1.0 ve BetterModel
   3.3.x/3.4.x'i destekler. Buna Velocity ve BungeeCord üzerindeki twilight-proxy de dahildir. Yeni kurulumlar
   `models.render: auto` kullanır. Mevcut ayar korunur, anahtarın eksik olduğu eski yapılandırmalar `display` kullanır.
+- Bedrock'ta ModelEngine kemik görüntülerine, pivotlara ve temel varlıklara yapılan saldırılar ve sağ tıklamalar
+  varlık ve görüntü modlarında modelin çarpışma kutusuna ulaşır.
 - Dili Türkçe veya Azerice olan bir JVM'de sunucuyu veya proxy'yi `-Duser.language=en -Duser.country=US` ile
   başlatın; aksi hâlde Geyser eşya eşlemelerini atlar.
 - Geyser proxy'deyken yazı yerleşimi, çeviriler, yükleme koruması, özel bloklar, eşya görüntüleri

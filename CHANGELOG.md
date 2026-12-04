@@ -21,7 +21,7 @@ All notable changes in Twilight are documented here.
   (`bedrock.entity-models: true` by default). ModelEngine entity tracking supports Folia's entity and region
   schedulers. See the [compatibility matrix](docs/COMPATIBILITY.md) for validation coverage.
 - Build summaries give per-model display fallback reasons. `/twilight diagnose` and `/twilightproxy diagnose`
-  show runtime model status.
+  show runtime model status and ModelEngine interaction diagnostics.
 - Java `.mcmeta` texture animation and detection of conflicts with other Bedrock content tools are included
   from the prerelease. Configure them with `generation.animated-textures` and `integrations.conflicts`.
 
@@ -34,6 +34,13 @@ All notable changes in Twilight are documented here.
 
 ### Fixed
 
+- Fixed Bedrock attacks and right clicks that could miss ModelEngine models at close range or when aiming
+  low in 1.0.2-pre.1. ModelEngine ignored clicks that landed on its bone displays or packet-only pivots.
+  Clicks on those entities and the base entity now reach the
+  model's hitbox in entity and display modes, including restored models, Folia and Velocity or BungeeCord
+  with twilight-proxy. Proxy and backend negotiate the routing capability so older peers keep working.
+- ItemsAdder's `output/generated.zip` no longer stops a pack build when its ZIP headers declare incorrect
+  entry sizes.
 - BetterModel models on living entities no longer turn twice with their carrier. The dismount hint is
   translated for every supported Bedrock locale.
 - Existing models are discovered after startup and reload. BetterModel carrier lookup avoids unsafe
@@ -51,6 +58,9 @@ All notable changes in Twilight are documented here.
   update ordering. Queued Geyser work is bounded per session, including for slow clients.
 - Pack hosting tightens request and connection limits. Resource ingestion checks archive, image, animation
   and model limits before expensive processing.
+- Each source ZIP entry read counts once toward the archive's expanded `generation.maximum-source-bytes`
+  budget, with a 128 MiB expanded ceiling per entry. Entries outside `assets/` and `data/` are not decompressed. The
+  proxy pack manifest check and vanilla asset cache also enforce their limits on actual expanded bytes.
 
 ### Upgrade notes
 
@@ -328,7 +338,7 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
   (`bedrock.entity-models: true` varsayılandır). ModelEngine varlık takibi Folia'nın varlık ve bölge
   zamanlayıcılarını destekler. Doğrulama kapsamı için [uyumluluk tablosuna](docs/COMPATIBILITY.md#türkçe) bakın.
 - Derleme özetleri her modelin görüntü moduna geçme nedenini bildirir. `/twilight diagnose` ve
-  `/twilightproxy diagnose` çalışma anındaki model durumunu gösterir.
+  `/twilightproxy diagnose` çalışma anındaki model durumunu ve ModelEngine etkileşim tanılamasını gösterir.
 - Ön sürümde gelen Java `.mcmeta` doku animasyonları ve diğer Bedrock içerik araçlarıyla çakışma algılama
   bu sürüme dahil edildi. Bunları `generation.animated-textures` ve `integrations.conflicts` ile ayarlayabilirsiniz.
 
@@ -341,6 +351,15 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
 
 ##### Düzeltmeler
 
+- 1.0.2-pre.1'de Bedrock oyuncularının ModelEngine modellerine yakından veya aşağı nişan alarak yaptığı
+  saldırıların ve sağ tıklamaların boşa gitmesi düzeltildi. ModelEngine, kemik görüntülerine ya da yalnızca
+  paketlerle gönderilen pivotlara isabet eden tıklamaları yok sayıyordu. Bu varlıklara ve temel varlığa
+  yapılan tıklamalar artık varlık ve görüntü modlarında modelin
+  çarpışma kutusuna ulaşır. Buna yeniden başlatmada geri yüklenen modeller, Folia ve twilight-proxy ile
+  Velocity veya BungeeCord da dahildir. Proxy ile arka uç yönlendirme desteğini karşılıklı bildirir ve
+  eski sürümler çalışmaya devam eder.
+- ItemsAdder'ın `output/generated.zip` dosyası, ZIP başlıklarında yanlış girdi boyutları bildirildiğinde
+  artık paket derlemesini durdurmaz.
 - Canlı bir varlığa bağlı BetterModel modeli taşıyıcısıyla birlikte iki kez dönmez. Desteklenen tüm Bedrock
   dillerinde çevrilmiş inme ipucu gösterilir.
 - Dünyadaki modeller açılış ve yeniden yükleme sonrasında bulunur. BetterModel taşıyıcısı aranırken yanlış iş
@@ -358,6 +377,10 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
   güncellemeleri denetler. Geyser'da yavaş istemciler dahil her oturum için kuyruğa alınan iş miktarı sınırlıdır.
 - Paket sunucusunda istek ve bağlantı sınırları sıkılaştırıldı. Kaynaklar işlenirken arşiv, görsel, animasyon
   ve model sınırları yüksek maliyetli işlemlerden önce denetlenir.
+- Kaynak ZIP'te okunan her girdi, arşivin açılmış verileri için `generation.maximum-source-bytes` sınırına
+  bir kez sayılır. Her girdi açıldığında en fazla 128 MiB olabilir. `assets/` ve `data/` dışındaki girdiler
+  açılmaz. Proxy paketinin manifest denetimi ve vanilla varlık önbelleği de kendi sınırlarını açılan
+  gerçek bayt sayısına uygular.
 
 ##### Yükseltme notları
 

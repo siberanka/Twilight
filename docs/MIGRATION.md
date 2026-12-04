@@ -71,7 +71,9 @@ installed Bedrock players may see models twice and Twilight logs one warning at 
   extension) and `GeyserModelEngineExtension` with its generated pack folder
   (`extensions/geysermodelengineextension/`), then restart. Use `models.render: auto` to convert compatible models from the providers' sources, then
   build and publish the pack and restart the Geyser host to register the models. Older configs may still use
-  `display`. See [Entity models](../WIKI.md#entity-models).
+  `display`. In 1.0.2, Bedrock attacks and right clicks on ModelEngine bone displays, pivots and base entities
+  reach the hitbox in both modes. For proxy networks, update Twilight and twilight-proxy to enable this routing
+  across the proxy connection. See [Entity models](../WIKI.md#entity-models).
 - **Keep GeyserModelEngine**: set `integrations.conflicts.model-bones: other`. With its extension in Geyser's
   `extensions/`, Twilight then leaves model bones to it and builds no bone models for the pack. Twilight still
   handles everything else (furniture, items, blocks, menus). Models you did not export for GeyserModelEngine are not
@@ -196,7 +198,10 @@ tek uyarı yazar.
   `GeyserModelEngineExtension` ile üretilmiş paket klasörünü (`extensions/geysermodelengineextension/`) kaldırıp
   yeniden başlatın. Uyumlu modelleri sağlayıcıların kaynaklarından dönüştürmek için `models.render: auto` kullanın.
   Paketi derleyip yayımlayın ve modelleri kaydetmek için Geyser'ın çalıştığı sunucuyu veya proxy'yi yeniden başlatın.
-  Eski yapılandırmalar hâlâ `display` kullanıyor olabilir. [Varlık modellerine](../WIKI.md#varlık-modelleri) bakın.
+  Eski yapılandırmalar hâlâ `display` kullanıyor olabilir. 1.0.2'de Bedrock'ta ModelEngine kemik görüntülerine,
+  pivotlara ve temel varlıklara yapılan saldırılar ve sağ tıklamalar her iki modda da çarpışma kutusuna ulaşır.
+  Proxy kullanılan ağlarda yönlendirmenin proxy bağlantısında da çalışması için Twilight ve twilight-proxy'yi
+  güncelleyin. [Varlık modellerine](../WIKI.md#varlık-modelleri) bakın.
 - **GeyserModelEngine'i tutun**: `integrations.conflicts.model-bones: other` yapın. Uzantısı Geyser'ın
   `extensions/` klasöründeyse Twilight o zaman model kemiklerini ona bırakır ve pakete kemik modeli koymaz.
   Twilight geri kalan her şeyi (mobilyalar, eşyalar, bloklar, menüler) yapmaya devam eder. GeyserModelEngine için

@@ -13,7 +13,7 @@ surface. Planned scenarios do not change the support statuses below.
 | Platform | Status | Notes |
 |---|---|---|
 | Paper 1.21.4+ | Implemented | Primary compile and runtime target. |
-| Folia 1.21.4+ | Implemented | Global scheduler adapter and a dedicated conversion worker. ModelEngine entity mode uses entity and region scheduling. Startup, pack build and reload were checked with Folia 1.21.11, Geyser 2.12.0 and BetterModel 3.3.0. |
+| Folia 1.21.4+ | Implemented | Global scheduler adapter and a dedicated conversion worker. ModelEngine entity mode uses entity and region scheduling. Bedrock tested live on Folia 1.21.11 with Geyser-Spigot 2.12.1 and ViaVersion (required by that Geyser version on 1.21.11). BetterModel 3.3.0 passed entity rendering, animation, near and far viewing, reloads, melee and bow checks. ModelEngine R4.1.0 passed entity rendering, animation, tint, reload, hit and right-click checks. Its own save cache can log `main thread check` errors on Folia. |
 | Spigot 1.21.4+ | Implemented core | Bukkit scheduler fallback; no Paper-only hard link at runtime. |
 | Fabric client | Unsupported | Retired. Twilight is server-only. |
 
@@ -65,7 +65,7 @@ and Geyser item mappings) for a proxy Geyser or another plugin that sends the pa
 
 | Source | Discovery | Conversion |
 |---|---|---|
-| ItemsAdder contents/data/cache/generated packs/API | Implemented | The generated output pack (what Java players download) outranks authored roots and data/cache, which fill gaps. A leftover folder without the plugin, or a pack the settings do not send while another provider sends one, only fills gaps. First-load, load-data, and pack-compressed events are observed. |
+| ItemsAdder contents/data/cache/generated packs/API | Implemented | The generated output pack (what Java players download) outranks authored roots and data/cache, which fill gaps. A leftover folder without the plugin, or a pack the settings do not send while another provider sends one, only fills gaps. First-load, load-data, and pack-compressed events are observed. Incorrect ZIP entry sizes in `output/generated.zip` are tolerated within the actual expanded-byte limits. |
 | CraftEngine resources/cache/generated packs/API | Implemented | `generated/resource_pack.zip` (which also merges CustomNameplates and BetterModel output) outranks the working folders when CraftEngine sends it. `loadedItems`, reload, and pack-generation events are supported; richer component mapping remains in progress. |
 | CustomNameplates and BetterHUD packs | Implemented | Discovered as resource packs; their font images take part in the text layout. Layered boss bar backgrounds and shifted text match Java; ridden players hide their own Bedrock name and the name tag box is hidden (`ui.nametag-background: auto`). Hex gradients use Bedrock's 28 text colours. |
 | Nexo/Oraxen packs/API | Implemented | Standard item assets implemented; Nexo's vanilla asset cache is ignored and its delivery settings are read. Oraxen array registries and item-load/pack events are supported, while version-specific API failures fall back to files and are logged. Nexo was verified from files; no test server runs the plugin. Oraxen 1.220 is verified live on Leaf 26.3 and 1.21.4: items, display-entity furniture, custom blocks and worn equipment. |
@@ -155,9 +155,11 @@ Discovery counters also cover sounds, blockstates, `.bbmodel` files, and datapac
 
 ## Geyser deployment
 
-For 1.0.2 entity models, Geyser 2.11.3 and 2.12.0 were checked at startup and definition registration.
-Live Bedrock rendering was checked on 2.12.1, with BetterModel locally and through Velocity and
-BungeeCord and with ModelEngine locally. Choose a Geyser build that supports your players' Bedrock protocol.
+For 1.0.2 entity models, Geyser 2.11.3 and 2.12.0 were checked for startup and model definition registration
+only because the available Bedrock client could not join those versions. Live Bedrock rendering for BetterModel
+and ModelEngine was checked on Geyser 2.12.1 directly and through Velocity and BungeeCord. The 57-model ModelEngine
+scene was also tested live on all three connection types, and ModelEngine hits directly, through Velocity and on Folia. Choose a Geyser build that
+supports your players' Bedrock protocol.
 
 
 Twilight owns only `packs/twilight.zip`, `custom_mappings/twilight_*`, and explicitly generated locale override files recorded in its deployment manifest. Deployment stages and hashes all files, snapshots the previous owned set, publishes with atomic replacement where supported, rolls back on failure, and retains three snapshots by default. Deploy and rollback compare mappings with the startup snapshot: a difference reports a required server restart and suppresses the ineffective Geyser reload. Configuration reload preserves that state. Unchanged mappings permit a controlled resource reload. Unrelated Geyser files are never removed.
@@ -182,7 +184,7 @@ geniş gerekli test yüzeyini tanımlar. Planlanan senaryolar aşağıdaki deste
 | Platform | Durum | Notlar |
 |---|---|---|
 | Paper 1.21.4+ | Uygulandı | Birincil derleme ve çalışma zamanı hedefi. |
-| Folia 1.21.4+ | Uygulandı | Genel zamanlayıcı bağdaştırıcısı ve ayrı dönüşüm iş parçacığı. ModelEngine varlık modu, varlık ve bölge zamanlayıcılarını kullanır. Folia 1.21.11, Geyser 2.12.0 ve BetterModel 3.3.0 ile açılış, paket derleme ve yeniden yükleme kontrol edildi. |
+| Folia 1.21.4+ | Uygulandı | Genel zamanlayıcı bağdaştırıcısı ve ayrı dönüşüm iş parçacığı. ModelEngine varlık modu, varlık ve bölge zamanlayıcılarını kullanır. Bedrock, Folia 1.21.11 üzerinde Geyser-Spigot 2.12.1 ve ViaVersion (bu Geyser sürümünün 1.21.11'deki gereksinimi) ile canlı test edildi. BetterModel 3.3.0 için varlık çizimi, animasyon, yakın ve uzak mesafeden görünüm, yeniden yükleme, yakın dövüş ve yay çalıştı. ModelEngine R4.1.0 için varlık çizimi, animasyon, renk tonu, yeniden yükleme, vuruş ve sağ tıklama çalıştı. ModelEngine'in kendi kayıt önbelleği Folia'da `main thread check` hataları yazabilir. |
 | Spigot 1.21.4+ | Çekirdek uygulandı | Bukkit zamanlayıcı yedeği; çalışma zamanında Paper'a özgü sabit bağlantı yok. |
 | Fabric istemcisi | Desteklenmiyor | Kaldırıldı. Twilight yalnızca sunucu tarafındadır. |
 
@@ -234,7 +236,7 @@ Geyser eşya eşlemeleri) dışa aktarılır.
 
 | Kaynak | Keşif | Dönüşüm |
 |---|---|---|
-| ItemsAdder contents/data/cache/üretilmiş paketler/API | Uygulandı | Üretilen çıktı paketi (Java oyuncularının indirdiği) yazarın kök dizinlerinin ve data/cache'in önüne geçer; onlar boşlukları doldurur. Eklentisi olmayan kalıntı bir klasör veya başka bir sağlayıcı paket gönderirken ayarların göndermediği bir paket yalnızca boşlukları doldurur. İlk yükleme, veri yükleme ve paket sıkıştırma olayları izlenir. |
+| ItemsAdder contents/data/cache/üretilmiş paketler/API | Uygulandı | Üretilen çıktı paketi (Java oyuncularının indirdiği) yazarın kök dizinlerinin ve data/cache'in önüne geçer; onlar boşlukları doldurur. Eklentisi olmayan kalıntı bir klasör veya başka bir sağlayıcı paket gönderirken ayarların göndermediği bir paket yalnızca boşlukları doldurur. İlk yükleme, veri yükleme ve paket sıkıştırma olayları izlenir. `output/generated.zip` dosyasındaki yanlış ZIP girdi boyutları, açılan gerçek bayt sayısı sınırlar içinde kaldığında derlemeyi durdurmaz. |
 | CraftEngine resources/cache/üretilmiş paketler/API | Uygulandı | CraftEngine gönderdiğinde `generated/resource_pack.zip` (CustomNameplates ve BetterModel çıktısını da birleştirir) çalışma klasörlerinin önüne geçer. `loadedItems`, yeniden yükleme ve paket üretim olayları desteklenir; daha zengin bileşen eşlemesi sürüyor. |
 | CustomNameplates ve BetterHUD paketleri | Uygulandı | Kaynak paketi olarak keşfedilir; font görselleri yazı yerleşimine katılır. Katmanlı boss çubuğu arka planları ve kaydırılmış yazı Java ile eşleşir; binilen oyuncular kendi Bedrock adlarını gizler ve ad etiketi kutusu gizlenir (`ui.nametag-background: auto`). Hex gradyanlar Bedrock'un 28 yazı rengini kullanır. |
 | Nexo/Oraxen paketleri/API | Uygulandı | Standart eşya varlıkları uygulandı; Nexo'nun vanilla varlık önbelleği yok sayılır ve teslim ayarları okunur. Oraxen dizi kayıtları ve eşya yükleme/paket olayları desteklenir; sürüme özgü API hataları dosyalara geri düşer ve günlüğe yazılır. Nexo dosyalardan doğrulandı; hiçbir test sunucusu eklentiyi çalıştırmıyor. Oraxen 1.220, Leaf 26.3 ve 1.21.4 üzerinde canlı doğrulandı: eşyalar, görüntü varlığı mobilyalar, özel bloklar ve giyilen ekipman. |
@@ -414,10 +416,12 @@ dönüşümlerini korur.
 
 #### Geyser dağıtımı
 
-1.0.2 varlık modelleri için Geyser 2.11.3 ve 2.12.0'da açılış ve tanım kaydı kontrol edildi.
-Bedrock'ta canlı çizim 2.12.1'de, BetterModel ile yerel Geyser'da ve Velocity ile BungeeCord üzerinden,
-ModelEngine ile yerel Geyser'da kontrol edildi. Oyuncularınızın Bedrock protokolünü destekleyen bir Geyser
-derlemesi seçin.
+Kullanılabilen Bedrock istemcisi Geyser 2.11.3 ve 2.12.0'a bağlanamadığı için 1.0.2 varlık modelleriyle bu
+sürümlerde yalnızca açılış ve model tanımı kaydı kontrol edildi. BetterModel ve ModelEngine için Bedrock'ta
+canlı çizim Geyser 2.12.1 ile doğrudan, Velocity üzerinden ve BungeeCord üzerinden kontrol edildi.
+57 modelli ModelEngine sahnesi de üç bağlantı türünde, ModelEngine vuruşları doğrudan, Velocity üzerinden ve
+Folia'da canlı test edildi. Oyuncularınızın Bedrock
+protokolünü destekleyen bir Geyser derlemesi seçin.
 
 
 Twilight yalnızca `packs/twilight.zip`, `custom_mappings/twilight_*` ve dağıtım manifestine kaydedilmiş,
