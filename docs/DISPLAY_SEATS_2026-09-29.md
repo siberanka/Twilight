@@ -61,7 +61,7 @@ preserve the evidence. The [earlier cloud report](CLOUD_ANCHORS_2026-09-29.md)
 contains the dark-basket baseline. The original seven source-file hashes still
 match; all ten saved player death counters remain zero. Test mobs are stationary
 and invulnerable. Test connection and known overlays are handled by the private
-`ai/client-join/join.py` automation, including the Bedrock away overlay.
+client test automation, including the Bedrock away overlay.
 
 This corrects one specific mount and lighting defect. Full animation timing,
 materials, explicit brightness overrides, billboard behavior, glyphs and UI
@@ -135,7 +135,7 @@ edilmiyor.
 [Önceki bulut raporu](CLOUD_ANCHORS_2026-09-29.md) karanlık sepet temel çizgisini içerir. Özgün yedi
 kaynak dosya karması hâlâ eşleşiyor; kaydedilmiş on oyuncu ölüm sayacı da sıfır. Test mobları sabit ve
 hasar almaz. Test bağlantısı ve bilinen kaplamalar, Bedrock uzakta kaplaması dahil, özel
-`ai/client-join/join.py` otomasyonuyla yönetilir.
+istemci test otomasyonuyla yönetilir.
 
 Bu, belirli bir binek ve ışıklandırma hatasını düzeltir. Tam animasyon zamanlaması, malzemeler, açık
 parlaklık geçersiz kılmaları, billboard davranışı, glifler ve arayüz eşdeğerliği açık kalıyor.

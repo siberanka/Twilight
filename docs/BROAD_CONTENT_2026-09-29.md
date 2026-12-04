@@ -128,8 +128,8 @@ BetterModel griffon poses. Each pair records its actual build hash; older model
 captures are not mislabeled as tests of the inventory build. [Image checksums](images/acceptance/2026-09-30-inventory/sha256.json)
 are provided. All 134 distinct copied source files still match their original
 hashes. Both current test players have 20 health, and all ten saved player death
-counters remain zero. Connections and menu clicks use private scripts documented
-under `ai/`; they do not require repeated manual reading of client dialogs.
+counters remain zero. Connections and menu clicks use private, unpublished test
+scripts; they do not require repeated manual reading of client dialogs.
 
 | Skills background probe: Java | Skills background probe: Bedrock (unsupported) |
 |---|---|
@@ -259,8 +259,8 @@ temel çizgisini, başarılı gezinmeyi, yeni envanter karşılaştırmasını, 
 model görüntüleri envanter derlemesinin testleri olarak yanlış etiketlenmez.
 [Görüntü sağlama toplamları](images/acceptance/2026-09-30-inventory/sha256.json) sağlanır. Kopyalanan 134
 ayrı kaynak dosyanın hepsi hâlâ özgün karmalarıyla eşleşiyor. İki geçerli test oyuncusunun da canı 20 ve
-kaydedilmiş on oyuncu ölüm sayacının hepsi sıfır. Bağlantılar ve menü tıklamaları `ai/` altında
-belgelenen özel betikleri kullanır; istemci iletişim kutularının tekrar tekrar elle okunmasını gerektirmez.
+kaydedilmiş on oyuncu ölüm sayacının hepsi sıfır. Bağlantılar ve menü tıklamaları yayımlanmayan
+özel test betiklerini kullanır; istemci iletişim kutularının tekrar tekrar elle okunmasını gerektirmez.
 
 | Beceri arka planı denemesi: Java | Beceri arka planı denemesi: Bedrock (desteklenmiyor) |
 |---|---|
