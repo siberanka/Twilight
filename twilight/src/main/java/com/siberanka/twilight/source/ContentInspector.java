@@ -39,19 +39,17 @@ public final class ContentInspector {
 
     private void inspectArchive(Path path, Counters counters) throws IOException {
         long archiveBytes = Files.size(path);
-        if (archiveBytes > config.maximumSourceBytes()) throw new IOException("Source exceeds size limit: " + path);
+        if (archiveBytes > config.maximumSourceBytes()) throw new IOException("Source exceeds size limit: " + path
+                + ". Raise generation.maximum-source-bytes to allow a larger archive.");
         counters.bytes += archiveBytes;
         try (ZipFile zip = new ZipFile(path.toFile())) {
             if (zip.size() > config.maximumArchiveEntries()) throw new IOException("Archive entry limit exceeded: " + path);
-            long expandedBytes = 0;
+            // This report only reads ZIP metadata. ResourceIndex checks the actual expanded bytes before exposing assets.
             var entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 if (entry.isDirectory()) continue;
                 String safe = safeEntry(entry.getName(), path);
-                if (entry.getSize() < 0) throw new IOException("Archive entry has unknown expanded size: " + safe);
-                expandedBytes = Math.addExact(expandedBytes, entry.getSize());
-                if (expandedBytes > config.maximumSourceBytes()) throw new IOException("Expanded archive exceeds size limit: " + path);
                 counters.entries++;
                 classify(safe, counters);
             }

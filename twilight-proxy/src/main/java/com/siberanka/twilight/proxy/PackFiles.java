@@ -57,11 +57,9 @@ final class PackFiles {
                         throw new IOException(file.getFileName() + " has an ambiguous manifest");
                     }
                     manifestSeen = true;
-                    long declared = entry.getSize();
-                    if (declared < 0 || declared > MAX_MANIFEST) throw new IOException(file.getFileName() + " has an oversized manifest.json");
                     try (InputStream input = zip.getInputStream(entry)) {
-                        if (input.readNBytes((int) declared + 1).length != declared) {
-                            throw new IOException(file.getFileName() + " has an invalid manifest size");
+                        if (input.readNBytes(MAX_MANIFEST + 1).length > MAX_MANIFEST) {
+                            throw new IOException(file.getFileName() + " has an oversized manifest.json");
                         }
                     }
                 }
