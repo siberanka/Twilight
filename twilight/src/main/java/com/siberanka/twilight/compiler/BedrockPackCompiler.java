@@ -622,6 +622,7 @@ public final class BedrockPackCompiler {
         }
         var output = com.siberanka.twilight.compiler.entity.EntityModels.build("", sources);
         packFiles.putAll(output.files());
+        com.siberanka.twilight.compiler.entity.EntityModelLanguage.add(packFiles, output.manifest());
         var summary = output.summary();
         notices.add("Entity models: " + summary.line());
         int shown = 0;
