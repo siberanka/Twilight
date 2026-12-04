@@ -255,7 +255,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
                 if (!current(source)) return;
                 events++;
                 discover(entity, source, true);
-                if (!folia) publishBeforeTracking(tracked.get(entity.getUniqueId()));
+                publishBeforeTracking(tracked.get(entity.getUniqueId()));
             });
             // ModelEngine fires AddModelEvent before it commits the new model.
             if (!(source instanceof ModelEngineSource)) discover.run();
@@ -306,7 +306,9 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     private void scan() {
         if (sources.values().stream().noneMatch(ModelSource::available)) return;
         if (sources.get("modelengine") instanceof ModelEngineSource engine) {
-            engine.locations(model -> trackLocation(engine, model));
+            engine.models(entity -> owned(entity, () -> {
+                if (!closed && current(engine)) probe(entity);
+            }), model -> trackLocation(engine, model));
         }
         if (folia) Folia.scan(this);
         else scanLoaded(Bukkit.getWorlds());
@@ -413,7 +415,12 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         // A model can move while its callback is queued. The next tick routes to its new location.
         Location current = location.get();
         if (current == null || !owns.test(current)) return;
-        ModelSnapshot snapshot = readSnapshot(read);
+        ModelSnapshot snapshot;
+        try {
+            snapshot = read.get();
+        } catch (RuntimeException transientRead) {
+            return;
+        }
         current = location.get();
         if (current != null && owns.test(current)) publish.accept(snapshot);
     }
@@ -429,7 +436,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         for (Entity e : event.getEntities()) {
             owned(e, () -> {
                 probe(e);
-                if (!folia) publishBeforeTracking(tracked.get(e.getUniqueId()));
+                publishBeforeTracking(tracked.get(e.getUniqueId()));
             });
         }
     }
@@ -529,7 +536,18 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
 
     /** Reads the model once and applies the result: frame to the bridge, or a switch of mode. */
     private void refresh(Tracked t) {
-        applySnapshot(t, current(t.source) ? readSnapshot(t::snapshot) : null);
+        if (!current(t.source)) {
+            applySnapshot(t, null);
+            return;
+        }
+        ModelSnapshot snapshot;
+        try {
+            snapshot = t.snapshot();
+        } catch (RuntimeException transientRead) {
+            // The renderer may be publishing a new frame. Keep the current links until a successful read.
+            return;
+        }
+        applySnapshot(t, snapshot);
     }
 
     private static ModelSnapshot readSnapshot(java.util.function.Supplier<ModelSnapshot> read) {
@@ -722,6 +740,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         lines.add("Entity models: " + entity + (bridge instanceof ProxyModelSink ? " marked for proxy entity mode, " : " marked for local entity mode, ") + display + " in display mode"
                 + (now.isEmpty() ? "" : " " + now) + "; " + bridge.liveEntities() + " alive for Bedrock viewers, "
                 + bridge.spawns() + " spawned since start (" + bridge.spawnStats() + "), " + bridge.removedDisplays() + " bone displays removed");
+        if (bridge instanceof EntityModelBridge local) lines.addAll(local.interactionReport());
         if (!models.isEmpty()) lines.add("  entity models: " + models);
         if (!folia && !bedrock.isEmpty()) {
             Map<String, Integer> near = new TreeMap<>();

@@ -143,14 +143,34 @@ class EntityModelDiscoveryTest {
         assertEquals(List.of(hitbox), unmarked);
     }
 
-    @Test void modelEngineIndexFindsLocationModelsWithoutReadingTheirState() {
+    @Test void restoredModelPublishesEntityBoneLinksWithoutAnAddEvent() throws Exception {
+        setup("ModelEngine", "modelengine");
+        owned.set(true);
+        UUID hitbox = UUID.randomUUID();
+        model.set(snapshot("modelengine", hitbox));
+        World world = stub(World.class, (proxy, method, args) -> switch (method.getName()) {
+            case "getEntities" -> List.of(carrier);
+            default -> fail("Unexpected world access: " + method);
+        });
+        runtime.scanLoaded(List.of(world));
+        assertEquals(List.of(hitbox), marked);
+        assertEquals("twilight:m_bear", lastModelId);
+        assertEquals(java.util.Set.of(8), lastBones);
+        assertEquals(new ModelWire.Target(3, id), lastTarget);
+    }
+
+    @Test void modelEngineIndexFindsBothBaseKindsWithoutReadingTheirState() {
         var index = new java.util.concurrent.ConcurrentHashMap<UUID, EngineModel>();
         UUID syntheticId = UUID.randomUUID();
         index.put(syntheticId, new EngineModel(new EngineBase(null)));
         index.put(id, new EngineModel(new EngineBase(carrier)));
         List<ModelEngineSource.LocationModel> found = new ArrayList<>();
 
-        ModelEngineSource.locationModels(index, found::add);
+        var entities = new ArrayList<Entity>();
+        ModelEngineSource.discoverModels(index, entities::add, found::add);
+
+        assertEquals(1, entities.size());
+        assertSame(carrier, entities.getFirst());
 
         assertEquals(1, found.size());
         assertEquals(syntheticId, found.getFirst().id());

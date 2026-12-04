@@ -447,6 +447,10 @@ public final class ProxyModelSink implements ModelSink {
         lines.add("Entity models over twilight-proxy: " + state
                 + "; " + viewers().size() + " viewer(s), " + readyCount + " model id(s) the proxy can show, "
                 + entries.size() + " marked");
+        long withBones = entries.values().stream().filter(entry -> !entry.bones.isEmpty()).count();
+        long linkedIds = entries.values().stream().mapToLong(entry -> entry.bones.size()).sum();
+        lines.add("  Model bone links to proxy: " + withBones + " models, " + linkedIds + " bone IDs; interaction capability "
+                + (has(ModelWire.INTERACTION) ? "advertised" : "unavailable"));
         lines.add("  sent " + ops.get() + " operation(s) in " + messages.get() + " message(s), " + bytes.get() / 1024 + " KiB; "
                 + deferred.get() + " deferred by the rate limit, " + resyncs.get() + " full resync(s)");
         if (!proxyKnown()) lines.add("  the proxy has not said anything yet: no twilight-proxy with entity-models in front of this server, or no Bedrock player has joined");

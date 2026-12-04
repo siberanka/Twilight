@@ -116,19 +116,47 @@ public final class ModelEngineSource implements ModelSource {
         }
         UUID carrier = null;
         int carrierId = -1;
-        Object hitbox = Reflect.call(Reflect.call(model, "getModelRenderer"), "getHitbox");
+        Object renderer = Reflect.call(model, "getModelRenderer");
+        Object hitbox = Reflect.call(renderer, "getHitbox");
         if (hitbox != null && Reflect.call(hitbox, "getHitboxUuid") instanceof UUID uuid) {
             carrier = uuid;
             carrierId = (int) Reflect.number(Reflect.call(hitbox, "getHitboxId"), -1);
+            width = hitboxDimension(Reflect.call(hitbox, "getWidth"), width);
+            height = hitboxDimension(Reflect.call(hitbox, "getHeight"), height);
         }
-        java.util.Set<Integer> boneIds = new java.util.HashSet<>();
-        Object pivot = Reflect.call(Reflect.call(model, "getModelRenderer"), "getPivot");
-        if (Reflect.call(pivot, "getPassengers") instanceof java.util.Collection<?> riders) {
-            for (Object id : riders) if (id instanceof Integer i) boneIds.add(i);
-        }
+        var boneIds = rendererBoneIds(renderer);
         return new Snapshot(name.toLowerCase(Locale.ROOT), scale, width, height, visible, tint,
                 Reflect.bool(Reflect.call(model, "isMarkedHurt")), List.copyOf(playing), ModelFrames.wrap(head - body), pitch, body,
-                carrier, carrierId, java.util.Set.copyOf(boneIds), unsupported);
+                carrier, carrierId, boneIds, unsupported);
+    }
+
+    static float hitboxDimension(Object tracker, float fallback) {
+        float size = Reflect.number(Reflect.call(tracker, "get"), fallback);
+        return Float.isFinite(size) && size > 0 ? size : fallback;
+    }
+
+    /** Render data covers actual item-display IDs even when a pivot has not published its passenger list. */
+    static java.util.Set<Integer> rendererBoneIds(Object renderer) {
+        var ids = new java.util.HashSet<Integer>();
+        readDisplays(Reflect.call(renderer, "getRendered"), ids);
+        readDisplays(Reflect.call(renderer, "getSpawnQueue"), ids);
+        if (ids.isEmpty()) {
+            Object pivot = Reflect.call(renderer, "getPivot");
+            if (Reflect.call(pivot, "getPassengers") instanceof java.util.Collection<?> riders) {
+                for (Object id : riders) if (id instanceof Integer i && i >= 0) ids.add(i);
+            }
+        }
+        return java.util.Set.copyOf(ids);
+    }
+
+    private static void readDisplays(Object queue, java.util.Set<Integer> ids) {
+        if (!(queue instanceof Map<?, ?> bones)) return;
+        for (Object bone : bones.values()) {
+            if (!(Reflect.call(bone, "getModel") instanceof Map<?, ?> displays)) continue;
+            for (Object display : displays.values()) {
+                if (Reflect.call(display, "getId") instanceof Integer id && id >= 0) ids.add(id);
+            }
+        }
     }
 
     /**
@@ -192,24 +220,25 @@ public final class ModelEngineSource implements ModelSource {
         org.bukkit.event.HandlerList.unregisterAll(marker);
     }
 
-    void locations(Consumer<LocationModel> discover) {
+    void models(Consumer<Entity> entities, Consumer<LocationModel> discover) {
         if (uuidLookup == null || !available()) return;
         try {
             Object api = getApi.invoke(null);
             if (api != null && uuidLookup.get(getUpdaters.invoke(api)) instanceof java.util.concurrent.ConcurrentMap<?, ?> models) {
-                locationModels(models, discover);
+                discoverModels(models, entities, discover);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // Location-model events provide discovery when the index is unavailable.
         }
     }
 
-    static void locationModels(java.util.concurrent.ConcurrentMap<?, ?> models, Consumer<LocationModel> discover) {
+    static void discoverModels(java.util.concurrent.ConcurrentMap<?, ?> models, Consumer<Entity> entities,
+                               Consumer<LocationModel> discover) {
         models.forEach((id, modeled) -> {
             Object base = Reflect.call(modeled, "getBase");
-            if (id instanceof UUID uuid && base != null && !(Reflect.call(base, "getOriginal") instanceof Entity)) {
-                discover.accept(new LocationModel(uuid, modeled, base));
-            }
+            if (!(id instanceof UUID uuid) || base == null) return;
+            if (Reflect.call(base, "getOriginal") instanceof Entity entity) entities.accept(entity);
+            else discover.accept(new LocationModel(uuid, modeled, base));
         });
     }
 

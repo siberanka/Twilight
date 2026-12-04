@@ -131,8 +131,10 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
         else super.despawnEntity();
     }
 
-    boolean exposedToBedrock() {
-        return !actor.withheld() && current();
+    boolean exposedToBedrock(boolean tracksHitbox) {
+        // Velocity can establish the backend after its first spawn packets. A verified
+        // cached hitbox establishes the scope for those displays whose spawn had no scope.
+        return actor.exposed(current(), modelScope != null, tracksHitbox);
     }
 
     boolean current() {
@@ -141,7 +143,7 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
     }
 
     boolean prune() {
-        if (current()) return false;
+        if (current() || modelScope == null && isValid() && session.getEntityCache().getEntityByJavaId(javaId()) == this) return false;
         if (isValid() && session.getEntityCache().getEntityByJavaId(javaId()) == this) {
             actor.reconcile(true, true, geyserId(), session::sendUpstreamPacket, () -> {});
         }

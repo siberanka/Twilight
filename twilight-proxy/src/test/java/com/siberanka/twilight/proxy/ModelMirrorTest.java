@@ -75,6 +75,23 @@ class ModelMirrorTest {
     }
 
     @Test
+    void aSignedModelBaselineCarriesBothTargetAndBoneLinksIntoTheBackendScope() {
+        var base = new ModelWire.Target(12, UUID.randomUUID());
+        var existing = mark("twilight:m_known", 42);
+        var binding = new ModelWire.Mark(uuid, 42, existing.modelId(), "modelengine", "bear", existing.frame(), base);
+        byte[] body = ModelWire.encodeState(100, 1, List.of(binding, new ModelWire.Bones(uuid, Set.of(40, 41))), 1000);
+        var key = com.siberanka.twilight.protocol.PackChannel.Key.derive("shared-key-for-model-test");
+        var signed = com.siberanka.twilight.protocol.PackChannel.modelState(key, 1000, body);
+        var verified = assertInstanceOf(com.siberanka.twilight.protocol.PackChannel.ModelState.class,
+                com.siberanka.twilight.protocol.PackChannel.read(signed, List.of(key), 1000));
+        assertTrue(mirror.apply("Sky", ModelWire.decodeState(verified.body()), verified.time()));
+        assertEquals(base, target.lastTarget);
+        assertEquals(1, mirror.marks("sky"));
+        assertEquals(0, mirror.marks("other"));
+        assertTrue(target.calls.contains("bones 2"));
+    }
+
+    @Test
     void replayAndOlderMarksCannotResurrectARemovedActor() {
         var create = new ModelWire.State(100, 1, List.of(mark("twilight:m_known", 42)));
         var remove = new ModelWire.State(100, 3, List.of(new ModelWire.Unmark(uuid, 42)));

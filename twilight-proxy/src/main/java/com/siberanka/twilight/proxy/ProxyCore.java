@@ -462,6 +462,7 @@ public final class ProxyCore implements TwilightProxyApi {
                 shown = ProxyModels.create(owner, real, ProxyRuntime.logger(platform::info, platform::warn),
                         attachedLate, current.entityModels());
             }
+            shown.bridge().ensureInteractions();
             models = shown;
             started.models(shown);
         } catch (RuntimeException | LinkageError failure) {
