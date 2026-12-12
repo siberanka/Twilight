@@ -179,6 +179,8 @@ final class TwilightItemFrame extends ItemFrameEntity {
     /** The display variant for this frame's item, or null for Geyser's frame block. Visible frames need the switch. */
     private DisplayIndex.Variant choose() {
         if (stack == null || stack.getAmount() <= 0 || bridge.appearance == null) return null;
+        // The frame block displays map contents rather than the map item icon.
+        if ("minecraft:filled_map".equals(DisplayItems.baseItem(stack.getId()))) return null;
         if (!invisible) return bridge.visibleFrameModels() ? TwilightItemDisplay.select(bridge, session, stack, false) : null;
         DisplayIndex.Variant chosen = TwilightItemDisplay.select(bridge, session, stack, false);
         if (chosen == null) bridge.unshown(session, TwilightItemDisplay.unshownKeys(stack, false));

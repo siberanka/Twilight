@@ -125,35 +125,52 @@ public final class DisplayedItems implements Listener, AutoCloseable {
         return !frameVisible || visibleFrames;
     }
 
-    /** The keys of an item display's item, a block display's block, a dropped item's or an invisible frame's (or, with the switch, any frame's) custom item. */
+    /** Keys of displays, dropped custom items, invisible frames' vanilla items and heads, and enabled visible frames' custom items. */
     static List<String> keys(Entity entity, boolean visibleFrames) {
         try {
-            if (entity instanceof ItemDisplay display) {
-                ItemStack stack = display.getItemStack();
-                List<String> keys = keys(stack);
-                if (keys.isEmpty() && stack != null && stack.getType() == org.bukkit.Material.PLAYER_HEAD && !itemModel(stack)) {
-                    List<String> skins = new ArrayList<>();
-                    com.siberanka.twilight.integration.heads.PlayerHeads.head(stack, skins);
-                    for (String skin : skins) if (!skin.startsWith("name:")) keys.add(DisplayKeys.head(skin));
-                    if (!keys.isEmpty()) return keys;
-                }
-                if (keys.isEmpty() && stack != null && !stack.getType().isAir() && !itemModel(stack)) {
-                    String own = DisplayKeys.item(stack.getType().getKey().toString().toLowerCase(Locale.ROOT));
-                    if (DisplayKeys.valid(own)) keys.add(own);
-                }
-                return keys;
-            }
+            if (entity instanceof ItemDisplay display) return displayKeys(display.getItemStack());
             if (entity instanceof BlockDisplay display) {
                 String key = DisplayKeys.block(display.getBlock().getAsString());
                 return key != null && DisplayKeys.valid(key) && !key.equals("block=minecraft:air") ? List.of(key) : List.of();
             }
             if (entity instanceof Item item) return keys(item.getItemStack());
-            // Furniture plugins draw items in invisible frames, which Bedrock shows with the item's display model.
-            if (entity instanceof org.bukkit.entity.ItemFrame frame && framed(frame.isVisible(), visibleFrames)) return keys(frame.getItem());
+            // Invisible frames need display models for vanilla items and heads as well as custom items.
+            if (entity instanceof org.bukkit.entity.ItemFrame frame && framed(frame.isVisible(), visibleFrames)) {
+                ItemStack stack = frame.getItem();
+                if (stack != null && stack.getType() == org.bukkit.Material.FILLED_MAP) return List.of();
+                return frame.isVisible() ? keys(stack) : displayKeys(stack);
+            }
         } catch (RuntimeException | LinkageError unreadable) {
             // An entity a plugin left half set up: nothing to learn from it.
         }
         return List.of();
+    }
+
+    /** A stack's custom keys, else its skin's head keys, else its own item key (as an item display shows it). */
+    private static List<String> displayKeys(ItemStack stack) {
+        List<String> custom = keys(stack);
+        if (!custom.isEmpty() || stack == null) return custom;
+        boolean air = stack.getType().isAir();
+        boolean model = itemModel(stack);
+        boolean playerHead = stack.getType() == org.bukkit.Material.PLAYER_HEAD;
+        List<String> skins = new ArrayList<>();
+        if (!air && !model && playerHead) com.siberanka.twilight.integration.heads.PlayerHeads.head(stack, skins);
+        boolean hasSkin = false;
+        for (String skin : skins) if (!skin.startsWith("name:")) hasSkin = true;
+        String typeKey = air || model || hasSkin ? null : stack.getType().getKey().toString().toLowerCase(Locale.ROOT);
+        return fallbackKeys(custom, air, model, playerHead, skins, typeKey);
+    }
+
+    /** The decision behind {@link #displayKeys}, on plain values so it can be tested without a server. */
+    static List<String> fallbackKeys(List<String> custom, boolean air, boolean itemModel, boolean playerHead,
+                                     List<String> skins, String typeKey) {
+        if (!custom.isEmpty() || air || itemModel) return custom;
+        List<String> result = new ArrayList<>();
+        if (playerHead) for (String skin : skins) if (!skin.startsWith("name:")) result.add(DisplayKeys.head(skin));
+        if (!result.isEmpty()) return result;
+        String own = DisplayKeys.item(typeKey);
+        if (DisplayKeys.valid(own)) result.add(own);
+        return result;
     }
 
     private static boolean itemModel(ItemStack stack) {

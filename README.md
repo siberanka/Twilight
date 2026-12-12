@@ -20,11 +20,12 @@ Twilight is a server-side Java-to-Bedrock custom-content compiler for Geyser. It
 
 ## Status and compatibility
 
-**Twilight 1.0.3 is the stable release.** Read this section before
+**Twilight 1.0.4 is the stable release.** Read this section before
 installing, keep backups, and [report problems](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
-1.0.3 adds support for datapack content such as Stellarity and Terralith, custom weapons, mob textures,
+1.0.4 shows plain vanilla items and player heads in invisible item frames as floating models on Bedrock,
+as Java draws them. It builds on 1.0.3, which adds support for datapack content such as Stellarity and Terralith, custom weapons, mob textures,
 blocks, furniture and animated equipment through new settings that are off by default
 ([release notes](RELEASE_NOTES.md), [changelog](CHANGELOG.md)). Much of this builds on work by Karlo_W
 ([engrkarlo](https://github.com/engrkarlo)), reimplemented and extended in Twilight.
@@ -44,9 +45,9 @@ See the [datapack and custom content guide](docs/DATAPACK_DISCOVERY.md) for setu
 Before installing:
 
 - Install the same version of `Twilight.jar` (backends) and `TwilightProxy.jar` (proxy).
-- Rebuild the pack when upgrading to 1.0.3. Restart the server or proxy running Geyser after the first
+- Rebuild the pack when upgrading to 1.0.4. Restart the server or proxy running Geyser after the first
   build or a build that adds or changes custom items, blocks, player heads or entity models.
-- New 1.0.3 settings are off by default, except `generation.vanilla-item-names` and
+- Settings added in 1.0.3 are off by default, except `generation.vanilla-item-names` and
   `geyser.visible-frame-models`. Turn on what you need in `config.yml`, then run `/twilight convert`
   ([wiki](WIKI.md)). Settings that download Mojang files say so in their comments and at startup.
 - [Entity models](WIKI.md#entity-models) support ModelEngine R4.1.0 and BetterModel 3.3.x/3.4.x with
@@ -369,11 +370,12 @@ sunucunun paketini verir.
 
 #### Durum ve uyumluluk
 
-**Twilight 1.0.3 kararlı sürümdür.** Kurmadan önce bu bölümü okuyun,
+**Twilight 1.0.4 kararlı sürümdür.** Kurmadan önce bu bölümü okuyun,
 yedek alın ve [sorunları bildirin](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
-1.0.3, varsayılan olarak kapalı yeni ayarlarla Stellarity ve Terralith gibi veri paketi içerikleri, özel
+1.0.4, görünmez eşya çerçevelerindeki sade vanilla eşyaları ve oyuncu kafalarını Bedrock'ta Java'daki gibi
+havada duran modeller olarak gösterir. 1.0.3 üzerine kuruludur; 1.0.3, varsayılan olarak kapalı yeni ayarlarla Stellarity ve Terralith gibi veri paketi içerikleri, özel
 silahlar, mob dokuları, bloklar, mobilyalar ve animasyonlu ekipman için destek ekler
 ([sürüm notları](RELEASE_NOTES.md#türkçe), [değişiklik günlüğü](CHANGELOG.md#türkçe)). Bunun önemli bir bölümü
 Karlo_W'nun ([engrkarlo](https://github.com/engrkarlo)) çalışmalarına dayanır ve Twilight'ta yeniden
@@ -394,9 +396,9 @@ Kurulum ve sınırlar için [veri paketi ve özel içerik rehberine](docs/DATAPA
 Kurmadan önce:
 
 - `Twilight.jar` (arka uçlar) ve `TwilightProxy.jar` (proxy) için aynı sürümü kurun.
-- 1.0.3'e yükseltirken paketi yeniden derleyin. İlk derlemeden veya özel eşya, blok, oyuncu kafası ya da
+- 1.0.4'e yükseltirken paketi yeniden derleyin. İlk derlemeden veya özel eşya, blok, oyuncu kafası ya da
   model varlığı ekleyen veya değiştiren bir derlemeden sonra Geyser'ın çalıştığı sunucuyu veya proxy'yi yeniden başlatın.
-- 1.0.3'ün yeni ayarları, `generation.vanilla-item-names` ve `geyser.visible-frame-models` dışında,
+- 1.0.3'te eklenen ayarlar, `generation.vanilla-item-names` ve `geyser.visible-frame-models` dışında,
   varsayılan olarak kapalıdır. İhtiyacınız olanları `config.yml` içinde açın ve `/twilight convert` çalıştırın
   ([wiki](WIKI.md)). Mojang dosyalarını indiren ayarlar bunu açıklamalarında ve açılışta belirtir.
 - [Varlık modelleri](WIKI.md#varlık-modelleri), Geyser 2.11.3 veya üstüyle ModelEngine R4.1.0 ve BetterModel

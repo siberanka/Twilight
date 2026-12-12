@@ -4,6 +4,21 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.4 - 2026-12-12
+
+### Fixed
+
+- Plain vanilla items and player heads in invisible item frames, as Stellarity and furniture datapacks use them,
+  are now learned by display discovery and shown on Bedrock as floating display models, as Java draws them.
+  Visible frames still show only custom items as display models, and frames holding a filled map keep Geyser's
+  frame so map art shows its contents.
+
+### Credits
+
+- The invisible-frame fix follows a branch by Karlo_W ([engrkarlo](https://github.com/engrkarlo)) in the
+  [fork](https://github.com/engrkarlo/Twilight). siberanka reimplemented it with independent code and tests and
+  added the filled-map guard.
+
 ## 1.0.3 - 2026-12-12
 
 ### Highlights
@@ -442,6 +457,21 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.4 - 2026-12-12
+
+##### Düzeltmeler
+
+- Stellarity ve mobilya veri paketlerinin kullandığı görünmez eşya çerçevelerindeki sade vanilla eşyaları ve oyuncu
+  kafaları artık eşya görüntüsü keşfiyle öğrenilir ve Bedrock'ta Java'daki gibi havada duran görüntü modelleriyle
+  gösterilir. Görünür çerçeveler görüntü modeli olarak yine yalnızca özel eşyaları gösterir; dolu harita tutan
+  çerçeveler Geyser'ın çerçevesini korur, böylece harita sanatı kendi içeriğini gösterir.
+
+##### Katkıda bulunanlar
+
+- Görünmez çerçeve düzeltmesi, Karlo_W'nun ([engrkarlo](https://github.com/engrkarlo))
+  [fork'undaki](https://github.com/engrkarlo/Twilight) bir dala dayanır. siberanka bunu bağımsız kod ve testlerle
+  yeniden yazdı ve dolu harita korumasını ekledi.
 
 #### 1.0.3 - 2026-12-12
 

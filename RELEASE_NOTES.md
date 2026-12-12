@@ -1,6 +1,39 @@
-# Twilight 1.0.3 - stable
+# Twilight 1.0.4 - stable
 
 > Türkçe: [aşağıda](#türkçe)
+
+**Invisible item frames.** Plain vanilla items and player heads in invisible item frames, as Stellarity and
+furniture datapacks use them, are now learned by display discovery and shown on Bedrock as floating display
+models, as Java draws them. Before, only custom items in invisible frames were learned, so these showed as a
+frame with a small icon on servers running Geyser. Visible frames still show only custom items as display models,
+and frames holding a filled map keep Geyser's frame so map art shows its contents.
+
+**Upgrade.** Replace both JARs with 1.0.4. Items already in invisible frames are learned when their chunks load;
+the next build adds their display models. Restart the server running Geyser when Twilight's log asks for it.
+Settings and their defaults are unchanged from 1.0.3.
+
+**Tested.** 1170 tests across 162 suites passed. On Paper 26.3 with Geyser 2.12.2 and a Bedrock 26.70 client,
+the same scene was set up with 1.0.3 and 1.0.4: 1.0.4 learned the stone, diamond sword and More Heads head placed
+in invisible frames (1.0.3 learned none of them), learned no key for the filled map or the item in a visible frame,
+and Bedrock showed the invisible frames' items as floating models while the map and the visible frame kept their
+frames. No new error or warning appeared in the server log.
+
+The [JARs and SHA-256 files](artifacts/) were built locally under siberanka using Java 25. Both JARs carry
+`LICENSE` and `NOTICE` in `META-INF`. No hosted CI was run.
+
+Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom content enabled;
+for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer.
+The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
+
+**Credits.** The invisible-frame fix follows a branch by Karlo_W ([engrkarlo](https://github.com/engrkarlo)) in
+the [fork](https://github.com/engrkarlo/Twilight). siberanka reimplemented it with independent code and tests and
+added the filled-map guard.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.3 - stable
 
 **Datapacks and custom content.** Datapack content such as Stellarity and Terralith, custom equipment, item
 displays and mob textures reach Bedrock through new settings. Server-shown player heads are learned for the next
@@ -549,6 +582,41 @@ Geyser 2.11.3; other Geyser core versions require validation.
 ---
 
 ## Türkçe
+
+### Twilight 1.0.4 - kararlı sürüm
+
+**Görünmez eşya çerçeveleri.** Stellarity ve mobilya veri paketlerinin kullandığı görünmez eşya çerçevelerindeki
+sade vanilla eşyaları ve oyuncu kafaları artık eşya görüntüsü keşfiyle öğrenilir ve Bedrock'ta Java'daki gibi
+havada duran görüntü modelleriyle gösterilir. Önceden görünmez çerçevelerde yalnızca özel eşyalar öğreniliyordu;
+bu yüzden Geyser çalıştıran sunucularda bunlar küçük bir simgeli çerçeve olarak görünüyordu. Görünür çerçeveler
+görüntü modeli olarak yine yalnızca özel eşyaları gösterir; dolu harita tutan çerçeveler Geyser'ın çerçevesini
+korur, böylece harita sanatı kendi içeriğini gösterir.
+
+**Güncelleme.** İki JAR'ı da 1.0.4 ile değiştirin. Görünmez çerçevelerde zaten bulunan eşyalar, chunk'ları
+yüklendiğinde öğrenilir; sonraki derleme görüntü modellerini ekler. Twilight günlüğü istediğinde Geyser'ın
+çalıştığı sunucuyu yeniden başlatın. Ayarlar ve varsayılanları 1.0.3 ile aynıdır.
+
+**Test edildi.** 162 paketteki 1170 test geçti. Paper 26.3, Geyser 2.12.2 ve Bedrock 26.70 istemcisiyle aynı
+sahne 1.0.3 ve 1.0.4 ile kuruldu: 1.0.4 görünmez çerçevelere konan taşı, elmas kılıcı ve More Heads kafasını
+öğrendi (1.0.3 hiçbirini öğrenmedi), dolu harita ve görünür çerçevedeki eşya için anahtar öğrenmedi; Bedrock
+görünmez çerçevelerdeki eşyaları havada duran modeller olarak gösterirken harita ve görünür çerçeve kendi
+çerçevelerini korudu. Sunucu günlüğünde yeni hata veya uyarı görülmedi.
+
+[JAR'lar ve SHA-256 dosyaları](artifacts/) siberanka tarafından Java 25 ile yerel olarak derlendi. İki JAR da
+`META-INF` içinde `LICENSE` ve `NOTICE` taşır. Barındırılan CI çalıştırılmadı.
+
+Çalışma gereksinimleri: Java 21+, Paper/Folia/Spigot 1.21.4+, özel içeriği açık Geyser; twilight-proxy için
+Geyser'ın proxy'de çalıştığı Velocity veya BungeeCord. Varlık modelleri Geyser 2.11.3 veya daha yenisini
+gerektirir. Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler; diğer Geyser çekirdek
+sürümleri doğrulama gerektirir.
+
+**Katkıda bulunanlar.** Görünmez çerçeve düzeltmesi, Karlo_W'nun ([engrkarlo](https://github.com/engrkarlo))
+[fork'undaki](https://github.com/engrkarlo/Twilight) bir dala dayanır. siberanka bunu bağımsız kod ve testlerle
+yeniden yazdı ve dolu harita korumasını ekledi.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
 
 ### Twilight 1.0.3 - kararlı sürüm
 
