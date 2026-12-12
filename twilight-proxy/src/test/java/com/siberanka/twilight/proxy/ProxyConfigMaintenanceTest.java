@@ -42,6 +42,10 @@ class ProxyConfigMaintenanceTest {
         String now = Files.readString(file);
         assertTrue(now.contains("bedrock-network:"), now);
         assertTrue(now.contains("  player-heads: true"), "a setting added to an existing section");
+        assertTrue(now.contains("  frame-shadow-hitbox: false"));
+        assertFalse(config.frameShadowHitbox());
+        assertTrue(now.contains("  visible-frame-models: true"));
+        assertTrue(config.visibleFrameModels());
         assertTrue(now.contains("    survival: survival.zip\n") || now.contains("    survival: survival.zip\r\n"));
         assertFalse(now.contains("lobby: auto"), "the example server is never added to the administrator's list");
         assertEquals(19133, config.transferPort());
@@ -52,6 +56,20 @@ class ProxyConfigMaintenanceTest {
         String once = Files.readString(file);
         load(file);
         assertEquals(once, Files.readString(file));
+    }
+
+    @Test void anExplicitFrameHitboxOptInSurvivesMaintenance() throws Exception {
+        Path file = root.resolve("config.yml");
+        Files.writeString(file, resource("/proxy-config.yml")
+                .replace("frame-shadow-hitbox: false", "frame-shadow-hitbox: true"));
+        assertTrue(load(file).frameShadowHitbox());
+    }
+
+    @Test void anExplicitVisibleFrameModelsOptOutSurvivesMaintenance() throws Exception {
+        Path file = root.resolve("config.yml");
+        Files.writeString(file, resource("/proxy-config.yml")
+                .replace("visible-frame-models: true", "visible-frame-models: false"));
+        assertFalse(load(file).visibleFrameModels());
     }
 
     @Test void invalidValuesAreSetBackAndTheProxyStarts() throws Exception {

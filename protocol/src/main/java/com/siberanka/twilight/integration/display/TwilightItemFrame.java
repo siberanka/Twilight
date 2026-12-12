@@ -11,7 +11,11 @@ import org.cloudburstmc.protocol.bedrock.packet.UpdateBlockPacket;
 import org.geysermc.geyser.entity.spawn.EntitySpawnContext;
 import org.geysermc.geyser.entity.type.ItemFrameEntity;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.EntityMetadata;
+import org.geysermc.geyser.util.InteractionResult;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataType;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.IntEntityMetadata;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ObjectEntityMetadata;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.player.Hand;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.object.Direction;
 import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
 
@@ -19,8 +23,10 @@ import org.geysermc.mcprotocollib.protocol.data.game.item.ItemStack;
  * A Java item frame. Bedrock has item frames only as blocks, always drawn with their frame and an item icon, while
  * Java draws an invisible frame's item alone with its model: ItemsAdder and other furniture plugins build furniture
  * from invisible frames, which on Bedrock lay as frames on the floor showing a small picture. An invisible frame
- * whose item the pack has a display model for is shown as that model in Java's pose instead; visible frames and
- * other items stay Geyser's frame block.
+ * whose item the pack has a display model for is shown as that model in Java's pose instead; other items stay
+ * Geyser's frame block. With {@code geyser.visible-frame-models} on, a visible frame's custom 3D item is shown the same
+ * way (Bedrock would draw it turned and resized inside its own frame): the empty Bedrock frame block stays and takes
+ * the clicks, and Java moves a visible frame's item 0.4375 out instead of 0.5.
  *
  * <p>Java's ItemFrameRenderer draws the item at the frame's centre: it moves by the facing direction times 0.46875,
  * turns the frame to face that way, moves half a block out of an invisible frame, turns by the frame's rotation in
@@ -40,6 +46,9 @@ final class TwilightItemFrame extends ItemFrameEntity {
     private Direction facing = Direction.SOUTH;
     private int turns;
     private boolean invisible, shown, frameRemoved;
+    /** A visible frame shown as a display model; Geyser's own copy of its item is then empty. */
+    boolean visibleModel;
+    private EntityMetadata<ItemStack, ?> lastMetadata;
     private int sequence;
     private DisplayIndex.Variant model;
 
@@ -54,13 +63,23 @@ final class TwilightItemFrame extends ItemFrameEntity {
     }
 
     @Override public void setItemInFrame(EntityMetadata<ItemStack, ?> metadata) {
-        super.setItemInFrame(metadata);
+        lastMetadata = metadata;
         stack = metadata.getValue();
+        // A visible frame shown as a model gets an empty frame block, so Bedrock draws no turned item inside it.
+        super.setItemInFrame(!invisible && choose() != null ? emptied(metadata) : metadata);
+        // Geyser may send the frame block again while updating its contained item.
+        if (invisible) frameRemoved = false;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static EntityMetadata<ItemStack, ?> emptied(EntityMetadata<ItemStack, ?> metadata) {
+        return new ObjectEntityMetadata<ItemStack>(metadata.getId(), (MetadataType<ItemStack>) (MetadataType) metadata.getType(), null);
     }
 
     @Override public void setItemRotation(IntEntityMetadata metadata) {
         super.setItemRotation(metadata);
         turns = Math.floorMod(metadata.getPrimitiveValue(), 8);
+        if (invisible) frameRemoved = false;
     }
 
     @Override protected void setInvisible(boolean value) {
@@ -70,13 +89,24 @@ final class TwilightItemFrame extends ItemFrameEntity {
 
     @Override public void spawnEntity() {
         refresh(true);
-        if (!shown) super.spawnEntity();
+        if (!shown || visibleModel) super.spawnEntity();
         valid = true;
     }
 
     @Override public void updateBedrockMetadata() {
         refresh(false);
-        if (!shown) super.updateBedrockMetadata();
+        if (!shown || visibleModel) super.updateBedrockMetadata();
+    }
+
+    @Override public ItemStack getHeldItem() {
+        return visibleModel ? stack : super.getHeldItem();
+    }
+
+    @Override public InteractionResult interact(Hand hand) {
+        if (!visibleModel) return super.interact(hand);
+        // Geyser's rule, applied to the real item: its own copy is empty so the frame block draws nothing.
+        boolean empty = stack == null || stack.getAmount() <= 0;
+        return empty && session.getPlayerInventory().getItemInHand(hand).isEmpty() ? InteractionResult.PASS : InteractionResult.SUCCESS;
     }
 
     @Override public void moveRelativeRaw(double x, double y, double z, float yaw, float pitch, float headYaw, boolean onGround) {
@@ -110,21 +140,32 @@ final class TwilightItemFrame extends ItemFrameEntity {
 
     /** Chooses between Geyser's frame block and the display model, and sends what changed. */
     private void refresh(boolean spawning) {
-        DisplayIndex.Variant chosen = null;
-        if (invisible && stack != null && stack.getAmount() > 0 && bridge.appearance != null) {
-            chosen = TwilightItemDisplay.select(bridge, session, stack, false);
-            if (chosen == null) bridge.unshown(session, TwilightItemDisplay.unshownKeys(stack, false));
-        }
+        DisplayIndex.Variant chosen = choose();
         if (chosen == null) {
-            if (shown || frameRemoved) {
+            if (shown || frameRemoved || visibleModel) {
                 hideModel();
                 frameRemoved = false;
+                // Give Geyser the real item back so the frame block draws it again.
+                if (visibleModel && lastMetadata != null) super.setItemInFrame(lastMetadata);
+                visibleModel = false;
                 updateBlock(true);
             }
             model = null;
             return;
         }
-        if (!frameRemoved) removeFrameBlock();
+        boolean visibleChosen = !invisible;
+        if (visibleChosen != visibleModel) {
+            // The frame changed between visible and invisible: the actor's box and Geyser's item differ.
+            hideModel();
+            if (visibleChosen && lastMetadata != null) super.setItemInFrame(emptied(lastMetadata));
+            if (!visibleChosen && lastMetadata != null) super.setItemInFrame(lastMetadata);
+            if (visibleChosen && !spawning) {
+                frameRemoved = false;
+                updateBlock(true);
+            }
+            visibleModel = visibleChosen;
+        }
+        if (!visibleChosen && !frameRemoved) removeFrameBlock();
         if (shown && model != null && model.ordinal() == chosen.ordinal() && !spawning) {
             sendPose(chosen);
             return;
@@ -135,10 +176,21 @@ final class TwilightItemFrame extends ItemFrameEntity {
         showModel();
     }
 
+    /** The display variant for this frame's item, or null for Geyser's frame block. Visible frames need the switch. */
+    private DisplayIndex.Variant choose() {
+        if (stack == null || stack.getAmount() <= 0 || bridge.appearance == null) return null;
+        if (!invisible) return bridge.visibleFrameModels() ? TwilightItemDisplay.select(bridge, session, stack, false) : null;
+        DisplayIndex.Variant chosen = TwilightItemDisplay.select(bridge, session, stack, false);
+        if (chosen == null) bridge.unshown(session, TwilightItemDisplay.unshownKeys(stack, false));
+        return chosen;
+    }
+
     private void sendPose(DisplayIndex.Variant variant) {
-        float[] pose = pose(facing, turns);
+        float[] pose = pose(facing, turns, invisible);
         float[] contexts = variant.contexts();
         int appearance = variant.ordinal() * 9 + FIXED;
+        // A shown actor needs the update at once: Geyser's dirty flush ends in ItemFrameEntity.updateBedrockMetadata,
+        // which only updates the block. Before showModel the batch rides in the AddEntityPacket.
         updatePropertiesBatched(batch -> {
             batch.update(bridge.appearance, appearance);
             if (bridge.style != null) batch.update(bridge.style, TwilightItemDisplay.style(0, false, -1));
@@ -155,7 +207,7 @@ final class TwilightItemFrame extends ItemFrameEntity {
                 sequence = (sequence + 1) % 500_000;
                 batch.update(bridge.revision, sequence * 2 + 1);
             }
-        }, false);
+        }, shown);
     }
 
     private void showModel() {
@@ -170,8 +222,20 @@ final class TwilightItemFrame extends ItemFrameEntity {
         packet.setBodyRotation(0);
         // The frame's own box, so Bedrock players can still hit and use the furniture.
         boolean flat = facing == Direction.UP || facing == Direction.DOWN;
-        packet.getMetadata().put(EntityDataTypes.WIDTH, 0.75f);
-        packet.getMetadata().put(EntityDataTypes.HEIGHT, flat ? 0.0625f : 0.75f);
+        // Bedrock derives the blob shadow from the ordinary bounding box.
+        // Keep the actor visible, but use an independent custom interaction box.
+        if (visibleModel) {
+            // The frame block takes the clicks and no blob shadow is wanted.
+            packet.getMetadata().put(EntityDataTypes.WIDTH, 0.01f);
+            packet.getMetadata().put(EntityDataTypes.HEIGHT, 0.01f);
+        } else if (bridge.frameShadowHitbox()) {
+            packet.getMetadata().put(EntityDataTypes.WIDTH, 0.01f);
+            packet.getMetadata().put(EntityDataTypes.HEIGHT, 0.01f);
+            packet.getMetadata().put(EntityDataTypes.HITBOX, FrameHitbox.metadata(flat));
+        } else {
+            packet.getMetadata().put(EntityDataTypes.WIDTH, 0.75f);
+            packet.getMetadata().put(EntityDataTypes.HEIGHT, flat ? 0.0625f : 0.75f);
+        }
         if (propertyManager != null) {
             propertyManager.applyIntProperties(packet.getProperties().getIntProperties());
             propertyManager.applyFloatProperties(packet.getProperties().getFloatProperties());
@@ -203,6 +267,10 @@ final class TwilightItemFrame extends ItemFrameEntity {
 
     static float[] pose(Direction facing, int turns) {
         return FramePose.pose(step(facing), yRot(facing), turns);
+    }
+
+    static float[] pose(Direction facing, int turns, boolean invisible) {
+        return FramePose.pose(step(facing), yRot(facing), turns, invisible);
     }
 
     private static int[] step(Direction direction) {

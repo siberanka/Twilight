@@ -34,6 +34,7 @@ import com.siberanka.twilight.text.TextLayoutTable;
  */
 final class JavaContainerUi {
     static final String PATH = "ui/chest_screen.json";
+    static final String REDSTONE_PATH = "ui/redstone_screen.json";
     static final String COMMON_PATH = "ui/ui_common.json";
     static final int JAVA_TITLE_RIGHT_OF_SLOT_FRAME = 1;
     static final int JAVA_TITLE_ABOVE_SLOT_FRAME = 11;
@@ -201,6 +202,25 @@ final class JavaContainerUi {
         }
         if (pocketJava) {
             for (String[] screen : SCREENS) root.add(screen[0], desktopOnPocket(screen[1]));
+        }
+        return root;
+    }
+
+    /** Redstone screens use their desktop panel and dimensions for both profiles. */
+    static JsonObject redstoneScreen() {
+        JsonObject root = new JsonObject();
+        root.addProperty("namespace", "redstone");
+        for (String name : new String[]{"hopper", "dispenser", "dropper"}) {
+            boolean hopper = name.equals("hopper");
+            JsonObject screen = desktopOnPocket("redstone.panel");
+            for (var variable : screen.getAsJsonArray("variables")) {
+                JsonObject entry = variable.getAsJsonObject();
+                entry.addProperty("$screen_label", "redstone." + name + "_label");
+                entry.add("$screen_dimensions", array(176, hopper ? 133 : 166));
+                entry.add("$grid_dimensions", array(hopper ? 5 : 3, hopper ? 1 : 3));
+                entry.add("$grid_offset", array(0, hopper ? -7 : 0));
+            }
+            root.add(name + "_screen", screen);
         }
         return root;
     }

@@ -352,6 +352,91 @@ class ConfigMaintenanceTest {
         assertEquals(defaults.replace("\r\n", "\n"), ConfigMaintenance.plan(defaults, defaults, ANYTHING, Set.of("sources.providers")).text());
     }
 
+    @Test void releaseFeatureKeysMatchDefaults() throws Exception {
+        var yaml = new org.bukkit.configuration.file.YamlConfiguration();
+        yaml.loadFromString(resource("/config.yml"));
+        for (var feature : com.siberanka.twilight.compiler.BedrockPackCompiler.ExperimentalFeature.values()) {
+            if (com.siberanka.twilight.compiler.BedrockPackCompiler.ExperimentalFeature.NOT_IN_RELEASE.contains(feature)) {
+                assertFalse(yaml.contains(feature.configKey()), feature.configKey());
+            } else {
+                assertTrue(yaml.contains(feature.configKey()), feature.configKey());
+            }
+        }
+    }
+
+    @Test void withheldSwitchesAreNotReportedAsUnknownSettings() throws Exception {
+        String defaults = resource("/config.yml");
+        Path file = write("""
+                generation:
+                  native-particles: true
+                  fishing-rod-buttons: true
+                  natvie-typo: true
+                """);
+        var report = run(file, defaults, new com.siberanka.twilight.config.BackendConfigCheck(root), Set.of("sources.providers"));
+        assertTrue(report.unknown().contains("generation.native-particles"), report.unknown().toString());
+        Set<String> withheld = new java.util.HashSet<>();
+        for (var feature : com.siberanka.twilight.compiler.BedrockPackCompiler.ExperimentalFeature.NOT_IN_RELEASE) {
+            withheld.add(feature.configKey());
+        }
+        List<String> warnings = new ArrayList<>();
+        ConfigMaintenance.warnUnknown("config.yml", report, withheld, warnings::add);
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("generation.natvie-typo"), warnings.getFirst());
+        assertFalse(warnings.getFirst().contains("native-particles"), warnings.getFirst());
+        assertFalse(warnings.getFirst().contains("fishing-rod-buttons"), warnings.getFirst());
+        warnings.clear();
+        ConfigMaintenance.warnUnknown("config.yml", report, warnings::add);
+        assertTrue(warnings.getFirst().contains("native-particles"), "the plain overload still reports every key");
+    }
+
+    @Test void upgradeKeepsExistingVisualSettingsAndDoesNotEnableDraftFeatures() throws Exception {
+        String defaults = resource("/config.yml");
+        Path file = write("""
+                generation:
+                  animated-textures: simple
+                geyser:
+                  elytra-per-player: true # enabled by the administrator
+                  custom-blocks: false
+                """);
+        var validator = new com.siberanka.twilight.config.BackendConfigCheck(root);
+        assertTrue(run(file, defaults, validator, Set.of("sources.providers")).written());
+        String upgraded = Files.readString(file);
+        var yaml = new org.bukkit.configuration.file.YamlConfiguration();
+        yaml.loadFromString(upgraded);
+        assertTrue(upgraded.contains("elytra-per-player: true # enabled by the administrator"));
+        assertEquals("simple", yaml.getString("generation.animated-textures"));
+        assertFalse(yaml.getBoolean("geyser.custom-blocks", true));
+        for (var feature : com.siberanka.twilight.compiler.BedrockPackCompiler.ExperimentalFeature.values()) {
+            String key = feature.configKey();
+            // A switch that is not part of the release is not added; every other one is added switched off.
+            if (com.siberanka.twilight.compiler.BedrockPackCompiler.ExperimentalFeature.NOT_IN_RELEASE.contains(feature)) {
+                assertFalse(yaml.contains(key), key);
+            } else {
+                assertFalse(yaml.getBoolean(key, true), key);
+            }
+        }
+        assertFalse(yaml.getBoolean("geyser.frame-shadow-hitbox", true));
+        assertTrue(yaml.getBoolean("geyser.visible-frame-models", false));
+        assertFalse(yaml.getBoolean("geyser.entity-textures", true));
+        assertFalse(yaml.getBoolean("geyser.entity-texture-variants", true));
+        assertEquals(0, yaml.getInt("geyser.datapack-head-limit", -1));
+        assertEquals(0, yaml.getInt("generation.max-animated-texture-frame", -1));
+        assertFalse(run(file, defaults, validator, Set.of("sources.providers")).written());
+    }
+
+    @Test void repairsInvalidNewLimitsWhileKeepingValidOptIns() throws Exception {
+        String defaults = resource("/config.yml");
+        Path file = write(defaults.replace("max-animated-texture-frame: 0", "max-animated-texture-frame: 63")
+                .replace("datapack-head-limit: 0", "datapack-head-limit: 4097")
+                .replace("datapack-discovery: false", "datapack-discovery: true"));
+        var report = run(file, defaults, new com.siberanka.twilight.config.BackendConfigCheck(root), Set.of("sources.providers"));
+        assertEquals(2, report.repaired().size(), report.repaired().toString());
+        String repaired = Files.readString(file);
+        assertTrue(repaired.contains("max-animated-texture-frame: 0"));
+        assertTrue(repaired.contains("datapack-head-limit: 0"));
+        assertTrue(repaired.contains("datapack-discovery: true"));
+    }
+
     /** A config.yml from 1.0.0-beta.1 gets every newer setting and keeps every value it had. */
     @Test void upgradesARealOldConfiguration() throws Exception {
         String defaults = resource("/config.yml");
@@ -368,6 +453,9 @@ class ConfigMaintenanceTest {
         assertTrue(now.contains("  java-container-layout: false # mine"));
         assertTrue(report.added().contains("bedrock-network.*"), report.added().toString());
         assertTrue(report.added().contains("geyser.player-head-skins-of-players"), report.added().toString());
+        assertTrue(report.added().contains("geyser.datapack-head-limit"), report.added().toString());
+        assertTrue(report.added().contains("geyser.entity-textures"), report.added().toString());
+        assertTrue(report.added().contains("geyser.entity-texture-variants"), report.added().toString());
         assertTrue(report.unknown().isEmpty(), report.unknown().toString());
         // Everything the old file said is still in it, line for line, in the same order.
         List<String> oldLines = YamlOutline.split(old.replace("\r\n", "\n"));

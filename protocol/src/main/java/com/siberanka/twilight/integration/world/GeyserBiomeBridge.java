@@ -1,7 +1,7 @@
 /* Copyright (c) 2026 siberanka. Twilight License (PolyForm Noncommercial 1.0.0 + terms), see LICENSE. */
 package com.siberanka.twilight.integration.world;
 
-import com.google.gson.JsonParser;
+import com.siberanka.twilight.geyser.PackCatalogJson;
 import com.siberanka.twilight.world.BiomeLook;
 import com.siberanka.twilight.world.BiomeMatcher;
 import com.siberanka.twilight.world.BiomeSlots;
@@ -20,10 +20,7 @@ import org.geysermc.mcprotocollib.protocol.packet.configuration.clientbound.Clie
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.level.ClientboundChunksBiomesPacket;
 
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.Reader;
 import java.lang.reflect.Method;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -45,7 +42,7 @@ import java.util.zip.ZipFile;
  * biome or slot whose grass, foliage, water, fog and precipitation are closest (see
  * {@link BiomeMatcher}). The registry entries carry the biome's own data, so runtime biomes such
  * as RealisticSeasons' seasonal ones are matched with their current colours. Mappings are
- * global, never replace an existing Geyser mapping and never change the packets other plugins send.
+ * use the session's pack when possible and never change the packets other plugins send.
  */
 public final class GeyserBiomeBridge implements AutoCloseable {
     private static final String BIOME_REGISTRY = "minecraft:worldgen/biome";
@@ -54,6 +51,7 @@ public final class GeyserBiomeBridge implements AutoCloseable {
     private final Path servedPack;
     /** Proxy mode: the Twilight pack file a Bedrock session loaded, by XUID (empty for sessions without one). */
     private final java.util.function.Function<String, Optional<Path>> packOf;
+    private final boolean vanillaOverrides;
     private final Logger logger;
     private final EventRegistrar registrar;
     private final Wrapper wrapper = new Wrapper();
@@ -82,10 +80,12 @@ public final class GeyserBiomeBridge implements AutoCloseable {
     private Path appliedFor;
 
     private GeyserBiomeBridge(Object owner, Path servedPack, java.util.function.Function<String, Optional<Path>> packOf,
-                              Logger logger, java.util.function.BiConsumer<java.util.UUID, List<long[]>> resend) {
+                              Logger logger, java.util.function.BiConsumer<java.util.UUID, List<long[]>> resend,
+                              boolean vanillaOverrides) {
         this.resend = resend;
         this.servedPack = servedPack;
         this.packOf = packOf;
+        this.vanillaOverrides = vanillaOverrides;
         this.logger = logger;
         this.registrar = EventRegistrar.of(owner);
     }
@@ -96,7 +96,13 @@ public final class GeyserBiomeBridge implements AutoCloseable {
      */
     public static GeyserBiomeBridge create(Object owner, Path servedPack, Logger logger,
                                            java.util.function.BiConsumer<java.util.UUID, List<long[]>> resend) {
-        GeyserBiomeBridge bridge = new GeyserBiomeBridge(owner, servedPack, null, logger, resend);
+        return create(owner, servedPack, logger, resend, false);
+    }
+
+    public static GeyserBiomeBridge create(Object owner, Path servedPack, Logger logger,
+                                           java.util.function.BiConsumer<java.util.UUID, List<long[]>> resend,
+                                           boolean vanillaOverrides) {
+        GeyserBiomeBridge bridge = new GeyserBiomeBridge(owner, servedPack, null, logger, resend, vanillaOverrides);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(bridge.registrar, GeyserPostInitializeEvent.class, event -> bridge.attach());
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(bridge.registrar, GeyserPostReloadEvent.class, event -> bridge.attach());
         if (Registries.JAVA_PACKET_TRANSLATORS.get().get(ClientboundRegistryDataPacket.class) != null) bridge.attach();
@@ -112,7 +118,7 @@ public final class GeyserBiomeBridge implements AutoCloseable {
      */
     public static GeyserBiomeBridge createForSessions(Object owner, java.util.function.Function<String, Optional<Path>> packOf,
                                                       Logger logger) {
-        GeyserBiomeBridge bridge = new GeyserBiomeBridge(owner, null, packOf, logger, null);
+        GeyserBiomeBridge bridge = new GeyserBiomeBridge(owner, null, packOf, logger, null, false);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(bridge.registrar, GeyserPostInitializeEvent.class, event -> bridge.attach());
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(bridge.registrar, GeyserPostReloadEvent.class, event -> bridge.attach());
         try {
@@ -178,7 +184,7 @@ public final class GeyserBiomeBridge implements AutoCloseable {
             original = current;
             translators.put(ClientboundRegistryDataPacket.class, wrapper);
         }
-        if (perSession()) {
+        if (perSession() || vanillaOverrides) {
             // Geyser b1298 and newer read the identifiers when the configuration finishes, older builds while the
             // registry data is read: the session's mappings are present around both translators.
             PacketTranslator<? extends Packet> end = translators.get(ClientboundFinishConfigurationPacket.class);
@@ -186,7 +192,7 @@ public final class GeyserBiomeBridge implements AutoCloseable {
                 originalFinish = end;
                 translators.put(ClientboundFinishConfigurationPacket.class, finish);
             }
-            logger.info("Custom biomes are matched per Bedrock session from the pack of its server.");
+            if (perSession()) logger.info("Custom biomes are matched per Bedrock session from the pack of its server.");
         }
         return true;
     }
@@ -245,15 +251,32 @@ public final class GeyserBiomeBridge implements AutoCloseable {
      * one lock: another session (another backend, another pack) never sees them or loses its own meanwhile.
      */
     static void applied(Object lock, Map<String, Integer> identifiers, Map<String, Integer> mappings, Runnable translate) {
+        applied(lock, identifiers, mappings, false, translate);
+    }
+
+    static void applied(Object lock, Map<String, Integer> identifiers, Map<String, Integer> mappings,
+                        boolean vanillaOverrides, Runnable translate) {
         synchronized (lock) {
-            java.util.List<String> put = new ArrayList<>();
+            Map<String, Integer> previous = new java.util.LinkedHashMap<>();
             synchronized (identifiers) {
-                mappings.forEach((key, id) -> { if (identifiers.putIfAbsent(key, id) == null) put.add(key); });
+                mappings.forEach((key, id) -> {
+                    Integer before = identifiers.get(key);
+                    if (before == null || (vanillaOverrides && key.startsWith("minecraft:"))) {
+                        previous.put(key, before);
+                        identifiers.put(key, id);
+                    }
+                });
             }
             try {
                 translate.run();
             } finally {
-                forget(identifiers, put);
+                synchronized (identifiers) {
+                    previous.forEach((key, before) -> {
+                        Integer ours = mappings.get(key);
+                        if (before == null) identifiers.remove(key, ours);
+                        else identifiers.replace(key, ours, before);
+                    });
+                }
             }
         }
     }
@@ -278,24 +301,16 @@ public final class GeyserBiomeBridge implements AutoCloseable {
     static BiomeMatcher readTable(Path pack) throws IOException {
         if (!Files.isRegularFile(pack)) return null;
         try (ZipFile zip = new ZipFile(pack.toFile())) {
-            var entry = zip.getEntry(BiomeMatcher.PATH);
-            if (entry == null) return null;
-            if (entry.getSize() > 4L * 1024 * 1024) throw new IOException("Biome table exceeds size limit");
-            try (Reader reader = new InputStreamReader(zip.getInputStream(entry), StandardCharsets.UTF_8)) {
-                return BiomeMatcher.fromJson(JsonParser.parseReader(reader).getAsJsonObject());
-            }
+            var table = PackCatalogJson.read(zip, BiomeMatcher.PATH, 4 * 1024 * 1024);
+            return table == null ? null : BiomeMatcher.fromJson(table);
         }
     }
 
     static BiomeSlots readSlots(Path pack) throws IOException {
         if (!Files.isRegularFile(pack)) return null;
         try (ZipFile zip = new ZipFile(pack.toFile())) {
-            var entry = zip.getEntry(BiomeSlots.PATH);
-            if (entry == null) return null;
-            if (entry.getSize() > 4L * 1024 * 1024) throw new IOException("Biome slot table exceeds size limit");
-            try (Reader reader = new InputStreamReader(zip.getInputStream(entry), StandardCharsets.UTF_8)) {
-                return BiomeSlots.fromJson(JsonParser.parseReader(reader).getAsJsonObject());
-            }
+            var table = PackCatalogJson.read(zip, BiomeSlots.PATH, 4 * 1024 * 1024);
+            return table == null ? null : BiomeSlots.fromJson(table);
         }
     }
 
@@ -381,9 +396,14 @@ public final class GeyserBiomeBridge implements AutoCloseable {
      *                    switched servers keeps its pack), so a slot of the same key is only used when the registry's
      *                    own look is the slot's look; otherwise the biome takes the closest look like any other
      */
-    @SuppressWarnings("unchecked")
     static Map<String, String> register(Object packet, BiomeMatcher matcher, BiomeSlots slots, Map<String, Integer> identifiers,
                                         boolean verifyExact) throws ReflectiveOperationException {
+        return register(packet, matcher, slots, identifiers, verifyExact, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    static Map<String, String> register(Object packet, BiomeMatcher matcher, BiomeSlots slots, Map<String, Integer> identifiers,
+                                        boolean verifyExact, boolean vanillaOverrides) throws ReflectiveOperationException {
         Map<String, String> added = new java.util.LinkedHashMap<>();
         if (!BIOME_REGISTRY.equals(keyString(packet.getClass().getMethod("getRegistry").invoke(packet)))) return added;
         List<String> candidates = new ArrayList<>();
@@ -392,18 +412,25 @@ public final class GeyserBiomeBridge implements AutoCloseable {
         for (Object entry : (List<?>) packet.getClass().getMethod("getEntries").invoke(packet)) {
             String key = keyString(entry.getClass().getMethod("getId").invoke(entry));
             Object data = entry.getClass().getMethod("getData").invoke(entry);
-            if (key == null || identifiers.containsKey(key)) continue;
+            if (key == null) continue;
+            boolean mapped = identifiers.containsKey(key);
+            if (mapped && !(vanillaOverrides && key.startsWith("minecraft:"))) continue;
             BiomeSlots.Slot exact = null;
             for (BiomeSlots.Slot slot : slots.slots()) if (slot.biomes().contains(key)) exact = slot;
-            if (exact != null && verifyExact && data instanceof Map<?, ?> nbt) {
-                BiomeMatcher.Appearance have = matcher.appearance((Map<String, ?>) nbt);
-                if (BiomeMatcher.distance(have, BiomeMatcher.appearance(exact.look())) > EXACT_SLOT_TOLERANCE) exact = null;
+            if (exact != null && verifyExact) {
+                if (!(data instanceof Map<?, ?> nbt) ||
+                        BiomeMatcher.distance(matcher.appearance((Map<String, ?>) nbt),
+                                BiomeMatcher.appearance(exact.look())) > EXACT_SLOT_TOLERANCE) {
+                    exact = null;
+                }
             }
             if (exact != null) {
                 identifiers.put(key, exact.id());
                 added.put(key, exact.name());
                 continue;
             }
+            // Only an explicit slot may replace an already mapped vanilla biome.
+            if (mapped) continue;
             if (!(data instanceof Map<?, ?> nbt)) continue;
             BiomeMatcher.Appearance appearance = matcher.appearance((Map<String, ?>) nbt);
             String closest = matcher.closest(appearance, usable);
@@ -468,7 +495,7 @@ public final class GeyserBiomeBridge implements AutoCloseable {
         @SuppressWarnings("unchecked")
         @Override public void translate(GeyserSession session, ClientboundRegistryDataPacket packet) {
             PacketTranslator<ClientboundRegistryDataPacket> next = (PacketTranslator<ClientboundRegistryDataPacket>) original;
-            if (perSession()) {
+            if (perSession() || vanillaOverrides) {
                 translateForSession(session, packet, next);
                 return;
             }
@@ -505,19 +532,22 @@ public final class GeyserBiomeBridge implements AutoCloseable {
         Map<String, Integer> mappings = Map.of();
         try {
             Tables tables = tablesOf(session);
-            if (tables != null) {
-                identifiers = identifiers();
-                Map<String, Integer> scratch;
-                synchronized (identifiers) {
-                    scratch = new java.util.HashMap<>(identifiers);
-                }
-                Map<String, String> added = register(packet, tables.matcher(), tables.slots(), scratch, true);
-                if (!added.isEmpty()) {
-                    mappings = new java.util.LinkedHashMap<>();
-                    for (String key : added.keySet()) mappings.put(key, scratch.get(key));
-                    pending.put(session, new Pending(mappings, tables));
-                    logger.info("Bedrock biome mapping: " + added.size() + " custom biome(s), e.g. "
-                            + added.entrySet().iterator().next());
+            synchronized (sessionLock) {
+                if (tables != null) {
+                    identifiers = identifiers();
+                    Map<String, Integer> scratch;
+                    synchronized (identifiers) {
+                        scratch = new java.util.HashMap<>(identifiers);
+                    }
+                    Map<String, String> added = register(packet, tables.matcher(), tables.slots(), scratch,
+                            perSession(), vanillaOverrides);
+                    if (!added.isEmpty()) {
+                        mappings = new java.util.LinkedHashMap<>();
+                        for (String key : added.keySet()) mappings.put(key, scratch.get(key));
+                        pending.put(session, new Pending(mappings, tables));
+                        logger.info("Bedrock biome mapping: " + added.size() + " custom biome(s), e.g. "
+                                + added.entrySet().iterator().next());
+                    }
                 }
             }
         } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
@@ -525,11 +555,13 @@ public final class GeyserBiomeBridge implements AutoCloseable {
                 logger.log(Level.WARNING, "Custom biome matching failed; such biomes keep Geyser's fallback.", failure);
             }
         }
-        if (identifiers == null || mappings.isEmpty()) {
-            next.translate(session, packet);
-            return;
+        synchronized (sessionLock) {
+            if (identifiers == null || mappings.isEmpty()) {
+                next.translate(session, packet);
+            } else {
+                applied(sessionLock, identifiers, mappings, vanillaOverrides, () -> next.translate(session, packet));
+            }
         }
-        applied(sessionLock, identifiers, mappings, () -> next.translate(session, packet));
     }
 
     /** Proxy mode: the end of the configuration, where Geyser b1298 and newer turn the biome registry into Bedrock ids. */
@@ -545,7 +577,7 @@ public final class GeyserBiomeBridge implements AutoCloseable {
                     (PacketTranslator<ClientboundFinishConfigurationPacket>) originalFinish;
             Pending mine = pending.remove(session);
             if (mine == null) {
-                next.translate(session, packet);
+                synchronized (sessionLock) { next.translate(session, packet); }
                 return;
             }
             Map<String, Integer> identifiers;
@@ -555,12 +587,12 @@ public final class GeyserBiomeBridge implements AutoCloseable {
                 if (failureLogged.compareAndSet(false, true)) {
                     logger.log(Level.WARNING, "Custom biome matching failed; such biomes keep Geyser's fallback.", failure);
                 }
-                next.translate(session, packet);
+                synchronized (sessionLock) { next.translate(session, packet); }
                 return;
             }
             synchronized (sessionLock) {
                 climateFor(mine.tables()); // the biome definitions Geyser sends next carry this pack's slot climate
-                applied(sessionLock, identifiers, mine.ids(), () -> next.translate(session, packet));
+                applied(sessionLock, identifiers, mine.ids(), vanillaOverrides, () -> next.translate(session, packet));
             }
         }
 

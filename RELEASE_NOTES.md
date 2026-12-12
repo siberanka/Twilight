@@ -1,6 +1,62 @@
-# Twilight 1.0.2 - stable
+# Twilight 1.0.3 - stable
 
 > Türkçe: [aşağıda](#türkçe)
+
+**Datapacks and custom content.** Datapack content such as Stellarity and Terralith, custom equipment, item
+displays and mob textures reach Bedrock through new settings. Server-shown player heads are learned for the next
+build, skull item names follow the player's locale, pocket container screens use the Java layout, and item displays
+use Java tint. Duplicate sound definitions are written once; startup logs report catalogued custom horse armour.
+
+**New settings.** Settings default to off unless stated; see the [wiki](WIKI.md) for details and limits.
+Datapack discovery and analysis use `generation.datapack-discovery`, `generation.datapack-static-analysis` and
+`geyser.datapack-head-limit` (default `0`). Items and displays gain `generation.vanilla-item-names` (default `true`),
+`generation.max-animated-texture-frame` (default `0`), `generation.item-display-contexts`,
+`generation.emissive-items`, `generation.pack-texture-deduplication`, `generation.placed-furniture`,
+`generation.dynamic-composite-items`, `generation.animation-sampling`, `generation.multipart-blocks`,
+`generation.held-weapons`, `generation.player-weapon-animations` and `generation.trident-projectiles`.
+
+Worn equipment gains `generation.animated-equipment`, `generation.wearable-rigs`, `generation.horse-armor-slots`,
+`generation.provider-wearables` and `generation.offhand-cosmetics`. Biomes use `generation.biome-ambience` and
+`generation.vanilla-biome-overrides`; entity textures use `geyser.entity-textures` and
+`geyser.entity-texture-variants`. `geyser.visible-frame-models` and proxy `bedrock.visible-frame-models` default
+to `true`; `geyser.frame-shadow-hitbox` (proxy: `bedrock.frame-shadow-hitbox`) reduces frame shadows.
+
+**Fixes.** Broken item definitions and unreadable archives no longer stop other content from building; dynamic
+composites use their default look when off. Damageable items, incomplete Mojang downloads, unregistered custom
+armour and proxy pack builds and transfers are corrected. Crafted datapack NBT/SNBT with deep nesting, huge numbers,
+truncated arrays or very long paths is rejected with a notice.
+
+**Upgrade.** New settings are added without resetting configuration. After changing generation settings, rebuild
+with `/twilight convert`; restart the server running Geyser when block or entity registrations change. Update both
+JARs to the same version and restart once after the first build.
+
+**Tested.** 1164 tests across 162 suites passed. Each new setting was tested in a game on Bedrock 26.70 with
+Geyser 2.12.2 on Paper 1.21.11. Startup, build, reload and restart checks passed on Paper 1.21.4, 26.3 and 26.4
+and Folia 26.3. Bedrock joins passed on Paper 1.21.4 and 26.3, Folia 26.3, and through Velocity and BungeeCord
+on Paper 1.21.4. Proxy checks (pack transfer, restarts, reload) passed on Velocity and BungeeCord. On Paper 26.4,
+Twilight starts and builds packs, but Geyser 2.12.2 does not start there and cannot join a 26.4 backend through
+a proxy yet; Bedrock players on 26.4 need a Geyser release that supports it.
+
+The [JARs and SHA-256 files](artifacts/) were built locally under siberanka using Java 25. Both JARs carry
+`LICENSE` and `NOTICE` in `META-INF`. No hosted CI was run.
+
+Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom content enabled;
+for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer.
+The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
+
+**Credits.** This release builds on work by Karlo_W ([engrkarlo](https://github.com/engrkarlo)) in the
+[fork](https://github.com/engrkarlo/Twilight), including [PR #1](https://github.com/engrkarlo/Twilight/pull/1).
+siberanka reimplemented and extended the work with independent code and tests. The work covers datapack discovery
+and static analysis, multipart blocks, mob textures and variants, biome ambience, vanilla biome overrides, held
+weapons, player weapon animations, trident projectiles, animated equipment and wearable rigs, provider wearables,
+offhand cosmetics, emissive items, texture deduplication and the animated-frame cap, placed furniture and horse
+armour slots.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.2 - stable
 
 **Entity models.** With Geyser 2.11.3 or newer, compatible ModelEngine R4.1.0 and BetterModel 3.3.x/3.4.x
 models render as animated Bedrock entities. New installs use `models.render: auto`. Existing values are kept,
@@ -493,6 +549,68 @@ Geyser 2.11.3; other Geyser core versions require validation.
 ---
 
 ## Türkçe
+
+### Twilight 1.0.3 - kararlı sürüm
+
+**Veri paketleri ve özel içerik.** Stellarity ve Terralith gibi veri paketi içerikleri, özel ekipman, eşya
+görüntüleri ve mob dokuları yeni ayarlarla Bedrock'a ulaşır. Sunucunun gösterdiği oyuncu kafaları sonraki derleme
+için öğrenilir, kafa eşyası adları oyuncunun diline uyar, pocket konteyner ekranları Java düzenini ve eşya
+görüntüleri Java rengini kullanır. Yinelenen ses tanımları bir kez yazılır; açılış günlüğü kataloglanan özel at
+zırhı sayısını bildirir.
+
+**Yeni ayarlar.** Aksi belirtilmedikçe ayarlar varsayılan olarak kapalıdır; ayrıntılar ve sınırlar için
+[wiki'ye](WIKI.md) bakın. Veri paketi keşfi ve analizi `generation.datapack-discovery`,
+`generation.datapack-static-analysis` ve `geyser.datapack-head-limit` (varsayılan `0`) kullanır. Eşya ve
+görüntülere `generation.vanilla-item-names` (varsayılan `true`), `generation.max-animated-texture-frame`
+(varsayılan `0`), `generation.item-display-contexts`, `generation.emissive-items`,
+`generation.pack-texture-deduplication`, `generation.placed-furniture`, `generation.dynamic-composite-items`,
+`generation.animation-sampling`, `generation.multipart-blocks`, `generation.held-weapons`,
+`generation.player-weapon-animations` ve `generation.trident-projectiles` eklendi.
+
+Giyilen ekipmana `generation.animated-equipment`, `generation.wearable-rigs`, `generation.horse-armor-slots`,
+`generation.provider-wearables` ve `generation.offhand-cosmetics` eklendi. Biyomlar `generation.biome-ambience`
+ve `generation.vanilla-biome-overrides`; varlık dokuları `geyser.entity-textures` ve
+`geyser.entity-texture-variants` kullanır. `geyser.visible-frame-models` ve proxy'deki
+`bedrock.visible-frame-models` varsayılan olarak `true` değerindedir; `geyser.frame-shadow-hitbox` (proxy'de
+`bedrock.frame-shadow-hitbox`) çerçeve gölgelerini azaltır.
+
+**Düzeltmeler.** Bozuk eşya tanımları ve okunamayan arşivler artık diğer içeriklerin derlenmesini durdurmaz;
+dinamik bileşikler kapalıyken varsayılan görünüm kullanılır. Hasar alabilen eşyalar, eksik Mojang indirmeleri,
+kaydedilmemiş özel zırhlar ve proxy paket derlemeleri ve aktarımları düzeltildi. Derin iç içe yapılar, çok büyük
+sayılar, kesilmiş diziler veya çok uzun yollar içeren hazırlanmış veri paketi NBT/SNBT verileri bildirimle reddedilir.
+
+**Yükseltme.** Yeni ayarlar yapılandırma sıfırlanmadan eklenir. `generation` ayarlarını değiştirdikten sonra
+`/twilight convert` ile paketi yeniden derleyin; blok veya varlık kayıtları değiştiğinde Geyser'ı çalıştıran
+sunucuyu yeniden başlatın. İki JAR'ı da aynı sürüme güncelleyin ve ilk derlemeden sonra bir kez yeniden başlatın.
+
+**Testler.** 162 paketteki 1164 test geçti. Her yeni ayar Paper 1.21.11 üzerinde Geyser 2.12.2 ve Bedrock 26.70
+ile oyun içinde test edildi. Paper 1.21.4, 26.3 ve 26.4 ile Folia 26.3 üzerinde açılış, derleme, yeniden yükleme
+ve yeniden başlatma kontrolleri geçti. Bedrock bağlantıları Paper 1.21.4 ve 26.3, Folia 26.3 üzerinde ve Paper
+1.21.4 üzerinde Velocity ve BungeeCord üzerinden başarılı oldu. Proxy kontrolleri (paket aktarımı, yeniden
+başlatmalar, yeniden yükleme) Velocity ve BungeeCord üzerinde geçti. Paper 26.4'te Twilight açılır ve paket derler;
+ancak Geyser 2.12.2 orada henüz başlamaz ve bir proxy üzerinden 26.4 arka sunucusuna bağlanamaz. 26.4'teki Bedrock
+oyuncuları, bu sürümü destekleyen bir Geyser sürümüne ihtiyaç duyar.
+
+[JAR'lar ve SHA-256 dosyaları](artifacts/) siberanka adına Java 25 ile yerelde derlendi. İki JAR da `META-INF`
+içinde `LICENSE` ve `NOTICE` taşır. Barındırılan CI çalıştırılmadı.
+
+Çalışma zamanı gereksinimleri: Java 21+, Paper/Folia/Spigot 1.21.4+, özel içeriği açık Geyser; twilight-proxy
+için proxy'de Geyser bulunan Velocity veya BungeeCord. Varlık modelleri Geyser 2.11.3 veya daha yenisini ister.
+Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler; diğer Geyser çekirdek sürümleri
+doğrulama gerektirir.
+
+**Katkıda bulunanlar.** Bu sürüm, Karlo_W'nun ([engrkarlo](https://github.com/engrkarlo))
+[fork'unda](https://github.com/engrkarlo/Twilight) yaptığı çalışmalara ve
+[PR #1](https://github.com/engrkarlo/Twilight/pull/1) katkısına dayanır. siberanka bu çalışmaları bağımsız kod
+ve testlerle yeniden uygulayıp genişletti. Çalışmalar veri paketi keşfi ve statik analiz, çok parçalı bloklar,
+mob dokuları ve varyantları, biyom ortamı, vanilla biyom değiştirmeleri, elde tutulan silahlar, oyuncu silah
+animasyonları, üç dişli mızrak mermileri, animasyonlu ekipman ve giyilebilir rig'ler, sağlayıcıya ait
+giyilebilirler, sol el kozmetikleri, ışıyan eşyalar, doku tekilleştirme ve animasyon karesi sınırı,
+yerleştirilmiş mobilyalar ve at zırhı yuvalarını kapsar.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
 
 ### Twilight 1.0.2 - kararlı sürüm
 

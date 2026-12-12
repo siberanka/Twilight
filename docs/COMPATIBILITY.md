@@ -2,6 +2,9 @@
 
 > Türkçe: [aşağıda](#türkçe)
 
+Some optional features that download Mojang files are off by default. Vanilla asset downloads are enabled by
+default; see [NOTICE](../NOTICE) and the wiki's Mojang material section.
+
 This document separates implemented behavior from planned compatibility. A provider is supported only when its public API or generated standard assets pass the same conversion and validation pipeline; directory recognition alone is discovery support.
 
 The [3 October review](COMPATIBILITY_REVIEW_2026-10-03.md) and
@@ -161,6 +164,11 @@ and ModelEngine was checked on Geyser 2.12.1 directly and through Velocity and B
 scene was also tested live on all three connection types, and ModelEngine hits directly, through Velocity and on Folia. Choose a Geyser build that
 supports your players' Bedrock protocol.
 
+The runtime bridges also target Geyser 2.12.2 (build 1332): its Geyser symbols were checked, and item models,
+item displays and item frames were tested live. Geyser 2.12.2 contacts `client.discovery.minecraft-services.net`
+and `authorization.franchise.minecraft-services.net` at startup; if a firewall or JVM hosts file blocks them,
+Geyser shuts down and Bedrock players cannot join, as required by Geyser itself.
+
 
 Twilight owns only `packs/twilight.zip`, `custom_mappings/twilight_*`, and explicitly generated locale override files recorded in its deployment manifest. Deployment stages and hashes all files, snapshots the previous owned set, publishes with atomic replacement where supported, rolls back on failure, and retains three snapshots by default. Deploy and rollback compare mappings with the startup snapshot: a difference reports a required server restart and suppresses the ineffective Geyser reload. Configuration reload preserves that state. Unchanged mappings permit a controlled resource reload. Unrelated Geyser files are never removed.
 
@@ -169,6 +177,9 @@ Provider reload/pack commands and supported completion events are debounced. Twi
 ---
 
 ## Türkçe
+
+Mojang dosyalarını indiren bazı isteğe bağlı özellikler varsayılan olarak kapalıdır. Vanilla varlık indirmeleri
+varsayılan olarak açıktır; [NOTICE](../NOTICE) dosyasına ve wiki'deki Mojang materyali bölümüne bakın.
 
 ### Twilight uyumluluk sözleşmesi
 
@@ -422,6 +433,12 @@ canlı çizim Geyser 2.12.1 ile doğrudan, Velocity üzerinden ve BungeeCord üz
 57 modelli ModelEngine sahnesi de üç bağlantı türünde, ModelEngine vuruşları doğrudan, Velocity üzerinden ve
 Folia'da canlı test edildi. Oyuncularınızın Bedrock
 protokolünü destekleyen bir Geyser derlemesi seçin.
+
+Çalışma zamanı köprüleri Geyser 2.12.2'yi (derleme 1332) de hedefler: Geyser sembolleri kontrol edildi, eşya
+modelleri, eşya görüntüleri ve eşya çerçeveleri canlı test edildi. Geyser 2.12.2 açılışta
+`client.discovery.minecraft-services.net` ve `authorization.franchise.minecraft-services.net` adreslerine bağlanır;
+güvenlik duvarı veya JVM hosts dosyası bunları engellerse Geyser kapanır ve Bedrock oyuncuları katılamaz;
+bu Geyser'ın kendi gereksinimidir.
 
 
 Twilight yalnızca `packs/twilight.zip`, `custom_mappings/twilight_*` ve dağıtım manifestine kaydedilmiş,

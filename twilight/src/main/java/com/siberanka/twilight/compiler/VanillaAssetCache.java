@@ -56,6 +56,10 @@ final class VanillaAssetCache implements AutoCloseable {
                 .followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
+    Optional<byte[]> readEnglishNames() throws IOException {
+        return readEntry("assets/minecraft/lang/en_us.json", MAXIMUM_TEXTURE_BYTES);
+    }
+
     Optional<byte[]> readTexture(String logicalPath) throws IOException {
         String normalized = logicalPath.replace('\\', '/');
         if (!normalized.startsWith("assets/minecraft/textures/") || normalized.contains("..")) {

@@ -75,4 +75,17 @@ public class BiomeMatcherTest {
         }
         return grid;
     }
+    @org.junit.jupiter.api.Test void acceptsUnqualifiedModernBiomeAttributes() {
+        int[] colors = new int[17 * 17];
+        var matcher = new BiomeMatcher(java.util.Map.of(), colors, colors);
+        var look = matcher.look(java.util.Map.of("attributes", java.util.Map.of(
+                "visual/sky_color", 0, "visual/fog_color", 12638463,
+                "visual/water_fog_color", java.util.Map.of("modifier", "override", "argument", 15034111)),
+                "effects", java.util.Map.of("grass_color", 6078719, "foliage_color", 5819646)));
+        org.junit.jupiter.api.Assertions.assertEquals(0, look.sky());
+        org.junit.jupiter.api.Assertions.assertEquals(12638463, look.fog());
+        org.junit.jupiter.api.Assertions.assertEquals(15034111, look.waterFog());
+        org.junit.jupiter.api.Assertions.assertEquals(6078719, look.grass());
+        org.junit.jupiter.api.Assertions.assertEquals(5819646, look.foliage());
+    }
 }

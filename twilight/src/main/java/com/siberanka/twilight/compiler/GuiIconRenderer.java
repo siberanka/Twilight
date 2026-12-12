@@ -137,14 +137,15 @@ final class GuiIconRenderer {
         Vec origin = vector(rotation, "origin", new Vec(8, 8, 8));
         double angle = rotation.has("angle") ? rotation.get("angle").getAsDouble() : 0;
         String axis = rotation.has("axis") ? rotation.get("axis").getAsString() : "y";
-        Vec angles = switch (axis) {
+        double[] modern = BedrockPackCompiler.modernElementRotation(rotation) ? BedrockPackCompiler.modernAngles(rotation) : null;
+        Vec angles = modern != null ? new Vec(modern[0], modern[1], modern[2]) : switch (axis) {
             case "x" -> new Vec(angle, 0, 0);
             case "y" -> new Vec(0, angle, 0);
             case "z" -> new Vec(0, 0, angle);
             default -> throw new IOException("Unknown GUI element rotation axis " + axis);
         };
         Vec result = point.subtract(origin).rotate(angles);
-        if (rotation.has("rescale") && rotation.get("rescale").getAsBoolean()) {
+        if (modern == null && rotation.has("rescale") && rotation.get("rescale").getAsBoolean()) {
             double factor = 1 / Math.cos(Math.toRadians(angle));
             if (!Double.isFinite(factor) || Math.abs(factor) > 100) throw new IOException("Invalid rescaled GUI rotation");
             result = result.multiply(new Vec(axis.equals("x") ? 1 : factor,

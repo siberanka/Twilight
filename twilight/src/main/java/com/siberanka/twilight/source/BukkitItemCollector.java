@@ -43,8 +43,33 @@ public final class BukkitItemCollector {
         for (ProviderProbe probe : PROVIDERS) probe.collect(descriptors, issues, notices);
         collectBetterModel(descriptors, issues);
         collectModelEngine(descriptors, issues);
-        return new CollectionResult(List.copyOf(descriptors.values()), List.copyOf(issues), List.copyOf(notices));
+        return new CollectionResult(List.copyOf(descriptors.values()), List.copyOf(issues), List.copyOf(notices),
+                baseEquipment());
     }
+
+    /**
+     * What every armour item is worn as before any pack changes it (item id to slot and equipment asset). An item that
+     * only a resource pack's model override describes has no live item to read this from, yet Java draws its base
+     * item's armour on it. Empty where the server exposes no equippable data (Spigot, servers before 1.21.2).
+     */
+    static Map<String, CustomItemDescriptor.Equipment> baseEquipment() {
+        Map<String, CustomItemDescriptor.Equipment> result = new java.util.TreeMap<>();
+        for (org.bukkit.Material material : org.bukkit.Material.values()) {
+            try {
+                if (material.isLegacy() || !material.isItem() || material.isAir()) continue;
+                ItemStack stack = new ItemStack(material);
+                Optional<CustomItemDescriptor.Equipment> worn = equipment(stack, stack.getItemMeta());
+                if (worn.isEmpty() || worn.get().assetId().isEmpty()) continue;
+                if (!ARMOUR_SLOTS.contains(worn.get().slot())) continue;
+                result.put(material.getKey().toString(), worn.get());
+            } catch (RuntimeException | LinkageError skipped) {
+                // One material the server cannot build a stack of must not hide the others.
+            }
+        }
+        return java.util.Collections.unmodifiableMap(result);
+    }
+
+    private static final Set<String> ARMOUR_SLOTS = Set.of("head", "chest", "legs", "feet");
 
     /** A notice with this prefix is expected content, not a problem: it is logged at info level without the prefix. */
     public static final String INFO = "info: ";
@@ -376,15 +401,21 @@ public final class BukkitItemCollector {
      * @param issues  incomplete provider discovery (strict conversion refuses to publish on these)
      * @param notices other plugins' broken state that only costs a few items (logged, never blocking)
      */
-    public record CollectionResult(List<CustomItemDescriptor> items, List<String> issues, List<String> notices) {
+    public record CollectionResult(List<CustomItemDescriptor> items, List<String> issues, List<String> notices,
+                                   Map<String, CustomItemDescriptor.Equipment> baseEquipment) {
         public CollectionResult {
             items = List.copyOf(items);
             issues = List.copyOf(issues);
             notices = List.copyOf(notices);
+            baseEquipment = baseEquipment == null ? Map.of() : Map.copyOf(baseEquipment);
+        }
+
+        public CollectionResult(List<CustomItemDescriptor> items, List<String> issues, List<String> notices) {
+            this(items, issues, notices, Map.of());
         }
 
         public CollectionResult(List<CustomItemDescriptor> items, List<String> issues) {
-            this(items, issues, List.of());
+            this(items, issues, List.of(), Map.of());
         }
     }
 

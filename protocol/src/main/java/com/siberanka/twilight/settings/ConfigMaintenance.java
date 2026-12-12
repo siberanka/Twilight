@@ -207,8 +207,17 @@ public final class ConfigMaintenance {
 
     /** Unknown keys deserve a word: they are often typos, and they do nothing. */
     public static void warnUnknown(String file, Report report, Consumer<String> warn) {
-        if (report.unknown().isEmpty()) return;
-        warn.accept(file + ": unknown setting(s) " + summary(report.unknown()) + " have no effect (a typo, or a"
+        warnUnknown(file, report, Set.of(), warn);
+    }
+
+    /**
+     * As {@link #warnUnknown(String, Report, Consumer)}, but stays quiet about {@code known} keys: settings
+     * this version recognises without listing them in its defaults (they get their own notice).
+     */
+    public static void warnUnknown(String file, Report report, Set<String> known, Consumer<String> warn) {
+        List<String> unknown = report.unknown().stream().filter(key -> !known.contains(key)).toList();
+        if (unknown.isEmpty()) return;
+        warn.accept(file + ": unknown setting(s) " + summary(unknown) + " have no effect (a typo, or a"
                 + " setting of another version); they were left as they are.");
     }
 

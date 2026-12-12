@@ -7,8 +7,6 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.BiConsumer;
-import java.util.function.ToIntFunction;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
@@ -156,7 +154,9 @@ public final class GeyserWornElytra implements AutoCloseable {
         boolean glider = glider(chest);
         ItemData custom = glider ? chest.getItemData(session) : null;
         String identifier = custom == null || custom.getDefinition() == null ? null : custom.getDefinition().getIdentifier();
-        wings(session, entity, identifier);
+        // When the pack has a per-wearer controller, keep the native elytra for all viewers.
+        // Replacing it with a custom item bypasses the controller and can break native wing animation.
+        if (wings(session, entity, identifier)) return;
         if (translate == null || !WornElytra.showsCustomItem(entity == session.getPlayerEntity(), glider, identifier)) return;
         MobArmorEquipmentPacket armor = new MobArmorEquipmentPacket();
         armor.setRuntimeEntityId(entity.geyserId());
@@ -178,12 +178,15 @@ public final class GeyserWornElytra implements AutoCloseable {
     }
 
     /** Sets the wings a player entity wears: those of the Bedrock item, or 0 (vanilla) for anything else. */
-    private void wings(GeyserSession session, Entity entity, String bedrockIdentifier) {
+    private boolean wings(GeyserSession session, Entity entity, String bedrockIdentifier) {
         GeyserIntEntityProperty registered = property;
-        if (registered == null || !(entity instanceof PlayerEntity)) return;
+        if (registered == null || !(entity instanceof PlayerEntity)) return false;
         ElytraWings wings = wingsOf.apply(session);
-        if (wings.isEmpty()) return;
-        entity.updateProperty(registered, wings.indexOf(bedrockIdentifier));
+        if (wings.isEmpty()) return false;
+        int index = wings.indexOf(bedrockIdentifier);
+        entity.updateProperty(registered, index);
+        entity.updateBedrockMetadata();
+        return index != 0;
     }
 
     private ItemData piece(LivingEntity entity, EquipmentSlot slot) throws ReflectiveOperationException {

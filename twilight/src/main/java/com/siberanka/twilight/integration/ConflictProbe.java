@@ -24,10 +24,11 @@ public final class ConflictProbe {
      */
     public static Environment environment(Server server, Path geyserFolder, int proxyVersionCode, boolean proxyShowsDisplays) {
         Plugin geyser = server.getPluginManager().getPlugin("Geyser-Spigot");
-        String version = geyser == null ? "" : "Geyser-Spigot " + geyser.getPluginMeta().getVersion();
+        String version = geyser == null ? "" : "Geyser-Spigot " + geyser.getDescription().getVersion()
+                + (geyser.isEnabled() ? "" : " (not started)");
         var plugins = Arrays.stream(server.getPluginManager().getPlugins()).map(Plugin::getName).collect(Collectors.toSet());
-        return new Environment(false, server.getName() + " " + server.getMinecraftVersion() + " (" + server.getVersion() + ")",
-                plugins, GeyserFolder.extensions(geyserFolder), geyser != null, version, folia(), proxyVersionCode, proxyShowsDisplays);
+        return new Environment(false, server.getName() + " " + com.siberanka.twilight.TwilightPlugin.minecraftVersion(server.getBukkitVersion()) + " (" + server.getVersion() + ")",
+                plugins, GeyserFolder.extensions(geyserFolder), geyser != null && geyser.isEnabled(), version, folia(), proxyVersionCode, proxyShowsDisplays);
     }
 
     private static boolean folia() {

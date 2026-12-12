@@ -27,6 +27,7 @@ import org.geysermc.geyser.api.util.Identifier;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,6 +38,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -127,6 +129,12 @@ public final class CustomBlocks implements AutoCloseable {
     }
 
     private void defineItems(GeyserDefineCustomItemsEvent event) {
+        AtomicBoolean warned = new AtomicBoolean();
+        Runnable warnOnce = () -> {
+            if (warned.compareAndSet(false, true)) {
+                warn.accept("Twilight custom blocks: could not copy extended item options, using the basic copy", null);
+            }
+        };
         Merged merged = registered;
         if (merged == null || merged.items().isEmpty()) return;
         Map<String, String> blocks;
@@ -142,7 +150,7 @@ public final class CustomBlocks implements AutoCloseable {
                     String block = merged.items().get(definition.bedrockIdentifier().toString());
                     String identifier = block == null ? null : blocks.get(block);
                     if (identifier == null) continue;
-                    list.set(index, withBlock(definition, Identifier.of(identifier)));
+                    list.set(index, withBlock(definition, Identifier.of(identifier), warnOnce));
                     placed++;
                 }
             }
@@ -175,20 +183,18 @@ public final class CustomBlocks implements AutoCloseable {
 
     /** The same definition with a block placer that shows the block as icon and dropped model. */
     static CustomItemDefinition withBlock(CustomItemDefinition definition, Identifier block) {
+        return withBlock(definition, block, () -> { });
+    }
+
+    private static CustomItemDefinition withBlock(CustomItemDefinition definition, Identifier block, Runnable warnOnce) {
         CustomItemDefinition.Builder builder = CustomItemDefinition.builder(definition.bedrockIdentifier(), definition.model());
         if (definition.displayName() != null) builder.displayName(definition.displayName());
         builder.priority(definition.priority());
         if (definition.predicateStrategy() != null) builder.predicateStrategy(definition.predicateStrategy());
         definition.predicates().forEach(builder::predicate);
         CustomItemBedrockOptions options = definition.bedrockOptions();
-        CustomItemBedrockOptions.Builder copy = CustomItemBedrockOptions.builder()
-                .allowOffhand(options.allowOffhand())
-                .displayHandheld(options.displayHandheld())
-                .protectionValue(options.protectionValue());
-        if (options.icon() != null) copy.icon(options.icon());
-        if (options.creativeCategory() != null) copy.creativeCategory(options.creativeCategory());
-        if (options.creativeGroup() != null) copy.creativeGroup(options.creativeGroup());
-        if (options.tags() != null) copy.tags(options.tags());
+        CustomItemBedrockOptions.Builder copy = copyOptions(options, CustomItemBedrockOptions::builder,
+                OptionAccess.Holder.GEYSER, warnOnce);
         builder.bedrockOptions(copy);
         ItemDataComponentMap components = definition.components();
         for (ItemDataComponent<?> component : components.keySet()) copyComponent(builder, component, components);
@@ -202,6 +208,73 @@ public final class CustomBlocks implements AutoCloseable {
             builder.component(GeyserItemDataComponents.BLOCK_PLACER, placer);
         }
         return builder.build();
+    }
+
+    record OptionAccess(Method icons, Method defaultDyeableColor, Method setIcons, Method dyeable) {
+        static final OptionAccess LEGACY = new OptionAccess(null, null, null, null);
+
+        boolean extended() {
+            return icons != null && defaultDyeableColor != null && setIcons != null && dyeable != null;
+        }
+
+        static OptionAccess resolve(Class<?> optionsType, Class<?> builderType) {
+            try {
+                Method icons = optionsType.getMethod("icons");
+                Method color = optionsType.getMethod("defaultDyeableColor");
+                if (color.getReturnType() != Integer.class) return LEGACY;
+                Method setIcons = null;
+                for (Method method : builderType.getMethods()) {
+                    if (method.getName().equals("icons") && method.getParameterCount() == 1
+                            && method.getParameterTypes()[0] == icons.getReturnType()) {
+                        setIcons = method;
+                        break;
+                    }
+                }
+                if (setIcons == null) return LEGACY;
+                return new OptionAccess(icons, color, setIcons, builderType.getMethod("dyeable", int.class));
+            } catch (NoSuchMethodException | SecurityException | LinkageError unavailable) {
+                return LEGACY;
+            }
+        }
+
+        private static final class Holder {
+            static final OptionAccess GEYSER = resolve(CustomItemBedrockOptions.class, CustomItemBedrockOptions.Builder.class);
+        }
+    }
+
+    static CustomItemBedrockOptions.Builder copyOptions(CustomItemBedrockOptions options,
+            Supplier<CustomItemBedrockOptions.Builder> fresh, OptionAccess access, Runnable warnOnce) {
+        if (!access.extended()) return copyBasicOptions(options, fresh);
+        try {
+            CustomItemBedrockOptions.Builder copy = fresh.get()
+                    .allowOffhand(options.allowOffhand())
+                    .displayHandheld(options.displayHandheld())
+                    .protectionValue(options.protectionValue());
+            Object icons = access.icons().invoke(options);
+            if (icons != null) access.setIcons().invoke(copy, icons);
+            Integer color = (Integer) access.defaultDyeableColor().invoke(options);
+            if (color != null) access.dyeable().invoke(copy, color.intValue());
+            if (options.creativeCategory() != null) copy.creativeCategory(options.creativeCategory());
+            if (options.creativeGroup() != null) copy.creativeGroup(options.creativeGroup());
+            if (options.tags() != null) copy.tags(options.tags());
+            return copy;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            warnOnce.run();
+            return copyBasicOptions(options, fresh);
+        }
+    }
+
+    private static CustomItemBedrockOptions.Builder copyBasicOptions(CustomItemBedrockOptions options,
+            Supplier<CustomItemBedrockOptions.Builder> fresh) {
+        CustomItemBedrockOptions.Builder copy = fresh.get()
+                .allowOffhand(options.allowOffhand())
+                .displayHandheld(options.displayHandheld())
+                .protectionValue(options.protectionValue());
+        if (options.icon() != null) copy.icon(options.icon());
+        if (options.creativeCategory() != null) copy.creativeCategory(options.creativeCategory());
+        if (options.creativeGroup() != null) copy.creativeGroup(options.creativeGroup());
+        if (options.tags() != null) copy.tags(options.tags());
+        return copy;
     }
 
     private static <T> void copyComponent(CustomItemDefinition.Builder builder, ItemDataComponent<T> component,

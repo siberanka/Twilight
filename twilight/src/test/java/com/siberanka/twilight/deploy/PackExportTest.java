@@ -13,6 +13,24 @@ class PackExportTest {
     @TempDir Path root;
 
     @Test
+    void keepsForeignFilesInTheMappingsFolder() throws Exception {
+        Path output = root.resolve("build/current");
+        Files.createDirectories(output.resolve("custom_mappings"));
+        Files.writeString(output.resolve("pack.zip"), "pack-1");
+        Files.writeString(output.resolve("custom_mappings/geyser_item_mappings.json"), "{}");
+        Path data = root.resolve("data");
+        Path mappings = Files.createDirectories(data.resolve("export/custom_mappings"));
+        Files.writeString(mappings.resolve("readme.txt"), "foreign");
+        Files.writeString(mappings.resolve("other_plugin.json"), "{}");
+        Files.writeString(mappings.resolve("twilight_old.json"), "stale");
+        PackExport.write(output, data);
+        assertTrue(Files.exists(mappings.resolve("readme.txt")));
+        assertTrue(Files.exists(mappings.resolve("other_plugin.json")));
+        assertFalse(Files.exists(mappings.resolve("twilight_old.json")));
+        assertTrue(Files.exists(mappings.resolve("twilight_item_mappings.json")));
+    }
+
+    @Test
     void exportsThePackAndCurrentMappingsOnly() throws Exception {
         Path output = root.resolve("build/current");
         Files.createDirectories(output.resolve("custom_mappings"));

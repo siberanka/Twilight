@@ -24,11 +24,17 @@ Twilight is a server-side Java-to-Bedrock custom-content compiler for Geyser. It
 installing, keep backups, and [report problems](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
+The [next release](CHANGELOG.md#unreleased) adds support for datapack content such as Stellarity and
+Terralith, custom weapons, mob textures, blocks, furniture and animated equipment. Much of this builds on
+work by Karlo_W ([engrkarlo](https://github.com/engrkarlo)).
+
+See the [datapack and custom content guide](docs/DATAPACK_DISCOVERY.md) for setup and limits.
+
 | Component | Supported | Notes |
 |---|---|---|
 | Java | 21 or newer | Built with Java 25 for release 21 |
 | Server | Paper, Folia, Spigot 1.21.4 or newer, and their forks | Tested on Paper 26.2 and 26.3, Leaf 26.3, 1.21.11, 1.21.8 and 1.21.4 |
-| Geyser | 2.x with `enable-custom-content: true` (Geyser's default) | The runtime layers (text layout, translations, biomes, item displays, loading protection) target Geyser 2.11.3, 2.12.0 and 2.12.1. See the [1.0.2 model test coverage](docs/COMPATIBILITY.md#geyser-deployment). On another Geyser build, a layer that cannot attach turns itself off with a warning; packs and item mappings still work |
+| Geyser | 2.x with `enable-custom-content: true` (Geyser's default) | The runtime layers (text layout, translations, biomes, item displays, loading protection) target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2. See the [1.0.2 model test coverage](docs/COMPATIBILITY.md#geyser-deployment). On another Geyser build, a layer that cannot attach turns itself off with a warning; packs and item mappings still work |
 | Bedrock clients | The current release | Tested with 1.26.5203 on Windows. Phones and consoles are not tested live; large packs load slowly on phones |
 | Java clients | What the server supports | Tested with 26.2 and 1.21.4 |
 | Proxy (optional) | Velocity; BungeeCord, Waterfall and FlameCord, with Geyser on the proxy and `TwilightProxy.jar` | Floodgate on the proxy and on the backends is supported; tested on Velocity 4.2.0, BungeeCord 26.1 and Waterfall 1.21 |
@@ -323,6 +329,9 @@ If Geyser rejects valid mapping type `definition` under a Turkish/Azeri JVM loca
 
 ## License
 
+Some optional features that download Mojang files are off by default. Vanilla asset downloads are enabled by default;
+see [NOTICE](NOTICE) and the wiki's Mojang material section.
+
 Twilight is maintained by `siberanka` and licensed under the [Twilight License](LICENSE): the PolyForm
 Noncommercial License 1.0.0 together with additional terms ([NOTICE](NOTICE) has a summary):
 
@@ -360,11 +369,17 @@ sunucunun paketini verir.
 yedek alın ve [sorunları bildirin](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
+[Sonraki sürüm](CHANGELOG.md#unreleased), Stellarity ve Terralith gibi veri paketi içerikleri, özel silahlar,
+mob dokuları, bloklar, mobilyalar ve animasyonlu ekipman için destek ekler. Bunun önemli bir bölümü Karlo_W'nun
+([engrkarlo](https://github.com/engrkarlo)) çalışmalarına dayanır.
+
+Kurulum ve sınırlar için [veri paketi ve özel içerik rehberine](docs/DATAPACK_DISCOVERY.md) bakın.
+
 | Bileşen | Desteklenen | Notlar |
 |---|---|---|
 | Java | 21 veya daha yeni | Java 25 ile release 21 için derlenir |
 | Sunucu | Paper, Folia, Spigot 1.21.4 veya daha yeni ve bunların türevleri | Paper 26.2, 26.3 ve Leaf 26.3, 1.21.11, 1.21.8 ve 1.21.4 üzerinde test edildi |
-| Geyser | `enable-custom-content: true` ile 2.x (Geyser'ın varsayılanı) | Çalışma zamanı katmanları (yazı yerleşimi, çeviriler, biyomlar, eşya görüntüleri, yükleme koruması) Geyser 2.11.3, 2.12.0 ve 2.12.1'i hedefler. [1.0.2 model testlerinin kapsamına](docs/COMPATIBILITY.md#geyser-dağıtımı) bakın. Başka bir Geyser derlemesinde bağlanamayan bir katman uyarıyla kendini kapatır; paketler ve eşya eşlemeleri yine çalışır |
+| Geyser | `enable-custom-content: true` ile 2.x (Geyser'ın varsayılanı) | Çalışma zamanı katmanları (yazı yerleşimi, çeviriler, biyomlar, eşya görüntüleri, yükleme koruması) Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler. [1.0.2 model testlerinin kapsamına](docs/COMPATIBILITY.md#geyser-dağıtımı) bakın. Başka bir Geyser derlemesinde bağlanamayan bir katman uyarıyla kendini kapatır; paketler ve eşya eşlemeleri yine çalışır |
 | Bedrock istemcileri | Güncel sürüm | Windows'ta 1.26.5203 ile test edildi. Telefonlar ve konsollar canlı test edilmedi; büyük paketler telefonlarda yavaş yüklenir |
 | Java istemcileri | Sunucunun desteklediği sürümler | 26.2 ve 1.21.4 ile test edildi |
 | Proxy (isteğe bağlı) | Velocity; BungeeCord, Waterfall ve FlameCord; proxy'de Geyser ve `TwilightProxy.jar` ile | Proxy'de ve arka uçlarda Floodgate desteklenir; Velocity 4.2.0, BungeeCord 26.1 ve Waterfall 1.21 üzerinde test edildi |
@@ -693,6 +708,9 @@ Geyser, Türkçe/Azerice bir JVM yerel ayarında geçerli `definition` eşleme t
 hakkında uyarır.
 
 #### Lisans
+
+Mojang dosyalarını indiren bazı isteğe bağlı özellikler varsayılan olarak kapalıdır. Vanilla varlık indirmeleri
+varsayılan olarak açıktır; [NOTICE](NOTICE) dosyasına ve wiki'deki Mojang materyali bölümüne bakın.
 
 Twilight'ın bakımını `siberanka` yapar; [Twilight License](LICENSE) ile, yani ek koşullarla birlikte
 PolyForm Noncommercial License 1.0.0 ile lisanslanmıştır (özeti [NOTICE](NOTICE) içindedir):

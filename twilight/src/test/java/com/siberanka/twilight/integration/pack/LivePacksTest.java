@@ -33,6 +33,23 @@ class LivePacksTest {
         assertFalse(snapshot.matchesFile(mirror));
     }
 
+    @Test void pinsTheStartupOfferWhenTheDeployedFileChangesBeforeRegistration(@TempDir Path dir) throws IOException {
+        Path deployed = dir.resolve("twilight.zip");
+        Path startupCopy = dir.resolve("snapshot.zip");
+        Path foreign = dir.resolve("foreign.zip");
+        pack(deployed, "startup catalog");
+        Files.copy(deployed, startupCopy);
+        var startup = LivePacks.read(startupCopy, Logger.getAnonymousLogger());
+
+        pack(deployed, "catalog requiring restart");
+        pack(foreign, "a different pack with the same manifest");
+
+        assertFalse(startup.matchesFile(deployed));
+        assertTrue(startup.matchesFile(startupCopy));
+        assertTrue(LivePacks.replaceStartupOffer(deployed, deployed, startup, startup));
+        assertFalse(LivePacks.replaceStartupOffer(deployed, foreign, startup, startup));
+    }
+
     private static void pack(Path path, String contents) throws IOException {
         try (var zip = new ZipOutputStream(Files.newOutputStream(path))) {
             zip.putNextEntry(new ZipEntry("manifest.json"));

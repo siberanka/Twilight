@@ -28,6 +28,19 @@ class FramePoseTest {
         assertEquals(0.03125f, pose[2], EPSILON, "back towards the wall the frame hangs on");
     }
 
+    @Test void visibleFrameSitsCloserToTheWall() {
+        // SOUTH: step (0,0,1), yTurn = 180 - 0, so the frame is a half turn about Y and maps (0,0,d) to (0,0,-d).
+        // Translation z = 0.46875 - d: invisible d = 0.5 gives -0.03125, visible d = 0.4375 gives 0.03125.
+        float[] visible = FramePose.pose(new int[]{0, 0, 1}, 0, 0, false);
+        float[] invisible = FramePose.pose(new int[]{0, 0, 1}, 0, 0, true);
+        assertArrayEquals(new float[]{0, 0, 0.03125f}, new float[]{visible[0], visible[1], visible[2]}, 1e-6f);
+        assertArrayEquals(new float[]{0, 0, -0.03125f}, new float[]{invisible[0], invisible[1], invisible[2]}, 1e-6f);
+        assertArrayEquals(new float[]{0.5f, 0.5f, 0.5f}, new float[]{visible[3], visible[4], visible[5]}, 1e-6f);
+        assertArrayEquals(new float[]{0.5f, 0.5f, 0.5f}, new float[]{invisible[3], invisible[4], invisible[5]}, 1e-6f);
+        assertArrayEquals(new float[]{invisible[6], invisible[7], invisible[8], invisible[9]},
+                new float[]{visible[6], visible[7], visible[8], visible[9]}, 1e-6f);
+    }
+
     @Test void eachTurnIsAnEighth() {
         float[] none = FramePose.pose(new int[]{0, 0, 1}, 0, 0), half = FramePose.pose(new int[]{0, 0, 1}, 0, 4);
         double dot = 0;

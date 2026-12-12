@@ -102,6 +102,14 @@ bedrock:
   # and mobs built from them. Twilight on each backend learns that this proxy shows them and builds its
   # pack with their models. Also applies Java's rule that a ridden mob shows no name. Takes effect on restart.
   item-displays: true
+  # Invisible item frames that show a model cast no round shadow; a separate interaction box keeps them clickable.
+  # Takes effect on restart.
+  frame-shadow-hitbox: false
+  # Show custom 3D items in visible item frames as their Java model in Java's frame pose (Bedrock otherwise turns
+  # and resizes them). The frame block stays; costs one extra entity per such frame. The backend servers need the
+  # same switch (geyser.visible-frame-models) so their packs carry these models. Takes effect on restart.
+  # Set false to keep Bedrock's own frame drawing.
+  visible-frame-models: true
   # Player heads with their skins instead of Steve's (menus, hands, holograms): the heads the servers' packs list
   # are registered with the proxy's Geyser as custom skulls when it starts; new heads need a proxy restart.
   player-heads: true

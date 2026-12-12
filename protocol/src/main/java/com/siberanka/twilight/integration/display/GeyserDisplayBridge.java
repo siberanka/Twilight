@@ -17,11 +17,9 @@ import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTyp
 import org.geysermc.mcprotocollib.protocol.data.game.entity.type.EntityType;
 
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.logging.Logger;
-import java.util.zip.ZipFile;
 
 /**
  * Isolated adapter for the pinned Geyser 2.11.3 item-display metadata schema.
@@ -94,6 +92,26 @@ public final class GeyserDisplayBridge implements AutoCloseable {
     }
 
     boolean modelBones() { return modelBones; }
+
+    private volatile boolean frameShadowHitbox;
+
+    /** Uses the independent custom hitbox for invisible furniture on verified client versions. */
+    public GeyserDisplayBridge frameShadowHitbox(boolean enabled) {
+        frameShadowHitbox = enabled;
+        return this;
+    }
+
+    boolean frameShadowHitbox() { return frameShadowHitbox; }
+
+    private volatile boolean visibleFrameModels;
+
+    /** Shows custom 3D items of visible item frames as their display model in Java's frame pose. */
+    public GeyserDisplayBridge visibleFrameModels(boolean enabled) {
+        visibleFrameModels = enabled;
+        return this;
+    }
+
+    boolean visibleFrameModels() { return visibleFrameModels; }
 
     private volatile com.siberanka.twilight.integration.model.EntityModelBridge entityModels;
     private final Map<org.geysermc.geyser.session.GeyserSession, Set<TwilightItemDisplay>> modelDisplays =
@@ -221,9 +239,9 @@ public final class GeyserDisplayBridge implements AutoCloseable {
                 logger.warning("Block displays keep another translator: something else already owns block_display.");
             }
             List<String> degraded = new ArrayList<>();
-            guarded(degraded, "point-cloud adaptation", () -> registerCloudAnchors(logger));
-            guarded(degraded, "3D dropped items", () -> registerDroppedItems(logger, (BedrockEntityDefinition) custom));
-            guarded(degraded, "furniture item frames", () -> registerItemFrames(logger, (BedrockEntityDefinition) custom));
+            guarded(logger, degraded, "point-cloud adaptation", () -> registerCloudAnchors(logger));
+            guarded(logger, degraded, "3D dropped items", () -> registerDroppedItems(logger, (BedrockEntityDefinition) custom));
+            guarded(logger, degraded, "furniture item frames", () -> registerItemFrames(logger, (BedrockEntityDefinition) custom));
             if (!degraded.isEmpty()) {
                 logger.warning("Geyser's entity registry (" + entities.describe() + ") could not be changed for: "
                         + String.join(", ", degraded) + "; these stay Geyser's own translators.");
@@ -289,14 +307,16 @@ public final class GeyserDisplayBridge implements AutoCloseable {
             logger.warning("Dropped items keep another translator: something else already owns minecraft:item.");
             return;
         }
-        var replacement = VanillaEntityType.<TwilightDroppedItem>inherited(spawn -> new TwilightDroppedItem(spawn, this), original)
-                .type(EntityType.ITEM).bedrockDefinition(custom).build(false);
-        if (!swap(EntityType.ITEM, original, replacement)) return;
+        var builder = VanillaEntityType.<TwilightDroppedItem>inherited(spawn -> new TwilightDroppedItem(spawn, this), original)
+                .type(EntityType.ITEM).bedrockDefinition(custom);
+        VanillaEntityType<TwilightDroppedItem> replacement = detached(builder);
+        if (!swap(EntityType.ITEM, original, replacement)) throw new IllegalStateException("Could not replace item registry entry");
         if (!GeyserRegistries.replaceEntity("minecraft:item", original, replacement)) {
             swap(EntityType.ITEM, replacement, original);
             return;
         }
         droppedDefinition = replacement;
+        logger.info("Registered automatic 3D dropped-item adaptation.");
     }
 
     /** Invisible item frames (furniture): their item shows with its display model, as on Java. */
@@ -314,13 +334,15 @@ public final class GeyserDisplayBridge implements AutoCloseable {
             return null;
         }
         @SuppressWarnings("unchecked") var frames = (VanillaEntityType<org.geysermc.geyser.entity.type.ItemFrameEntity>) original;
-        var replacement = VanillaEntityType.<TwilightItemFrame>inherited(spawn -> new TwilightItemFrame(spawn, this), frames)
-                .type(javaType).bedrockDefinition(custom).build(false);
-        if (!swap(javaType, original, replacement)) return null;
+        var builder = VanillaEntityType.<TwilightItemFrame>inherited(spawn -> new TwilightItemFrame(spawn, this), frames)
+                .type(javaType).bedrockDefinition(custom);
+        VanillaEntityType<TwilightItemFrame> replacement = detached(builder);
+        if (!swap(javaType, original, replacement)) throw new IllegalStateException("Could not replace " + identifier + " registry entry");
         if (!GeyserRegistries.replaceEntity(identifier, original, replacement)) {
             swap(javaType, replacement, original);
             return null;
         }
+        logger.info("Registered automatic invisible frame adaptation for " + identifier + ".");
         return replacement;
     }
 
@@ -333,9 +355,10 @@ public final class GeyserDisplayBridge implements AutoCloseable {
             logger.warning("Point-cloud adaptation skipped: another translator owns area_effect_cloud.");
             return;
         }
-        var replacement = VanillaEntityType.<TwilightAreaEffectCloud>inherited(TwilightAreaEffectCloud::new, original)
-                .type(EntityType.AREA_EFFECT_CLOUD).bedrockDefinition(original.defaultBedrockDefinition()).build(false);
-        if (!swap(EntityType.AREA_EFFECT_CLOUD, original, replacement)) return;
+        var builder = VanillaEntityType.<TwilightAreaEffectCloud>inherited(TwilightAreaEffectCloud::new, original)
+                .type(EntityType.AREA_EFFECT_CLOUD).bedrockDefinition(original.defaultBedrockDefinition());
+        VanillaEntityType<TwilightAreaEffectCloud> replacement = detached(builder);
+        if (!swap(EntityType.AREA_EFFECT_CLOUD, original, replacement)) throw new IllegalStateException("Could not replace area-effect cloud registry entry");
         if (!GeyserRegistries.replaceEntity("minecraft:area_effect_cloud", original, replacement)) {
             swap(EntityType.AREA_EFFECT_CLOUD, replacement, original);
             return;
@@ -376,6 +399,12 @@ public final class GeyserDisplayBridge implements AutoCloseable {
         }
     }
 
+    /** Builds a replacement without re-registering the existing entity type. */
+    @SuppressWarnings("unchecked")
+    private static <T extends org.geysermc.geyser.entity.type.Entity> VanillaEntityType<T> detached(VanillaEntityType.Builder<T> builder) {
+        return (VanillaEntityType<T>) DetachedEntityBuilder.build(builder, VanillaEntityType.class);
+    }
+
     /** Geyser's definition currently registered for a Java entity type, or null. */
     private Object registered(EntityType type) {
         return entities.current(GeyserEntityType.ofVanilla(type), type.ordinal());
@@ -390,11 +419,12 @@ public final class GeyserDisplayBridge implements AutoCloseable {
     }
 
     /** Runs one registry-changing feature; a failure leaves that feature to Geyser and is reported once with the others. */
-    private static void guarded(List<String> degraded, String feature, Runnable action) {
+    private static void guarded(Logger logger, List<String> degraded, String feature, Runnable action) {
         try {
             action.run();
         } catch (RuntimeException | LinkageError failure) {
             degraded.add(feature);
+            logger.log(java.util.logging.Level.WARNING, "Display compatibility failure: " + feature, failure);
         }
     }
 

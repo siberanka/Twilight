@@ -32,7 +32,9 @@ public final class BackendConfigCheck implements ConfigMaintenance.Validator {
             "models.render", Set.of("auto", "entity", "display"));
     private static final Map<String, int[]> RANGES = Map.of(
             "geyser.loading-protection-seconds", new int[]{0, 1800},
-            "geyser.player-head-skins-of-players", new int[]{0, 4096});
+            "geyser.player-head-skins-of-players", new int[]{0, 4096},
+            "geyser.datapack-head-limit", new int[]{0, 4096},
+            "generation.max-animated-texture-frame", new int[]{0, 2048});
     private static final Set<Integer> GLYPH_CELLS = Set.of(512, 256, 128, 64);
 
     private final Path serverRoot;
@@ -71,6 +73,10 @@ public final class BackendConfigCheck implements ConfigMaintenance.Validator {
                 throw new IllegalArgumentException(path + " must be a whole number from " + range[0] + " to " + range[1]);
             }
         });
+        int animatedFrame = yaml.getInt("generation.max-animated-texture-frame", 0);
+        if (animatedFrame > 0 && animatedFrame < 64) {
+            throw new IllegalArgumentException("generation.max-animated-texture-frame must be 0 or 64–2048");
+        }
         Object cell = yaml.get("ui.max-glyph-cell");
         if (cell != null && !(cell instanceof Number number && GLYPH_CELLS.contains(number.intValue())
                 && number.doubleValue() == number.intValue())) {

@@ -10,8 +10,11 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
+import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /** Exact content fingerprint used to suppress duplicate provider-triggered builds. */
 public final class SourceFingerprint {
@@ -20,6 +23,7 @@ public final class SourceFingerprint {
     public static String compute(List<ContentSource> sources, List<CustomItemDescriptor> runtimeItems,
                                  TwilightConfig config) throws IOException {
         MessageDigest digest = sha256();
+        token(digest, "datapack-discovery=6");
         token(digest, "display-contract=" + com.siberanka.twilight.integration.display.DisplayIndex.FORMAT);
         List<ContentSource> orderedSources = sources.stream()
                 .sorted(Comparator.comparingInt(ContentSource::priority)
@@ -35,10 +39,34 @@ public final class SourceFingerprint {
             else hashFile(digest, source.path(), config.maximumSourceBytes());
         }
         runtimeItems.stream().map(SourceFingerprint::itemToken).sorted().forEach(value -> token(digest, value));
-        // The animation mode changes the pack: a build after switching it is never a duplicate (full adds nothing).
-        if (!config.modelsRender().equals("display")) token(digest, "models-render=" + config.modelsRender());
-        if (!config.animatedTextures().equals("full")) token(digest, "animated-textures=" + config.animatedTextures());
+        settings(digest, config);
         return HexFormat.of().withUpperCase().formatHex(digest.digest());
+    }
+
+    /** Includes every setting so changes cannot reuse an old pack; new settings are included automatically. */
+    private static void settings(MessageDigest digest, TwilightConfig config) {
+        for (var component : TwilightConfig.class.getRecordComponents()) {
+            Object value;
+            try {
+                value = component.getAccessor().invoke(config);
+            } catch (ReflectiveOperationException exception) {
+                throw new IllegalStateException("Cannot read setting " + component.getName(), exception);
+            }
+            String text;
+            if (value == null) {
+                text = "null";
+            } else if (value instanceof Map<?, ?> map) {
+                text = map.entrySet().stream()
+                        .sorted(Comparator.comparing(entry -> String.valueOf(entry.getKey())))
+                        .map(entry -> String.valueOf(entry.getKey()) + "=" + String.valueOf(entry.getValue()))
+                        .collect(Collectors.joining(",", "{", "}"));
+            } else if (value instanceof Collection<?> collection) {
+                text = collection.stream().map(String::valueOf).collect(Collectors.joining(",", "[", "]"));
+            } else {
+                text = String.valueOf(value);
+            }
+            token(digest, "config." + component.getName() + "=" + text);
+        }
     }
 
     private static void hashDirectory(MessageDigest digest, Path directory, TwilightConfig config,

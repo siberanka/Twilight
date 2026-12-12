@@ -62,6 +62,7 @@ public final class ProxyCore implements TwilightProxyApi {
     private volatile ProxyRuntime runtime;
     /** True with the proxy's real Geyser (not a test attacher): the runtime may start. */
     private final boolean realGeyser;
+    private volatile boolean runtimeSettled;
     /** Why twilight-proxy is not attached to Geyser ("" once attached). */
     private volatile String geyserProblem = "not attached yet";
     private final Sessions.Attacher attacher;
@@ -109,6 +110,7 @@ public final class ProxyCore implements TwilightProxyApi {
         this.owner = owner;
         this.attacher = attacher != null ? attacher : core -> geyserAttach(owner, core);
         this.realGeyser = attacher == null;
+        this.runtimeSettled = !realGeyser;
         this.store = new PackStore(platform);
         this.transfers = new AutoTransfers(platform, store);
         store.onChange(pack -> {
@@ -191,6 +193,7 @@ public final class ProxyCore implements TwilightProxyApi {
             result = Sessions.Attach.failed("Geyser's API could not be used (" + Sessions.describe(failure) + ")", failure);
         }
         if (result.sessions() != null) {
+            if (realGeyser) runtimeSettled = false;
             attachedLate = attempt > ATTACH_ATTEMPTS;
             geyser = result.sessions();
             geyserProblem = "";
@@ -200,6 +203,7 @@ public final class ProxyCore implements TwilightProxyApi {
         boolean changed = !result.problem().equals(geyserProblem);
         geyserProblem = result.problem();
         if (!result.retry()) {
+            runtimeSettled = true;
             if (result.problem().equals(NOT_INSTALLED)) {
                 if (attempt == 0) platform.info(NOT_INSTALLED + ": packs are prepared but not sent.");
             } else if (changed) {
@@ -212,6 +216,7 @@ public final class ProxyCore implements TwilightProxyApi {
         if (attempt < ATTACH_ATTEMPTS) {
             platform.later(() -> attachGeyser(attempt + 1), ATTACH_RETRY_MILLIS);
         } else if (attempt == ATTACH_ATTEMPTS) {
+            runtimeSettled = true;
             platform.warn("Geyser did not become ready within " + ATTACH_ATTEMPTS * ATTACH_RETRY_MILLIS / 1000 + " s ("
                     + result.problem() + "); twilight-proxy tries again when a player joins.", null);
         }
@@ -311,7 +316,9 @@ public final class ProxyCore implements TwilightProxyApi {
             try {
                 ProxyRuntime.EarlyDisplays displays = new ProxyRuntime.EarlyDisplays();
                 displays.bridge = new com.siberanka.twilight.integration.display.GeyserDisplayBridge(owner, displays,
-                        ProxyRuntime.logger(info, warn), true).modelBones(decision.showModelBones());
+                        ProxyRuntime.logger(info, warn), true).modelBones(decision.showModelBones())
+                        .frameShadowHitbox(settings != null && settings.frameShadowHitbox())
+                        .visibleFrameModels(settings != null && settings.visibleFrameModels());
                 earlyDisplays = displays;
             } catch (RuntimeException | LinkageError unavailable) {
                 // The runtime subscribes when it starts.
@@ -429,7 +436,10 @@ public final class ProxyCore implements TwilightProxyApi {
 
     private void startRuntime() {
         ProxyConfig current = config;
-        if (!realGeyser || runtime != null || current == null) return;
+        if (!realGeyser || runtime != null || current == null) {
+            runtimeSettled = true;
+            return;
+        }
         try {
             com.siberanka.twilight.geyser.CustomBlocks early = earlyBlocks;
             if (early != null || earlySkulls != null) earlyPacks = store::currentPacks;
@@ -444,6 +454,13 @@ public final class ProxyCore implements TwilightProxyApi {
         } catch (RuntimeException | LinkageError failure) {
             platform.warn("Twilight's text layout and loading protection are unavailable for this Geyser build: "
                     + Sessions.describe(failure), failure);
+        } finally {
+            runtimeSettled = true;
+            if (runtime != null) {
+                for (String server : platform.serverNames()) {
+                    for (byte[] statement : capabilitiesStatement(server)) platform.sendToServer(server, statement);
+                }
+            }
         }
     }
 
@@ -497,6 +514,10 @@ public final class ProxyCore implements TwilightProxyApi {
 
         @Override public List<PackChannel.Key> keys() {
             return transfers.keys();
+        }
+
+        @Override public PackChannel.Key keyFor(String server) {
+            return transfers.keyFor(server);
         }
 
         @Override public Path dataDirectory() {
@@ -556,6 +577,11 @@ public final class ProxyCore implements TwilightProxyApi {
         @Override public List<PackChannel.Key> keys() {
             ProxyModels.Host real = delegate;
             return real == null ? List.of() : real.keys();
+        }
+
+        @Override public PackChannel.Key keyFor(String server) {
+            ProxyModels.Host real = delegate;
+            return real == null ? null : real.keyFor(server);
         }
 
         @Override public Path dataDirectory() {
@@ -986,25 +1012,35 @@ public final class ProxyCore implements TwilightProxyApi {
             ProxyModels shown = models;
             if (shown == null || !shown.admitState(server, message.length)) return java.util.List.of();
             Object decoded = PackChannel.read(message, transfers.keys(), System.currentTimeMillis());
-            if (decoded instanceof PackChannel.ModelState state) shown.onState(server, state);
+            if (decoded instanceof PackChannel.ModelState state) {
+                transfers.learn(server, PackChannel.signer(message, transfers.keys()));
+                shown.onState(server, state);
+            }
             else shown.rejected(server);
             return java.util.List.of();
         }
         java.util.List<byte[]> replies = new ArrayList<>(2);
         byte[] request = transfers.onMessage(server, message, current.maxPackBytes());
         if (request != null) replies.add(request);
-        byte[] features = transfers.capabilities(message, capabilities());
-        if (features != null) replies.add(features);
+        if (statementReady(enabled, realGeyser, runtimeSettled)) {
+            byte[] features = transfers.capabilities(server, message, capabilities());
+            if (features != null) replies.add(features);
+        }
         return replies;
     }
 
     /**
      * The signed statement of what this proxy's runtime shows, sent to a server a few seconds after a player
      * reaches it: a backend that has not built a pack yet has nothing to announce, and would not learn it otherwise.
-     * Null without a shared secret.
+     * Empty without a shared secret.
      */
-    public byte[] capabilitiesStatement() {
-        return transfers.capabilities(capabilities());
+    public List<byte[]> capabilitiesStatement(String server) {
+        if (!statementReady(enabled, realGeyser, runtimeSettled)) return List.of();
+        return transfers.capabilities(server, capabilities());
+    }
+
+    static boolean statementReady(boolean enabled, boolean realGeyser, boolean settled) {
+        return enabled && (!realGeyser || settled);
     }
 
     /** Tells the backends which items their players saw in item displays without a model (signed). */
@@ -1012,7 +1048,7 @@ public final class ProxyCore implements TwilightProxyApi {
         ProxyRuntime running = runtime;
         if (running == null) return;
         try {
-            running.sightings().flush(transfers.keys(), platform::sendToServer);
+            running.sightings().flush(transfers::keyFor, platform::sendToServer);
         } catch (RuntimeException failure) {
             platform.warn("Could not report item display sightings to the servers: " + failure.getMessage(), null);
         }

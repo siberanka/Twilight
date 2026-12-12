@@ -52,12 +52,18 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
     private final java.util.function.ObjLongConsumer<Runnable> later;
     private final Path pack;
     private final List<PackChannel.Key> keys;
+    private final Map<UUID, PackChannel.Key> learned = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile PackChannel.Key lastLearned;
     private final Map<String, Boolean> usedNonces = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, false) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
             return size() > NONCE_MEMORY;
         }
     });
-    private volatile Fingerprint fingerprint;
+    private volatile PackTransferSnapshot ready;
+    private final java.util.concurrent.atomic.AtomicBoolean preparing = new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.Executor background;
+    private final Path snapshotDirectory;
+    private boolean closed;
     private Transfer active;
     private long lastCompleted;
     private volatile java.util.function.Consumer<PackChannel.Capabilities> capabilities = ignored -> { };
@@ -68,11 +74,13 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
     private final java.util.concurrent.atomic.AtomicLong modelMessages = new java.util.concurrent.atomic.AtomicLong();
 
     private ProxyPackChannel(Plugin plugin, java.util.function.ObjLongConsumer<Runnable> later, Path pack,
-                             List<PackChannel.Key> keys) {
+                             List<PackChannel.Key> keys, java.util.concurrent.Executor background, Path snapshotDirectory) {
         this.plugin = plugin;
         this.later = later;
         this.pack = pack;
         this.keys = List.copyOf(keys);
+        this.background = background;
+        this.snapshotDirectory = snapshotDirectory;
     }
 
     /** Receives the items the proxy saw in item displays without a model in this server's pack (verified). */
@@ -117,7 +125,7 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
                 }
             }
             if (carrier == null) return false;
-            carrier.sendPluginMessage(plugin, PackChannel.CHANNEL, PackChannel.modelState(keys.getFirst(), System.currentTimeMillis(), body));
+            carrier.sendPluginMessage(plugin, PackChannel.CHANNEL, PackChannel.modelState(keyFor(carrier.getUniqueId()), System.currentTimeMillis(), body));
             modelMessages.incrementAndGet();
             return true;
         } catch (IllegalArgumentException invalid) {
@@ -140,7 +148,7 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
         Player player = Bukkit.getPlayer(viewer);
         if (player == null || !canSendModelState(player) || !player.isOnline()) return false;
         try {
-            player.sendPluginMessage(plugin, PackChannel.CHANNEL, PackChannel.modelState(keys.getFirst(), System.currentTimeMillis(), body));
+            player.sendPluginMessage(plugin, PackChannel.CHANNEL, PackChannel.modelState(keyFor(viewer), System.currentTimeMillis(), body));
             modelMessages.incrementAndGet();
             return true;
         } catch (IllegalArgumentException invalid) {
@@ -159,7 +167,7 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
 
     /** Null (and a log line) when no secret is shared with a proxy. */
     public static ProxyPackChannel start(Plugin plugin, java.util.function.ObjLongConsumer<Runnable> later, Path exportedPack,
-                                         String configuredSecret) {
+                                         String configuredSecret, java.util.concurrent.Executor background, Path snapshotDirectory) {
         List<PackChannel.Key> keys = new ArrayList<>();
         for (String secret : secrets(plugin, configuredSecret)) {
             try { keys.add(PackChannel.Key.derive(secret)); }
@@ -169,7 +177,7 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
             plugin.getLogger().info("twilight-proxy pack sharing is off: no proxy secret (proxy.secret, Velocity forwarding or BungeeGuard).");
             return null;
         }
-        ProxyPackChannel channel = new ProxyPackChannel(plugin, later, exportedPack, keys);
+        ProxyPackChannel channel = new ProxyPackChannel(plugin, later, exportedPack, keys, background, snapshotDirectory);
         var messenger = Bukkit.getMessenger();
         messenger.registerOutgoingPluginChannel(plugin, PackChannel.CHANNEL);
         messenger.registerIncomingPluginChannel(plugin, PackChannel.CHANNEL, channel);
@@ -214,8 +222,9 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         UUID player = event.getPlayer().getUniqueId();
+        learned.remove(player);
         synchronized (this) {
-            if (active != null && active.player.equals(player)) active = null;
+            if (active != null && active.player.equals(player)) finish(active, false);
         }
         viewerQuit.accept(player);
     }
@@ -232,16 +241,34 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
 
     private void announce(Player player) {
         if (!player.isOnline()) return;
-        Fingerprint current = fingerprint();
-        if (current == null) return;
-        player.sendPluginMessage(plugin, PackChannel.CHANNEL,
-                PackChannel.announce(keys.getFirst(), System.currentTimeMillis(), current.sha256, current.size));
+        PackTransferSnapshot current = ready;
+        if (current == null) { prepareLater(); return; }
+        // Only the key learned through this player's own proxy connection: another proxy may share another
+        // secret, and a proxy silently ignores announcements it cannot verify.
+        PackChannel.Key key = learned.get(player.getUniqueId());
+        List<PackChannel.Key> selected = key == null ? keys : List.of(key);
+        for (PackChannel.Key signer : selected) {
+            player.sendPluginMessage(plugin, PackChannel.CHANNEL,
+                    PackChannel.announce(signer, System.currentTimeMillis(), current.sha256(), current.size));
+        }
+    }
+
+    private PackChannel.Key keyFor(UUID player) {
+        return selectKey(learned.get(player), lastLearned, keys);
+    }
+
+    static PackChannel.Key selectKey(PackChannel.Key player, PackChannel.Key last, List<PackChannel.Key> keys) {
+        return player != null ? player : last != null ? last : keys.getFirst();
     }
 
     @Override
     public void onPluginMessageReceived(String channel, Player player, byte[] message) {
         if (!PackChannel.CHANNEL.equals(channel) || message == null || message.length > PackChannel.MAX_MESSAGE) return;
         Object decoded = PackChannel.read(message, keys, System.currentTimeMillis());
+        if (decoded == null) return;
+        PackChannel.Key signer = PackChannel.signer(message, keys);
+        learned.put(player.getUniqueId(), signer);
+        lastLearned = signer;
         if (decoded instanceof PackChannel.Capabilities features) {
             capabilities.accept(features);
             return;
@@ -260,12 +287,13 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
         }
         if (!(decoded instanceof PackChannel.Request request)) return;
         if (usedNonces.put(HexFormat.of().formatHex(request.nonce()), Boolean.TRUE) != null) return;
-        Fingerprint current = fingerprint();
-        if (current == null || !MessageDigest.isEqual(current.sha256, request.sha256())) return;
         synchronized (this) {
+            PackTransferSnapshot current = ready;
+            if (current == null) { prepareLater(); return; }
+            if (!MessageDigest.isEqual(current.sha256(), request.sha256())) return;
             long now = System.currentTimeMillis();
             if (active != null || now - lastCompleted < FULL_TRANSFER_COOLDOWN_MILLIS) return;
-            active = new Transfer(player.getUniqueId(), request.nonce(), current);
+            active = new Transfer(player.getUniqueId(), request.nonce(), current, signer);
         }
         pump();
     }
@@ -276,22 +304,17 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
         synchronized (this) { transfer = active; }
         if (transfer == null) return;
         Player player = Bukkit.getPlayer(transfer.player);
-        Fingerprint current = fingerprint();
-        if (player == null || !player.isOnline() || current == null || !MessageDigest.isEqual(current.sha256, transfer.pack.sha256)) {
+        if (player == null || !player.isOnline()) {
             finish(transfer, false);
             return;
         }
-        int total = (int) ((transfer.pack.size + PackChannel.CHUNK_BYTES - 1) / PackChannel.CHUNK_BYTES);
+        int total = transfer.snapshot.chunks();
         byte[] buffer = new byte[PackChannel.CHUNK_BYTES];
-        try (FileChannel file = FileChannel.open(pack, StandardOpenOption.READ)) {
+        try {
             for (int sent = 0; sent < CHUNKS_PER_TICK && transfer.next < total; sent++, transfer.next++) {
-                ByteBuffer target = ByteBuffer.wrap(buffer);
-                long position = (long) transfer.next * PackChannel.CHUNK_BYTES;
-                while (target.hasRemaining() && position + target.position() < transfer.pack.size) {
-                    if (file.read(target, position + target.position()) < 0) break;
-                }
+                int length = transfer.snapshot.read(transfer.next, buffer);
                 player.sendPluginMessage(plugin, PackChannel.CHANNEL,
-                        PackChannel.chunk(keys.getFirst(), transfer.nonce, transfer.next, total, buffer, target.position()));
+                        PackChannel.chunk(transfer.key, transfer.nonce, transfer.next, total, buffer, length));
             }
         } catch (IOException failure) {
             plugin.getLogger().log(Level.WARNING, "Could not read the exported pack for twilight-proxy", failure);
@@ -299,31 +322,64 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
             return;
         }
         if (transfer.next >= total) finish(transfer, true);
-        else later.accept(this::pump, 1L);
+        else if (com.siberanka.twilight.integration.model.EntityModelRuntime.isFolia()) {
+            if (!FoliaSend.schedule(player, plugin, this::pump, () -> finish(transfer, false))) finish(transfer, false);
+        } else later.accept(this::pump, 1L);
     }
 
     private synchronized void finish(Transfer transfer, boolean complete) {
         if (active == transfer) active = null;
+        if (transfer.snapshot != ready && (ready == null || !transfer.snapshot.path.equals(ready.path))) transfer.snapshot.delete();
         if (complete) lastCompleted = System.currentTimeMillis();
     }
 
-    /** SHA-256 and size of the exported pack, recomputed only when the file changes. */
-    private Fingerprint fingerprint() {
+    /** Prepares a snapshot on a background thread. */
+    public void prepare() {
         try {
-            if (!Files.isRegularFile(pack)) return null;
-            long size = Files.size(pack), modified = Files.getLastModifiedTime(pack).toMillis();
-            Fingerprint cached = fingerprint;
-            if (cached != null && cached.size == size && cached.modified == modified) return cached;
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            try (InputStream input = Files.newInputStream(pack)) {
-                byte[] buffer = new byte[65_536];
-                for (int read; (read = input.read(buffer)) >= 0;) digest.update(buffer, 0, read);
+            if (!Files.isRegularFile(pack)) { replaceReady(null); return; }
+            PackTransferSnapshot current = ready;
+            if (current != null && current.matches(pack)) return;
+            replaceReady(PackTransferSnapshot.create(pack, snapshotDirectory));
+        } catch (IOException failure) {
+            plugin.getLogger().warning("Could not prepare the exported pack for twilight-proxy: " + failure.getMessage());
+        }
+    }
+
+    private synchronized void replaceReady(PackTransferSnapshot next) {
+        PackTransferSnapshot old = ready;
+        if (closed) {
+            if (next != null) next.delete();
+            return;
+        }
+        ready = next;
+        if (old != null && (active == null || active.snapshot != old) && (next == null || !old.path.equals(next.path))) old.delete();
+        if (next != null) {
+            try (var files = Files.list(snapshotDirectory)) {
+                files.filter(Files::isRegularFile).forEach(path -> {
+                    String name = path.getFileName().toString();
+                    if ((name.endsWith(".mcpack") || name.endsWith(".tmp")) && !path.equals(ready.path)
+                            && (active == null || !path.equals(active.snapshot.path))) {
+                        try { Files.deleteIfExists(path); } catch (IOException ignored) { }
+                    }
+                });
+            } catch (IOException ignored) { }
+        }
+    }
+
+    /** Schedules snapshot preparation away from the server thread. */
+    public void prepareLater() {
+        if (preparing.compareAndSet(false, true)) {
+            try {
+                background.execute(() -> { try { prepare(); } finally { preparing.set(false); } });
+            } catch (java.util.concurrent.RejectedExecutionException rejected) {
+                preparing.set(false);
             }
-            Fingerprint next = new Fingerprint(digest.digest(), size, modified);
-            fingerprint = next;
-            return next;
-        } catch (IOException | NoSuchAlgorithmException failure) {
-            return null;
+        }
+    }
+
+    private static final class FoliaSend {
+        static boolean schedule(Player player, Plugin plugin, Runnable task, Runnable retired) {
+            return player.getScheduler().execute(plugin, task, retired, 1L);
         }
     }
 
@@ -332,21 +388,28 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
         messenger.unregisterIncomingPluginChannel(plugin, PackChannel.CHANNEL, this);
         messenger.unregisterOutgoingPluginChannel(plugin, PackChannel.CHANNEL);
         HandlerList.unregisterAll(this);
-        synchronized (this) { active = null; }
+        synchronized (this) {
+            closed = true;
+            PackTransferSnapshot transfer = active == null ? null : active.snapshot;
+            active = null;
+            if (ready != null) ready.delete();
+            if (transfer != null && transfer != ready) transfer.delete();
+            ready = null;
+        }
     }
-
-    private record Fingerprint(byte[] sha256, long size, long modified) {}
 
     private static final class Transfer {
         final UUID player;
         final byte[] nonce;
-        final Fingerprint pack;
+        final PackTransferSnapshot snapshot;
+        final PackChannel.Key key;
         int next;
 
-        Transfer(UUID player, byte[] nonce, Fingerprint pack) {
+        Transfer(UUID player, byte[] nonce, PackTransferSnapshot snapshot, PackChannel.Key key) {
             this.player = player;
             this.nonce = nonce;
-            this.pack = pack;
+            this.snapshot = snapshot;
+            this.key = key;
         }
     }
 }

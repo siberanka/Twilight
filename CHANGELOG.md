@@ -4,6 +4,128 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.3 - 2026-12-12
+
+### Highlights
+
+- Datapack content such as Stellarity and Terralith, custom equipment, item displays and mob textures reach
+  Bedrock through new settings. Each one was tested in a game on Bedrock 26.70 with Geyser 2.12.2 on Paper 1.21.11.
+- Paper 26.3 (also Folia 26.3) and Geyser 2.12.2 are supported. On Paper 26.4, Twilight starts and builds packs,
+  but Geyser 2.12.2 does not start there and cannot join a 26.4 backend through a proxy yet; Bedrock players on
+  26.4 need a Geyser release that supports it.
+
+### Added
+
+- `generation.vanilla-item-names` (default `true`) gives unnamed converted items their base item name in
+  the player's language where Bedrock provides it; names set on Java items take precedence.
+- `generation.max-animated-texture-frame` (default `0`) optionally caps animated model atlas frames at
+  64–2048 pixels; `0` keeps original resolution. Inventory icons and glyphs are excluded.
+- `generation.datapack-discovery` discovers custom items and display models from recognized static commands,
+  loot tables and macro placements before players encounter them.
+- `generation.datapack-static-analysis` requires discovery and analyses functions, tags, literal macros,
+  storage-fed calls, command NBT and structures within bounds; problems appear as build notices.
+- `geyser.datapack-head-limit` (default `0`) limits extra static datapack loot heads to 0–4096. Zero retains
+  only active/configured and entity heads; eager discovery at 4096 slows Geyser startup.
+- `generation.item-display-contexts` uses inventory, right-hand and frame models for items without custom
+  model data or predicates. Frame models are built for observed items on the next rebuild.
+- `generation.animated-equipment` animates supported worn textures, including wings, using the
+  `animated-textures` mode; unsupported animations retain their first frame.
+- `generation.wearable-rigs` uses authored armour rigs except wings; invalid rigs retain native armour.
+  Head-sized cubes need appropriate inflation to prevent the player's hat layer showing through.
+- `generation.emissive-items` makes matching `_e` or `_emissive` pixels glow on ordinary held items.
+  Enchanted items retain glint without glow; animated textures, held weapons and worn equipment have no glow
+  and are named in build notices.
+- `generation.pack-texture-deduplication` reuses duplicate generated textures; vanilla and font paths are excluded.
+- `generation.placed-furniture` prioritizes and adds placed furniture models to item displays; item display
+  support must be enabled.
+- `generation.horse-armor-slots` allows up to 256 mapped custom horse armour items in the Bedrock mount slot.
+  Java validates equipment; local Geyser and the Bedrock network layer are required.
+- `generation.dynamic-composite-items` exports state-dependent layered items as separate variants.
+  When off, their default look is used and the items are named in build notices.
+- `generation.animation-sampling` samples animations exceeding Bedrock's frame capacity over the same cycle
+  instead of freezing on the first frame.
+- `geyser.visible-frame-models` (default `true`) shows custom display models in visible item frames.
+- `geyser.entity-textures` converts supported entity textures and downloads Mojang files (Minecraft EULA).
+- `geyser.entity-texture-variants` converts conditional entity textures; it requires `geyser.entity-textures`
+  and downloads Mojang files (Minecraft EULA).
+- Proxy `bedrock.visible-frame-models` (default `true`) shows custom models in visible item frames; backends
+  must also enable `geyser.visible-frame-models`.
+- `generation.multipart-blocks` converts supported custom multipart blocks with `geyser.custom-blocks`.
+  It selects highest-weight alternatives, limits distinct models to 128 per block and may fall back to vanilla.
+- `generation.held-weapons` converts supported custom held weapons and use poses, including spears and
+  tridents; the spear runtime bridge starts with local Geyser. Custom shields keep their static model and
+  Bedrock draws its own blocking pose.
+- `generation.player-weapon-animations` converts player weapon animations and downloads Mojang files
+  (Minecraft EULA).
+- `generation.trident-projectiles` shows supported custom trident models in flight and stuck, unlike Java's
+  vanilla model. Predicate variants are excluded; local Geyser and supported projectile item lookup are required.
+- `generation.provider-wearables` uses matching Oraxen or Nexo metadata and armour layers for supported worn
+  items, subject to available provider data and textures.
+- `generation.offhand-cosmetics` uses authored first- and third-person offhand appearances, including hidden
+  views, and draws 3D custom items in the offhand in first person (it patches Mojang's player animation).
+- `generation.biome-ambience` converts ambience for assigned custom biome slots; it requires
+  `world.bedrock-biome-matching` and available vanilla biome data.
+- `generation.vanilla-biome-overrides` includes vanilla biome IDs in overrides with local Geyser.
+- `geyser.frame-shadow-hitbox` (proxy: `bedrock.frame-shadow-hitbox`) uses a separate item-frame interaction box to
+  reduce the rendered shadow.
+
+Unless stated otherwise, these settings default to `false`. See the [wiki](WIKI.md) for details and limits.
+
+### Changed
+
+- Player heads shown by the server are learned for skin inclusion in the next build; skull item names follow
+  the player's locale.
+- Pocket screens for hoppers, droppers and dispensers use the Java container layout. Item displays use Java tint.
+- Duplicate sound definitions are written once. Startup logs report catalogued custom horse armour.
+
+### Fixed
+
+- A broken item definition no longer stops the build. With dynamic composites off, state-dependent layers
+  use their default look.
+- Unreadable source archives are skipped so other sources can still be converted.
+- Damageable custom items retain their undamaged appearance until damaged, correcting a Geyser condition that
+  matched every damageable item in 1.0.2.
+- A short network failure while downloading Mojang reference files no longer leaves a pack without the features
+  that need them until the content changes: downloads are retried, and an incomplete build is built again next time.
+- Custom armour that only a resource pack's model overrides describe (no item plugin registers it) is worn on
+  Bedrock as its base armour from the first build, as on Java, instead of staying invisible until it was worn and
+  the server restarted.
+- twilight-proxy: when a player joins while the proxy's Geyser is still starting, the backend no longer builds its
+  pack twice (first without display models, then with them), and a pack replaced during its transfer no longer
+  leaves a "transfer stopped" warning or holds back the newer pack.
+
+### Security
+
+- Crafted datapack NBT/SNBT with deep nesting, huge numbers, truncated arrays or very long paths is rejected
+  with a notice instead of exhausting stack or memory.
+
+### Upgrade notes
+
+- New settings are added with defaults without resetting the configuration. After changing generation settings,
+  rebuild with `/twilight convert`; restart the server running Geyser when block or entity registrations change.
+
+### Credits
+
+This release builds on work by Karlo_W ([engrkarlo](https://github.com/engrkarlo)) in the
+[fork](https://github.com/engrkarlo/Twilight), including [PR #1](https://github.com/engrkarlo/Twilight/pull/1).
+siberanka reimplemented and extended the work with independent code and tests.
+
+- Datapack discovery and static analysis.
+- Multipart blocks.
+- Mob textures and variants.
+- Biome ambience.
+- Vanilla biome overrides.
+- Held weapons.
+- Player weapon animations.
+- Trident projectiles.
+- Animated equipment and wearable rigs.
+- Provider wearables.
+- Offhand cosmetics.
+- Emissive items.
+- Texture deduplication and the animated-frame cap.
+- Placed furniture.
+- Horse armour slots.
+
 ## 1.0.2 - 2026-12-04
 
 ### Highlights
@@ -320,6 +442,130 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.3 - 2026-12-12
+
+##### Öne çıkanlar
+
+- Stellarity ve Terralith gibi veri paketi içerikleri, özel ekipman, eşya görüntüleri ve mob dokuları yeni ayarlarla
+  Bedrock'a ulaşır. Her biri Paper 1.21.11 üzerinde Geyser 2.12.2 ve Bedrock 26.70 ile oyun içinde test edildi.
+- Paper 26.3 (Folia 26.3 dahil) ve Geyser 2.12.2 desteklenir. Paper 26.4'te Twilight açılır ve paket derler; ancak
+  Geyser 2.12.2 orada henüz başlamaz ve bir proxy üzerinden 26.4 arka sunucusuna bağlanamaz. 26.4'teki Bedrock
+  oyuncuları, bu sürümü destekleyen bir Geyser sürümüne ihtiyaç duyar.
+
+##### Eklenenler
+
+- `generation.vanilla-item-names` (varsayılan `true`), adı olmayan dönüştürülmüş eşyalara Bedrock'ta
+  bulunduğu ölçüde oyuncunun dilinde temel eşya adını verir; Java'da verilmiş ad önceliklidir.
+- `generation.max-animated-texture-frame` (varsayılan `0`), animasyonlu model atlası karelerini isteğe bağlı
+  64–2048 piksel ile sınırlar; `0` özgün çözünürlüğü korur. Envanter simgeleri ve glifler etkilenmez.
+- `generation.datapack-discovery`, tanınan statik komutlar, ganimet tabloları ve makro yerleştirmelerindeki
+  özel eşya ve görüntü modellerini oyuncular karşılaşmadan önce keşfeder.
+- `generation.datapack-static-analysis` keşif gerektirir; fonksiyonları, etiketleri, sabit argümanlı makroları,
+  storage çağrılarını, komut NBT'sini ve yapıları sınırlı biçimde inceler; sorunlar derleme bildirimi olur.
+- `geyser.datapack-head-limit` (varsayılan `0`), ek statik veri paketi ganimet kafalarını 0–4096 ile sınırlar.
+  Sıfır yalnızca etkin/yapılandırılmış ve varlık kafalarını tutar; 4096 kapsamlı keşifle Geyser açılışını yavaşlatır.
+- `generation.item-display-contexts`, özel model verisi veya koşulu olmayan eşyalarda envanter, sağ el ve
+  çerçeve modellerini kullanır. Görülen eşyaların çerçeve modelleri sonraki derlemede oluşturulur.
+- `generation.animated-equipment`, kanatlar dahil desteklenen giyilmiş dokuları `animated-textures`
+  moduyla canlandırır; desteklenmeyen animasyonlar ilk karede kalır.
+- `generation.wearable-rigs`, kanatlar dışında hazırlanmış zırh rig'lerini kullanır; geçersiz rig'lerde yerel
+  zırh kalır. Oyuncunun şapka katmanının görünmemesi için kafa boyutundaki küpler uygun genişletme gerektirir.
+- `generation.emissive-items`, sıradan elde tutulan eşyalarda eşleşen `_e` veya `_emissive` piksellerini
+  parlatır. Büyülü eşyalar parlama olmadan büyü ışıltısını korur; animasyonlu dokular, eldeki silahlar ve
+  giyilen ekipman parlamaz ve derleme bildirimlerinde adları yer alır.
+- `generation.pack-texture-deduplication`, yinelenen üretilmiş dokuları paylaşır; vanilla ve font yolları hariçtir.
+- `generation.placed-furniture`, yerleştirilmiş mobilya modellerine öncelik verir ve bunları eşya görüntülerine
+  ekler; eşya görüntüsü desteği açık olmalıdır.
+- `generation.horse-armor-slots`, Bedrock binek zırh yuvasında eşlenmiş en fazla 256 özel at zırhına izin verir.
+  Ekipmanı Java doğrular; yerel Geyser ve Bedrock ağ katmanı gerekir.
+- `generation.dynamic-composite-items`, duruma göre değişen katmanlı eşyaları ayrı varyantlar olarak üretir.
+  Kapalıyken varsayılan görünüm kullanılır ve eşyalar derleme bildiriminde adlandırılır.
+- `generation.animation-sampling`, Bedrock'un kare kapasitesini aşan animasyonları ilk karede dondurmak yerine
+  aynı döngü boyunca örneklenmiş karelerle oynatır.
+- `geyser.visible-frame-models` (varsayılan `true`), görünür eşya çerçevelerinde özel görüntü modellerini gösterir.
+- `geyser.entity-textures`, desteklenen varlık dokularını dönüştürür ve Mojang dosyalarını indirir (Minecraft EULA).
+- `geyser.entity-texture-variants`, koşullu varlık dokularını dönüştürür; `geyser.entity-textures` gerektirir
+  ve Mojang dosyalarını indirir (Minecraft EULA).
+- Proxy'deki `bedrock.visible-frame-models` (varsayılan `true`), görünür çerçevelerde özel modelleri gösterir;
+  arka uçlarda da `geyser.visible-frame-models` açık olmalıdır.
+- `generation.multipart-blocks`, `geyser.custom-blocks` ile desteklenen çok parçalı özel blokları dönüştürür.
+  En yüksek ağırlıklı seçenekleri seçer, blok başına 128 farklı modelle sınırlar ve vanilla görünüme dönebilir.
+- `generation.held-weapons`, mızrak ve üç dişli mızrak dahil desteklenen özel elde tutulan silahları ve kullanım
+  pozlarını dönüştürür; mızrak çalışma zamanı köprüsü yerel Geyser ile başlar. Özel kalkanlar sabit modellerini
+  korur, bloklama pozunu Bedrock kendisi çizer.
+- `generation.player-weapon-animations`, oyuncu silah animasyonlarını dönüştürür ve Mojang dosyalarını indirir
+  (Minecraft EULA).
+- `generation.trident-projectiles`, Java'nın vanilla modeli yerine desteklenen özel üç dişli mızrak modellerini
+  uçarken ve saplanmış halde gösterir. Koşullu varyantlar hariçtir; yerel Geyser ve desteklenen mermi eşyası
+  sorgulaması gerekir.
+- `generation.provider-wearables`, desteklenen giyilen eşyalarda eşleşen Oraxen veya Nexo verilerini ve zırh
+  katmanlarını kullanır; kullanılabilir sağlayıcı verilerine ve dokulara bağlıdır.
+- `generation.offhand-cosmetics`, gizli görünümler dahil hazırlanmış birinci ve üçüncü şahıs sol el görünümlerini
+  kullanır ve sol eldeki 3B özel eşyaları birinci şahısta çizer (Mojang'ın oyuncu animasyonunu yamalar).
+- `generation.biome-ambience`, atanmış özel biyom yuvalarının ortamını dönüştürür;
+  `world.bedrock-biome-matching` ve kullanılabilir vanilla biyom verileri gerekir.
+- `generation.vanilla-biome-overrides`, yerel Geyser ile biyom değiştirmelerine vanilla biyom kimliklerini ekler.
+- `geyser.frame-shadow-hitbox` (proxy'de `bedrock.frame-shadow-hitbox`), çizilen gölgeyi azaltmak için eşya
+  çerçevesine ayrı bir etkileşim kutusu kullanır.
+
+Aksi belirtilmedikçe bu ayarların varsayılanı `false` değeridir. Ayrıntılar ve sınırlar için [wiki'ye](WIKI.md) bakın.
+
+##### Değişenler
+
+- Sunucunun gösterdiği oyuncu kafaları öğrenilir ve görünümleri sonraki derlemeye alınır; kafa eşyası adları
+  oyuncunun diline uyar.
+- Huni, bırakıcı ve dağıtıcı için pocket ekranları Java konteyner düzenini kullanır. Eşya görüntüleri Java rengini kullanır.
+- Yinelenen ses tanımları bir kez yazılır. Açılış günlüğü kataloglanan özel at zırhı sayısını bildirir.
+
+##### Düzeltmeler
+
+- Bozuk bir eşya tanımı artık derlemeyi durdurmaz. Dinamik bileşikler kapalıyken duruma bağlı katmanlar
+  varsayılan görünümünü kullanır.
+- Okunamayan kaynak arşivleri atlanır; diğer kaynaklar dönüştürülmeye devam eder.
+- Hasar alabilen özel eşyalar gerçekten hasar alana kadar hasarsız görünür; 1.0.2'de tüm bu eşyalara uyan
+  Geyser koşulundan kaynaklanan sorun düzeltildi.
+- Mojang referans dosyaları indirilirken yaşanan kısa bir ağ hatası, artık içerik değişene kadar bu dosyalara ihtiyaç
+  duyan özellikler olmadan bir paket bırakmaz: indirmeler yeniden denenir ve eksik kalan bir derleme bir sonraki seferde yeniden yapılır.
+- Yalnızca bir kaynak paketinin model geçersiz kılmalarının tanımladığı (hiçbir eşya eklentisinin kaydetmediği) özel
+  zırhlar, giyilip sunucu yeniden başlatılana kadar görünmez kalmak yerine ilk derlemeden itibaren Java'daki gibi temel
+  zırh olarak Bedrock'ta giyilir.
+- twilight-proxy: proxy'nin Geyser'ı hâlâ açılırken bir oyuncu katıldığında arka sunucu paketini artık iki kez
+  (önce görüntü modelleri olmadan, sonra onlarla) derlemez; aktarımı sürerken değişen bir paket de artık "aktarım
+  durdu" uyarısı bırakmaz veya yeni paketi bekletmez.
+
+##### Güvenlik
+
+- Derin iç içe yapılar, çok büyük sayılar, kesilmiş diziler veya çok uzun yollar içeren hazırlanmış veri paketi
+  NBT/SNBT verileri, yığını veya belleği tüketmek yerine bir bildirimle reddedilir.
+
+##### Güncelleme notları
+
+- Yeni ayarlar yapılandırma sıfırlanmadan varsayılanlarıyla eklenir. Üretim ayarlarını değiştirdikten sonra
+  `/twilight convert` ile paketi yeniden derleyin; blok veya varlık kayıtları değiştiğinde Geyser'ı çalıştıran
+  sunucuyu yeniden başlatın.
+
+##### Katkıda bulunanlar
+
+Bu sürüm, Karlo_W'nun ([engrkarlo](https://github.com/engrkarlo)) [fork'unda](https://github.com/engrkarlo/Twilight)
+yaptığı çalışmalara ve [PR #1](https://github.com/engrkarlo/Twilight/pull/1) katkısına dayanır. siberanka bu
+çalışmaları bağımsız kod ve testlerle yeniden uygulayıp genişletti.
+
+- Veri paketi keşfi ve statik analiz.
+- Çok parçalı bloklar.
+- Mob dokuları ve varyantları.
+- Biyom ortamı.
+- Vanilla biyom değiştirmeleri.
+- Elde tutulan silahlar.
+- Oyuncu silah animasyonları.
+- Üç dişli mızrak mermileri.
+- Animasyonlu ekipman ve giyilebilir rig'ler.
+- Sağlayıcıya ait giyilebilirler.
+- Diğer el kozmetikleri.
+- Işıyan eşyalar.
+- Doku tekilleştirme ve animasyon karesi sınırı.
+- Yerleştirilmiş mobilyalar.
+- At zırhı yuvaları.
 
 #### 1.0.2 - 2026-12-04
 

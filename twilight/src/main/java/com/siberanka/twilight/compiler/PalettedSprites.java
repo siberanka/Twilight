@@ -53,7 +53,7 @@ final class PalettedSprites {
                 BufferedImage base = image(resources, vanilla, JavaModelResolver.texturePath(texture));
                 BufferedImage key = palette(resources, vanilla, source.paletteKey());
                 BufferedImage colours = palette(resources, vanilla, permutation);
-                if (base == null || key == null || colours == null) return Optional.empty();
+                if (base == null || key == null || colours == null) continue;
                 return Optional.of(recolour(base, key, colours));
             }
         }

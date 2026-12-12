@@ -37,6 +37,7 @@ final class AutoTransfers {
     private final PackStore store;
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Active> active = new HashMap<>();
+    private final Map<String, PackChannel.Key> learned = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile List<PackChannel.Key> keys = List.of();
 
     AutoTransfers(Platform platform, PackStore store) {
@@ -46,6 +47,7 @@ final class AutoTransfers {
 
     void keys(List<PackChannel.Key> keys) {
         this.keys = List.copyOf(keys);
+        learned.values().removeIf(key -> !this.keys.contains(key));
     }
 
     List<PackChannel.Key> keys() {
@@ -56,6 +58,16 @@ final class AutoTransfers {
         return !keys.isEmpty();
     }
 
+    void learn(String server, PackChannel.Key key) {
+        if (key != null && keys.contains(key)) learned.put(server.toLowerCase(Locale.ROOT), key);
+    }
+
+    PackChannel.Key keyFor(String server) {
+        List<PackChannel.Key> current = keys;
+        PackChannel.Key key = learned.get(server.toLowerCase(Locale.ROOT));
+        return key != null && current.contains(key) ? key : current.isEmpty() ? null : current.getFirst();
+    }
+
     /**
      * A message from backend {@code server}; returns the request to send back to that server, or null.
      * Never throws for malformed input.
@@ -64,7 +76,9 @@ final class AutoTransfers {
         List<PackChannel.Key> current = keys;
         if (current.isEmpty() || !store.auto(server)) return null;
         Object decoded = PackChannel.read(message, current, System.currentTimeMillis());
-        if (decoded instanceof PackChannel.Announce announce) return onAnnounce(server.toLowerCase(Locale.ROOT), announce, maxBytes, current);
+        PackChannel.Key signer = decoded == null ? null : PackChannel.signer(message, current);
+        learn(server, signer);
+        if (decoded instanceof PackChannel.Announce announce) return onAnnounce(server.toLowerCase(Locale.ROOT), announce, maxBytes, signer);
         if (decoded instanceof PackChannel.Chunk chunk) onChunk(server.toLowerCase(Locale.ROOT), chunk);
         return null;
     }
@@ -73,26 +87,33 @@ final class AutoTransfers {
      * The signed features of this proxy's runtime, answering a valid announcement from a backend (whatever its
      * pack source here); null for anything else.
      */
-    byte[] capabilities(byte[] message, int flags) {
+    byte[] capabilities(String server, byte[] message, int flags) {
         List<PackChannel.Key> current = keys;
         if (current.isEmpty()) return null;
         if (!(PackChannel.read(message, current, System.currentTimeMillis()) instanceof PackChannel.Announce)) return null;
-        return PackChannel.capabilities(current.getFirst(), System.currentTimeMillis(), flags);
+        PackChannel.Key signer = PackChannel.signer(message, current);
+        learn(server, signer);
+        return PackChannel.capabilities(signer, System.currentTimeMillis(), flags);
     }
 
     /** The signed features of this proxy's runtime, unprompted (a backend without a pack has nothing to announce). */
-    byte[] capabilities(int flags) {
+    List<byte[]> capabilities(String server, int flags) {
         List<PackChannel.Key> current = keys;
-        return current.isEmpty() ? null : PackChannel.capabilities(current.getFirst(), System.currentTimeMillis(), flags);
+        PackChannel.Key key = learned.get(server.toLowerCase(Locale.ROOT));
+        List<PackChannel.Key> selected = key != null && current.contains(key) ? List.of(key) : current;
+        return selected.stream().map(item -> PackChannel.capabilities(item, System.currentTimeMillis(), flags)).toList();
     }
 
     private synchronized byte[] onAnnounce(String server, PackChannel.Announce announce, long maxBytes,
-                                           List<PackChannel.Key> current) {
-        var have = store.pack(server);
-        if (have.isPresent() && MessageDigest.isEqual(have.get().sha256(), announce.sha256())) return null;
+                                           PackChannel.Key signer) {
         Active running = active.get(server);
-        if (running != null && !running.idle()) return null;
-        if (running != null) drop(server, running);
+        var have = store.pack(server);
+        if (have.isPresent() && MessageDigest.isEqual(have.get().sha256(), announce.sha256())) {
+            if (running != null && !MessageDigest.isEqual(running.sha256, announce.sha256())) supersede(server, running);
+            return null;
+        }
+        if (running != null && MessageDigest.isEqual(running.sha256, announce.sha256())) return null;
+        if (running != null) supersede(server, running);
         if (announce.size() > maxBytes) {
             platform.warn("The Bedrock pack of " + server + " (" + announce.size() / 1048576 + " MiB) exceeds max-pack-size-mb.", null);
             return null;
@@ -108,7 +129,7 @@ final class AutoTransfers {
             if (announce.size() >= LARGE_BYTES) {
                 platform.info("Receiving the Bedrock pack of " + server + " from Twilight (" + announce.size() / 1_048_576 + " MiB).");
             }
-            return PackChannel.request(current.getFirst(), System.currentTimeMillis(), nonce, announce.sha256());
+            return PackChannel.request(signer, System.currentTimeMillis(), nonce, announce.sha256());
         } catch (IOException failure) {
             platform.warn("Could not prepare the Bedrock pack transfer of " + server, failure);
             return null;
@@ -179,6 +200,19 @@ final class AutoTransfers {
     synchronized void close() {
         active.values().forEach(this::close);
         active.clear();
+    }
+
+    synchronized int activeCount() {
+        return active.size();
+    }
+
+    /**
+     * A newer announcement replaces {@code transfer}. A transfer that is already being accepted keeps its file:
+     * its {@link #finish} deletes what is left, and the store accepts packs one at a time.
+     */
+    private void supersede(String server, Active transfer) {
+        if (transfer.finishing) active.remove(server, transfer);
+        else drop(server, transfer);
     }
 
     private void drop(String server, Active transfer) {

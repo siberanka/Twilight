@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Display models Java draws without a custom item: items with their own model ({@code item=} keys) and the block
@@ -30,6 +31,8 @@ import java.util.Optional;
 final class DisplayModels {
     private static final String[] FACES = {"down", "up", "north", "south", "west", "east"};
     private static final double EPSILON = 1e-4;
+    private static final java.util.regex.Pattern FURNITURE =
+            java.util.regex.Pattern.compile("assets/(oraxen|nexo)/items/furniture/[a-z0-9_./-]+\\.json");
 
     private final ResourceIndex resources;
     private final VanillaAssetCache vanilla;
@@ -44,8 +47,57 @@ final class DisplayModels {
 
     // ---------------------------------------------------------------- items with their own model
 
+    /** Oraxen's placed furniture stacks use an item_model distinct from the inventory item. */
+    int addFurniture(DisplayEntityResources displays, List<String> notices, Set<String> claimedModels) {
+        int count = 0, attempted = 0;
+        for(String path:new java.util.TreeSet<>(resources.paths())) {
+            if (!FURNITURE.matcher(path).matches()) continue;
+            if (++attempted > 512) {
+                notices.add("Placed furniture precompile limit reached (512 definitions)");
+                break;
+            }
+            String[] parts=path.split("/",4);
+            String id=parts[1]+":"+parts[3].substring(0,parts[3].length()-5);
+            try {
+                if(addItem(id,displays,notices,DisplayEntityResources.Section.MODEL)) {
+                    count++;
+                    claimedModels.add(id);
+                }
+            } catch(IOException | RuntimeException failure) {
+                notices.add("placed furniture "+id+": "+failure.getMessage());
+            }
+        }
+        return count;
+    }
+
+    int addObservedModels(Set<String> observedKeys, Set<String> claimedModels,
+                          DisplayEntityResources displays, List<String> notices) {
+        int count = 0, attempted = 0;
+        for (String key : new java.util.TreeSet<>(observedKeys)) {
+            if (!key.startsWith("model=")) continue;
+            String id = key.substring(6);
+            if (id.startsWith("minecraft:") || claimedModels.contains(id)
+                    || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) continue;
+            if (++attempted > 512) {
+                notices.add("Observed display model limit reached (512 models)");
+                break;
+            }
+            try {
+                if (addItem(id, displays, notices, DisplayEntityResources.Section.MODEL)) count++;
+            } catch (IOException | RuntimeException failure) {
+                notices.add("observed display model " + id + ": " + failure.getMessage());
+            }
+        }
+        return count;
+    }
+
     /** A display variant for {@code item=<id>}; false (with a notice) when Java draws it with a special renderer. */
     boolean addItem(String id, DisplayEntityResources displays, List<String> notices) throws IOException {
+        return addItem(id,displays,notices,DisplayEntityResources.Section.VANILLA);
+    }
+
+    private boolean addItem(String id, DisplayEntityResources displays, List<String> notices,
+                            DisplayEntityResources.Section section) throws IOException {
         Optional<JsonObject> definition = definition("items", id);
         ResolvedJavaModel model;
         Map<Integer, Integer> tints = new LinkedHashMap<>();
@@ -70,7 +122,7 @@ final class DisplayModels {
         } else {
             model = tinted(model, tints);
         }
-        add(displays, "vanilla_" + safe(id), model, flat, DisplayEntityResources.Section.VANILLA, id);
+        add(displays, "vanilla_" + safe(id), model, flat, section, id);
         return true;
     }
 
@@ -161,6 +213,11 @@ final class DisplayModels {
      * where Java draws them over the same depth.
      */
     ResolvedJavaModel extruded(ResolvedJavaModel flat, Map<Integer, Integer> tints) throws IOException {
+        return extruded(flat, tints, false);
+    }
+
+    /** Include every referenced animation frame's alpha mask, not only the first frame. */
+    ResolvedJavaModel extruded(ResolvedJavaModel flat, Map<Integer, Integer> tints, boolean animatedUnion) throws IOException {
         List<String> layers = BedrockPackCompiler.flatLayers(flat);
         JsonArray elements = new JsonArray();
         Map<String, String> textures = new LinkedHashMap<>(flat.textures());
@@ -175,6 +232,11 @@ final class DisplayModels {
             int width = image.getWidth(), height = image.getHeight();
             boolean[][] opaque = new boolean[height][width];
             for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) opaque[y][x] = (image.getRGB(x, y) >>> 24) != 0;
+            if (animatedUnion) for (BufferedImage frame : TextureSet.frames(resources, layers.get(layer), vanilla)) {
+                if (frame.getWidth() != width || frame.getHeight() != height) continue;
+                for (int y = 0; y < height; y++) for (int x = 0; x < width; x++)
+                    opaque[y][x] |= (frame.getRGB(x, y) >>> 24) != 0;
+            }
             double front = 7.5 - layer * 0.01, back = 8.5 + layer * 0.01;
             for (int[] rectangle : rectangles(opaque)) {
                 elements.add(slab(rectangle, width, height, front, back, "#" + variable));

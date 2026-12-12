@@ -134,6 +134,8 @@ final class ProxyRuntime implements AutoCloseable {
                 } else {
                     runtime.displays = new GeyserDisplayBridge(owner, variants, logger, true).modelBones(decision.showModelBones());
                 }
+                runtime.displays.frameShadowHitbox(config.frameShadowHitbox());
+                runtime.displays.visibleFrameModels(config.visibleFrameModels());
                 runtime.displays.scopes(session -> {
                     java.util.UUID player = session.javaUuid();
                     return player == null ? null : platform.currentServer(player)

@@ -152,9 +152,8 @@ public final class BungeePlugin extends Plugin implements Listener {
         // Once the player plays on the server (plugin messages before that may be dropped).
         getProxy().getScheduler().schedule(this, () -> {
             Server current = player.getServer();
-            byte[] statement = core == null ? null : core.capabilitiesStatement();
-            if (statement != null && current != null && current.getInfo().getName().equals(server)) {
-                current.sendData(PackChannel.CHANNEL, statement);
+            if (core != null && current != null && current.getInfo().getName().equals(server)) {
+                for (byte[] statement : core.capabilitiesStatement(server)) current.sendData(PackChannel.CHANNEL, statement);
             }
         }, 3, java.util.concurrent.TimeUnit.SECONDS);
     }

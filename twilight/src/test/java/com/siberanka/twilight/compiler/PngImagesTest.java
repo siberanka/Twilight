@@ -87,6 +87,48 @@ class PngImagesTest {
     }
 
     @Test
+    void appliesPixelLimitsToStrictAndProtectedImages() throws Exception {
+        int[][] pixels = {{0xFF123456, 0xFFABCDEF, 0xFF010203}, {0xFF112233, 0xFF445566, 0xFF778899}};
+        for (boolean corrupt : new boolean[]{false, true}) {
+            byte[] png = encode(pixels, 6, 8, false, null, null, corrupt);
+            BufferedImage image = PngImages.read(png, 16, 6);
+            assertEquals(3, image.getWidth());
+            assertEquals(2, image.getHeight());
+            assertEquals(0xFF123456, image.getRGB(0, 0));
+            assertEquals(0xFF778899, image.getRGB(2, 1));
+            assertThrows(PngImages.TooLarge.class, () -> PngImages.read(png, 16, 5));
+        }
+    }
+
+    @Test
+    void rejectsOversizedHeaderBeforeFollowingChunks() throws Exception {
+        byte[] png = headerWithData(100000, 100000, new byte[10]);
+        assertThrows(PngImages.TooLarge.class, () -> PngImages.decodeLenient(png));
+        assertThrows(PngImages.TooLarge.class, () -> PngImages.read(png));
+        byte[] truncated = java.util.Arrays.copyOf(png, 41);
+        ByteBuffer.wrap(truncated, 33, 4).putInt(100);
+        assertThrows(PngImages.TooLarge.class, () -> PngImages.decodeLenient(truncated));
+    }
+
+    @Test
+    void callerCannotRaiseGlobalPixelLimit() throws Exception {
+        byte[] png = headerWithData(8193, 8193, new byte[10]);
+        assertThrows(PngImages.TooLarge.class, () -> PngImages.read(png, Integer.MAX_VALUE, Long.MAX_VALUE));
+        assertThrows(PngImages.TooLarge.class,
+                () -> PngImages.readBounded(png, Integer.MAX_VALUE, Integer.MAX_VALUE, Long.MAX_VALUE));
+    }
+
+    private static byte[] headerWithData(int width, int height, byte[] data) {
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        png.writeBytes(new byte[]{(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'});
+        chunk(png, "IHDR", ByteBuffer.allocate(13).putInt(width).putInt(height)
+                .put((byte) 8).put((byte) 6).put((byte) 0).put((byte) 0).put((byte) 0).array(), false);
+        chunk(png, "IDAT", data, false);
+        chunk(png, "IEND", new byte[0], false);
+        return png.toByteArray();
+    }
+
+    @Test
     void validImagesStillUseImageIoAndGarbageIsRejected() throws Exception {
         BufferedImage source = new BufferedImage(3, 2, BufferedImage.TYPE_INT_ARGB);
         source.setRGB(1, 1, 0x80FF0000);

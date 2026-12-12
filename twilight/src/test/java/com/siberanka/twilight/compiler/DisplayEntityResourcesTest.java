@@ -89,7 +89,17 @@ class DisplayEntityResourcesTest {
         JsonObject controllers = json(files, "render_controllers/twilight_display.json").getAsJsonObject("render_controllers");
         for (String name : List.of("controller.render.twilight.display", "controller.render.twilight.display_lit")) {
             assertTrue(controllers.getAsJsonObject(name).getAsJsonObject("overlay_color").get("a").getAsString().contains("twilight:tint"), name);
+            JsonObject overlay = controllers.getAsJsonObject(name).getAsJsonObject("overlay_color");
+            assertTrue(overlay.get("r").getAsString().contains("math.mod(math.floor((q.property('twilight:tint')-1)/4096),64)/63"), name);
+            assertTrue(overlay.get("g").getAsString().contains("math.mod(math.floor((q.property('twilight:tint')-1)/64),64)/63"), name);
+            assertTrue(overlay.get("b").getAsString().contains("math.mod((q.property('twilight:tint')-1),64)/63"), name);
+            assertTrue(overlay.get("a").getAsString().contains("((q.property('twilight:tint')>0)?(32/63):0)"), name);
+            for (String channel : List.of("r", "g", "b", "a")) {
+                assertFalse(overlay.get(channel).getAsString().contains("/262144"), name);
+            }
         }
+        assertTrue(controllers.getAsJsonObject("controller.render.twilight.display_lit").getAsJsonObject("overlay_color")
+                .get("a").getAsString().endsWith(":1-v.br"));
         assertTrue(entity.contains("v.rev=-1"), "pre_animation must not read an uninitialized revision variable");
         JsonObject pose = json(files, "animations/twilight_display.json").getAsJsonObject("animations")
                 .getAsJsonObject("animation.twilight.display_pose").getAsJsonObject("bones");

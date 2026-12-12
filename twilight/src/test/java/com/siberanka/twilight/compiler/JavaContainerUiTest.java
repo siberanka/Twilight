@@ -159,11 +159,16 @@ class JavaContainerUiTest {
             assertNotNull(zip.getEntry(JavaHudUi.PATH), "layered action bar and boss bar labels");
             assertNotNull(zip.getEntry("twilight/text-layout.json"));
             assertNotNull(zip.getEntry(JavaContainerUi.COMMON_PATH));
+            var redstone = zip.getEntry("ui/redstone_screen.json");
+            assertNotNull(redstone);
+            assertEquals(JavaContainerUi.redstoneScreen(), JsonParser.parseString(new String(
+                    zip.getInputStream(redstone).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject());
             assertTrue(zip.stream().anyMatch(e -> e.getName().startsWith("font/glyph_")), "the menu image is on a glyph page of large glyphs");
         }
         Path bedrockPocket = new BedrockPackCompiler(root.resolve("pocket"), config(true)).withPocketContainerLayout(false)
                 .build(List.of(pack), List.of()).outputDirectory();
         try (ZipFile zip = new ZipFile(bedrockPocket.resolve("pack.zip").toFile())) {
+            assertNull(zip.getEntry("ui/redstone_screen.json"));
             JsonObject parsed = JsonParser.parseString(new String(zip.getInputStream(zip.getEntry(JavaContainerUi.PATH))
                     .readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
             assertEquals(JavaContainerUi.chestScreen(true, true), parsed);
@@ -174,6 +179,7 @@ class JavaContainerUiTest {
         }
         Path disabled = new BedrockPackCompiler(root.resolve("disabled"), config(false)).build(List.of(pack), List.of()).outputDirectory();
         try (ZipFile zip = new ZipFile(disabled.resolve("pack.zip").toFile())) {
+            assertNull(zip.getEntry("ui/redstone_screen.json"));
             assertNull(zip.getEntry(JavaContainerUi.PATH));
             assertNull(zip.getEntry(JavaContainerUi.COMMON_PATH));
             assertNotNull(zip.getEntry("font/glyph_EC.png"));
@@ -203,6 +209,31 @@ class JavaContainerUiTest {
         JsonObject desktopOnly = JavaContainerUi.chestScreen(true, true, false);
         for (String[] entry : JavaContainerUi.SCREENS) assertFalse(desktopOnly.has(entry[0]));
         assertEquals(desktopOnly.getAsJsonObject("chest_label"), screen.getAsJsonObject("chest_label"));
+    }
+
+    @Test
+    void redstoneScreensUseDesktopValuesForBothProfiles() {
+        JsonObject root = JavaContainerUi.redstoneScreen();
+        assertEquals("redstone", root.get("namespace").getAsString());
+        assertEquals(4, root.size());
+        assertFalse(root.has("crafter_screen"));
+        for (String name : List.of("hopper", "dispenser", "dropper")) {
+            JsonArray variables = root.getAsJsonObject(name + "_screen").getAsJsonArray("variables");
+            assertEquals(2, variables.size());
+            for (int index = 0; index < 2; index++) {
+                JsonObject entry = variables.get(index).getAsJsonObject();
+                assertEquals(index == 0 ? "$desktop_screen" : "$pocket_screen", entry.get("requires").getAsString());
+                assertEquals("redstone." + name + "_label", entry.get("$screen_label").getAsString());
+                assertEquals(name.equals("hopper") ? "[176,133]" : "[176,166]", entry.get("$screen_dimensions").toString());
+                assertEquals(name.equals("hopper") ? "[5,1]" : "[3,3]", entry.get("$grid_dimensions").toString());
+                assertEquals(name.equals("hopper") ? "[0,-7]" : "[0,0]", entry.get("$grid_offset").toString());
+                assertEquals("redstone.panel", entry.get("$screen_content").getAsString());
+                assertEquals("common.screen_background", entry.get("$screen_bg_content").getAsString());
+                assertEquals(0.4, entry.get("$screen_background_alpha").getAsDouble());
+                assertFalse(entry.get("$use_custom_pocket_toast").getAsBoolean());
+                assertEquals(9, entry.size());
+            }
+        }
     }
 
     /**

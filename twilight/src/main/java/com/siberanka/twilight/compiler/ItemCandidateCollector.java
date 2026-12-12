@@ -17,15 +17,33 @@ import java.util.Comparator;
 
 final class ItemCandidateCollector {
     private final ResourceIndex resources;
+    private final boolean expandedWeapons;
+    private final boolean dynamicComposites;
+    private final List<String> problems = new ArrayList<>();
+    private final List<String> notices = new ArrayList<>();
+
+    List<String> problems() { return List.copyOf(problems); }
+    List<String> notices() { return List.copyOf(notices); }
 
     ItemCandidateCollector(ResourceIndex resources) {
+        this(resources, false);
+    }
+
+    ItemCandidateCollector(ResourceIndex resources, boolean expandedWeapons) {
+        this(resources, expandedWeapons, false);
+    }
+
+    ItemCandidateCollector(ResourceIndex resources, boolean expandedWeapons, boolean dynamicComposites) {
         this.resources = resources;
+        this.expandedWeapons = expandedWeapons;
+        this.dynamicComposites = dynamicComposites;
     }
 
     List<ItemCandidate> collect(List<CustomItemDescriptor> liveItems) throws IOException {
         Map<String, ItemCandidate> candidates = new LinkedHashMap<>();
         collectLegacy(candidates);
-        JavaItemDefinitionResolver definitions = new JavaItemDefinitionResolver(resources);
+        JavaItemDefinitionResolver definitions = new JavaItemDefinitionResolver(resources, dynamicComposites);
+        java.util.Set<String> failedItems = new java.util.HashSet<>();
         // Providers list their items in no fixed order (CraftEngine's registry differs between starts). The same
         // content must build the same pack and mappings, or every start would ask for another restart.
         List<CustomItemDescriptor> ordered = new java.util.ArrayList<>(liveItems);
@@ -37,76 +55,101 @@ final class ItemCandidateCollector {
         for (CustomItemDescriptor item : ordered) {
             if (item.itemModel().isEmpty()) continue;
             String mappingModel = JavaModelResolver.qualified(item.itemModel().get(), "minecraft");
-            for (JavaItemDefinitionResolver.Variant variant : definitions.resolve(mappingModel)) {
-                String key = item.baseItem() + '|' + mappingModel + '|' + variant.visualModels() + '|' + variant.predicates();
-                candidates.putIfAbsent(key, new ItemCandidate(item.baseItem(), mappingModel, variant.visualModels(),
-                        OptionalInt.empty(), item.provider(), variant.predicates(), variant.priority(), List.of()));
+            try {
+                for (JavaItemDefinitionResolver.Variant variant : definitions.resolve(mappingModel)) {
+                    String key = item.baseItem() + '|' + mappingModel + '|' + variant.visualModels() + '|' + variant.predicates();
+                    candidates.putIfAbsent(key, new ItemCandidate(item.baseItem(), mappingModel, variant.visualModels(),
+                            OptionalInt.empty(), item.provider(), variant.predicates(), variant.priority(),
+                            expandedWeapons ? definitions.weaponStates(mappingModel, item.baseItem(), variant) : List.of()));
+                }
+            } catch (IOException | RuntimeException failure) {
+                if (failedItems.add(item.baseItem() + '|' + mappingModel))
+                    problems.add(item.baseItem() + " -> " + mappingModel + ": " + message(failure));
             }
         }
+        notices.addAll(definitions.notices());
         return List.copyOf(candidates.values());
     }
 
     private void collectLegacy(Map<String, ItemCandidate> candidates) throws IOException {
         String prefix = "assets/minecraft/models/item/";
         for (String path : resources.pathsStartingWith(prefix)) {
-            JsonObject root = JsonParser.parseString(resources.find(path).orElseThrow().readUtf8()).getAsJsonObject();
-            if (!root.has("overrides") || !root.get("overrides").isJsonArray()) continue;
-            String itemPath = path.substring(prefix.length(), path.length() - ".json".length());
-            String baseItem = "minecraft:" + itemPath;
-            Map<Integer, List<LegacyOverride>> overrides = new LinkedHashMap<>();
-            for (JsonElement element : root.getAsJsonArray("overrides")) {
-                if (!element.isJsonObject()) continue;
-                JsonObject override = element.getAsJsonObject();
-                if (!override.has("model") || !override.has("predicate")) continue;
-                JsonObject predicate = override.getAsJsonObject("predicate");
-                if (!predicate.has("custom_model_data")) continue;
-                double raw = predicate.get("custom_model_data").getAsDouble();
-                if (!Double.isFinite(raw) || raw != Math.rint(raw) || raw < Integer.MIN_VALUE || raw > Integer.MAX_VALUE) continue;
-                int cmd = (int) raw;
-                String model = JavaModelResolver.qualified(override.get("model").getAsString(), "minecraft");
-                overrides.computeIfAbsent(cmd, ignored -> new ArrayList<>()).add(new LegacyOverride(model, predicate));
-            }
-            for (Map.Entry<Integer, List<LegacyOverride>> entry : overrides.entrySet()) {
-                int cmd = entry.getKey();
-                List<LegacyOverride> variants = entry.getValue();
-                LegacyOverride idle = variants.stream().filter(value -> value.predicate().size() == 1).findFirst().orElse(null);
-                if (idle == null) continue;
-                String key = baseItem + '|' + idle.model() + '|' + cmd;
-                List<String> nativeStates = nativeStateModels(baseItem, idle.model(), variants);
-                candidates.putIfAbsent(key, new ItemCandidate(baseItem, idle.model(), List.of(idle.model()), OptionalInt.of(cmd),
-                        "legacy-pack", new JsonArray(), 0, nativeStates));
-                if (baseItem.equals("minecraft:crossbow")) {
-                    for (LegacyOverride variant : variants) {
-                        if (!isEnabled(variant.predicate(), "charged") && !isEnabled(variant.predicate(), "firework")) continue;
-                        JsonObject charge = new JsonObject();
-                        charge.addProperty("type", "match");
-                        charge.addProperty("property", "charge_type");
-                        charge.addProperty("value", isEnabled(variant.predicate(), "firework") ? "rocket" : "arrow");
-                        JsonArray predicates = new JsonArray();
-                        predicates.add(charge);
-                        String chargedKey = baseItem + '|' + variant.model() + '|' + cmd + '|' + charge.get("value").getAsString();
-                        candidates.putIfAbsent(chargedKey, new ItemCandidate(baseItem, variant.model(), List.of(variant.model()),
-                                OptionalInt.of(cmd), "legacy-pack", predicates, 2, List.of()));
+            try {
+                JsonObject root = JsonParser.parseString(resources.find(path).orElseThrow().readUtf8()).getAsJsonObject();
+                if (!root.has("overrides") || !root.get("overrides").isJsonArray()) continue;
+                String itemPath = path.substring(prefix.length(), path.length() - ".json".length());
+                String baseItem = "minecraft:" + itemPath;
+                Map<Integer, List<LegacyOverride>> overrides = new LinkedHashMap<>();
+                for (JsonElement element : root.getAsJsonArray("overrides")) {
+                    try {
+                        if (!element.isJsonObject()) continue;
+                        JsonObject override = element.getAsJsonObject();
+                        if (!override.has("model") || !override.has("predicate")) continue;
+                        JsonObject predicate = override.getAsJsonObject("predicate");
+                        if (!predicate.has("custom_model_data")) continue;
+                        double raw = predicate.get("custom_model_data").getAsDouble();
+                        if (!Double.isFinite(raw) || raw != Math.rint(raw) || raw < Integer.MIN_VALUE || raw > Integer.MAX_VALUE) continue;
+                        int cmd = (int) raw;
+                        String model = JavaModelResolver.qualified(override.get("model").getAsString(), "minecraft");
+                        overrides.computeIfAbsent(cmd, ignored -> new ArrayList<>()).add(new LegacyOverride(model, predicate));
+                    } catch (RuntimeException failure) {
+                        problems.add("Skipped override in " + path + ": " + message(failure));
                     }
                 }
-                if (baseItem.equals("minecraft:fishing_rod")) {
-                    for (LegacyOverride variant : variants) {
-                        if (!isEnabled(variant.predicate(), "cast")) continue;
-                        JsonObject cast = new JsonObject();
-                        cast.addProperty("type", "condition");
-                        cast.addProperty("property", "fishing_rod_cast");
-                        JsonArray predicates = new JsonArray();
-                        predicates.add(cast);
-                        String castKey = baseItem + '|' + variant.model() + '|' + cmd + "|cast";
-                        candidates.putIfAbsent(castKey, new ItemCandidate(baseItem, variant.model(), List.of(variant.model()),
-                                OptionalInt.of(cmd), "legacy-pack", predicates, 1, List.of()));
+                for (Map.Entry<Integer, List<LegacyOverride>> entry : overrides.entrySet()) {
+                    int cmd = entry.getKey();
+                    List<LegacyOverride> variants = entry.getValue();
+                    LegacyOverride idle = variants.stream().filter(value -> value.predicate().size() == 1).findFirst().orElse(null);
+                    if (idle == null) continue;
+                    String key = baseItem + '|' + idle.model() + '|' + cmd;
+                    List<String> nativeStates = nativeStateModels(baseItem, idle.model(), variants);
+                    candidates.putIfAbsent(key, new ItemCandidate(baseItem, idle.model(), List.of(idle.model()), OptionalInt.of(cmd),
+                            "legacy-pack", new JsonArray(), 0, nativeStates));
+                    if (baseItem.equals("minecraft:crossbow")) {
+                        for (LegacyOverride variant : variants) {
+                            if (!isEnabled(variant.predicate(), "charged") && !isEnabled(variant.predicate(), "firework")) continue;
+                            JsonObject charge = new JsonObject();
+                            charge.addProperty("type", "match");
+                            charge.addProperty("property", "charge_type");
+                            charge.addProperty("value", isEnabled(variant.predicate(), "firework") ? "rocket" : "arrow");
+                            JsonArray predicates = new JsonArray();
+                            predicates.add(charge);
+                            String chargedKey = baseItem + '|' + variant.model() + '|' + cmd + '|' + charge.get("value").getAsString();
+                            candidates.putIfAbsent(chargedKey, new ItemCandidate(baseItem, variant.model(), List.of(variant.model()),
+                                    OptionalInt.of(cmd), "legacy-pack", predicates, 2, List.of()));
+                        }
+                    }
+                    if (baseItem.equals("minecraft:fishing_rod")) {
+                        for (LegacyOverride variant : variants) {
+                            if (!isEnabled(variant.predicate(), "cast")) continue;
+                            JsonObject cast = new JsonObject();
+                            cast.addProperty("type", "condition");
+                            cast.addProperty("property", "fishing_rod_cast");
+                            JsonArray predicates = new JsonArray();
+                            predicates.add(cast);
+                            String castKey = baseItem + '|' + variant.model() + '|' + cmd + "|cast";
+                            candidates.putIfAbsent(castKey, new ItemCandidate(baseItem, variant.model(), List.of(variant.model()),
+                                    OptionalInt.of(cmd), "legacy-pack", predicates, 1, List.of()));
+                        }
                     }
                 }
+            } catch (IOException | RuntimeException failure) {
+                problems.add("Skipped item model file " + path + ": " + message(failure));
             }
         }
     }
 
-    private static List<String> nativeStateModels(String baseItem, String idle, List<LegacyOverride> variants) {
+    private static String message(Exception failure) {
+        return failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+    }
+
+    private List<String> nativeStateModels(String baseItem, String idle, List<LegacyOverride> variants) {
+        // Shields keep their static conversion because Bedrock draws its own blocking pose.
+        if (expandedWeapons && baseItem.equals("minecraft:trident")) {
+            return variants.stream().filter(value -> isEnabled(value.predicate(), "throwing"))
+                    .map(LegacyOverride::model).findFirst()
+                    .map(model -> List.of(idle, model, model, model)).orElse(List.of());
+        }
         if (baseItem.equals("minecraft:bow")) {
             List<String> states = new ArrayList<>();
             states.add(idle);
@@ -121,6 +164,10 @@ final class ItemCandidateCollector {
             variants.stream().filter(value -> isEnabled(value.predicate(), "pulling"))
                     .sorted(Comparator.comparingDouble(value -> number(value.predicate(), "pull")))
                     .map(LegacyOverride::model).limit(3).forEach(states::add);
+            if (expandedWeapons) {
+                if (states.size() == 1) return List.of();
+                while (states.size() < 4) states.add(states.getLast());
+            }
             variants.stream().filter(value -> isEnabled(value.predicate(), "charged") && !isEnabled(value.predicate(), "firework"))
                     .map(LegacyOverride::model).findFirst().ifPresent(states::add);
             variants.stream().filter(value -> isEnabled(value.predicate(), "firework"))

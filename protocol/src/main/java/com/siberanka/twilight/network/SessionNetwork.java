@@ -34,9 +34,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntConsumer;
-import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
-import java.util.function.Supplier;
 
 /**
  * Sits in one Bedrock player's connection, between Geyser and the packet encoder, and holds back entity updates the
@@ -70,6 +68,9 @@ public final class SessionNetwork extends ChannelDuplexHandler {
     /** What a connection needs from its server. */
     public interface Host {
         NetworkSettings settings();
+
+        default java.util.Set<String> horseArmor() { return java.util.Set.of(); }
+        default java.util.Map<String,String> fishingRods() { return java.util.Map.of(); }
 
         /** Round trip in milliseconds. */
         int ping();
@@ -139,6 +140,7 @@ public final class SessionNetwork extends ChannelDuplexHandler {
     private long nextCompression;
     private int compressionLevel = -1;
     private boolean failed;
+    private boolean mountPatchFailed, fishingPatchFailed;
     /** Line-of-sight tests failed once (a world that cannot be read from here): walls hide nothing. */
     private boolean wallsBroken;
 
@@ -175,6 +177,7 @@ public final class SessionNetwork extends ChannelDuplexHandler {
     @Override
     public void write(ChannelHandlerContext ctx, Object message, ChannelPromise promise) throws Exception {
         if (!failed && message instanceof BedrockPacketWrapper wrapper && wrapper.getPacket() != null) {
+            patchItemAffordances(wrapper.getPacket());
             boolean hold;
             try {
                 hold = outbound(ctx, wrapper);
@@ -189,6 +192,25 @@ public final class SessionNetwork extends ChannelDuplexHandler {
             }
         }
         ctx.write(message, promise);
+    }
+
+    private void patchItemAffordances(BedrockPacket packet) {
+        if (!mountPatchFailed) {
+            try {
+                HorseArmorSlots.patch(packet, host.horseArmor());
+            } catch (RuntimeException | LinkageError failure) {
+                mountPatchFailed = true;
+                host.failed("Custom mount slots are unavailable", failure);
+            }
+        }
+        if (!fishingPatchFailed) {
+            try {
+                FishingRodButtons.patch(packet, host.fishingRods());
+            } catch (RuntimeException | LinkageError failure) {
+                fishingPatchFailed = true;
+                host.failed("Custom fishing touch buttons are unavailable", failure);
+            }
+        }
     }
 
     /** True when the packet is held (merged into the entity's state); false sends it on. */

@@ -236,4 +236,24 @@ class GeyserBiomeBridgeTest {
         Map<String, Integer> backend = new HashMap<>(base);
         assertEquals(Map.of("demo:blossom_vale", "taiga_hills"), GeyserBiomeBridge.register(otherPacket, MATCHER, slots, backend));
     }
+
+    @Test
+    void anExplicitVanillaSlotRequiresOptInAndRestoresTheRegistryAfterTranslation() throws Exception {
+        var slot = new com.siberanka.twilight.world.BiomeSlots.Slot(19, "taiga_hills",
+                MATCHER.look(Map.of()), List.of("minecraft:plains"));
+        var slots = new com.siberanka.twilight.world.BiomeSlots(List.of(slot));
+        var packet = new ClientboundRegistryDataPacket(Key.key("minecraft", "worldgen/biome"),
+                List.of(new RegistryEntry(Key.key("minecraft", "plains"), NbtMap.EMPTY)));
+        Map<String, Integer> base = new HashMap<>(Map.of("minecraft:plains", 1));
+        assertTrue(GeyserBiomeBridge.register(packet, MATCHER, slots, base).isEmpty());
+        assertEquals(1, base.get("minecraft:plains"));
+        var scratch = new HashMap<>(base);
+        assertEquals(Map.of("minecraft:plains", "taiga_hills"),
+                GeyserBiomeBridge.register(packet, MATCHER, slots, scratch, false, true));
+        assertThrows(IllegalStateException.class, () -> GeyserBiomeBridge.applied(new Object(), base, scratch, true, () -> {
+            assertEquals(19, base.get("minecraft:plains"));
+            throw new IllegalStateException("translator failed");
+        }));
+        assertEquals(Map.of("minecraft:plains", 1), base);
+    }
 }

@@ -32,10 +32,16 @@ public final class SourceDiscovery {
 
     private final Path serverRoot;
     private final TwilightConfig config;
+    private final boolean providerWearables;
 
     public SourceDiscovery(Path serverRoot, TwilightConfig config) {
+        this(serverRoot, config, false);
+    }
+
+    public SourceDiscovery(Path serverRoot, TwilightConfig config, boolean providerWearables) {
         this.serverRoot = serverRoot.toAbsolutePath().normalize();
         this.config = config;
+        this.providerWearables = providerWearables;
     }
 
     public List<ContentSource> discover(Set<Path> worlds) throws IOException {
@@ -93,6 +99,8 @@ public final class SourceDiscovery {
                         && !insidePack(path, directory);
                 boolean modelSource = Files.isDirectory(path) && path.getParent() != null &&
                         path.getParent().equals(directory) && (name.equals("blueprints") || name.equals("models"));
+                boolean wearableMetadata = providerWearables && name.equals("items")
+                        && (provider.equals("oraxen") || provider.equals("nexo"));
                 if (knownArchive && mode.equals("contents") || packDirectory && mode.equals("generated")) continue;
                 if (knownArchive || packDirectory) {
                     ContentSource.Kind kind = provider.equals("realisticseasons")
@@ -101,7 +109,7 @@ public final class SourceDiscovery {
                 } else if (modelSource && (provider.equals("modelengine") || provider.equals("bettermodel"))) {
                     add(provider, ContentSource.Kind.MODEL_SOURCE, path, providerPriority(provider) + 90, found, seen);
                 } else if (path.getParent() != null && path.getParent().equals(directory) &&
-                        Files.isDirectory(path) && PROVIDER_DATA_NAMES.contains(name)) {
+                        Files.isDirectory(path) && (PROVIDER_DATA_NAMES.contains(name) || wearableMetadata)) {
                     add(provider, ContentSource.Kind.PROVIDER_DATA, path,
                             providerPriority(provider) + metadataPriority(name), found, seen);
                 }

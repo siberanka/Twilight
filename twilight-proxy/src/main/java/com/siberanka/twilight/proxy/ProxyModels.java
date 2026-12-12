@@ -52,6 +52,11 @@ final class ProxyModels implements AutoCloseable {
 
         List<PackChannel.Key> keys();
 
+        default PackChannel.Key keyFor(String server) {
+            List<PackChannel.Key> current = keys();
+            return current.isEmpty() ? null : current.getFirst();
+        }
+
         Path dataDirectory();
 
         void info(String message);
@@ -312,7 +317,8 @@ final class ProxyModels implements AutoCloseable {
                         viewersSent.remove(server);
                     } else {
                         long signedAt = last == null ? now : Math.max(now, last.time + 1);
-                        if (!keys.isEmpty() && host.send(server, PackChannel.viewers(keys.getFirst(), signedAt,
+                        PackChannel.Key signer = host.keyFor(server);
+                        if (signer != null && host.send(server, PackChannel.viewers(signer, signedAt,
                                 list.subList(0, Math.min(list.size(), PackChannel.MAX_VIEWERS))))) {
                             viewersSent.put(server, new Sent(text, signedAt));
                             sentViewers++;
@@ -353,7 +359,8 @@ final class ProxyModels implements AutoCloseable {
     }
 
     private void sendReady(String server, List<PackChannel.Key> keys, long now) {
-        if (keys.isEmpty()) return;
+        PackChannel.Key signer = host.keyFor(server);
+        if (signer == null) return;
         Optional<Path> pack = host.pack(server);
         Set<String> ids = compatibleIds(pack.map(this::catalog).orElse(EntityModelCatalog.EMPTY),
                 bridge.catalog(), bridge.definedIds());
@@ -370,7 +377,7 @@ final class ProxyModels implements AutoCloseable {
         int step = PackChannel.MAX_READY_IDS;
         for (int from = 0; from < Math.max(all.size(), 1) && sent; from += step) {
             List<String> part = all.subList(Math.min(from, all.size()), Math.min(from + step, all.size()));
-            sent = host.send(server, PackChannel.modelReady(keys.getFirst(), signedAt, from == 0, part));
+            sent = host.send(server, PackChannel.modelReady(signer, signedAt, from == 0, part));
         }
         if (sent) {
             readySent.put(server, new Sent(text, signedAt));

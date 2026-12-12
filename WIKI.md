@@ -46,7 +46,7 @@ are in the [reports](docs/); limits per feature are in [docs/COMPATIBILITY.md](d
 |---|---|
 | Java | 21 or newer (Twilight is built with Java 25, release 21) |
 | Backend server | Paper, Folia or Spigot 1.21.4 or newer; newest versions first (tested on Paper 26.2) |
-| Geyser | 2.x with custom content enabled; the runtime bridges target Geyser 2.11.3, 2.12.0 and 2.12.1. For 1.0.2 model test coverage, see [Geyser deployment](docs/COMPATIBILITY.md#geyser-deployment) |
+| Geyser | 2.x with custom content enabled; the runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2. For 1.0.2 model test coverage, see [Geyser deployment](docs/COMPATIBILITY.md#geyser-deployment) |
 | Bedrock clients | The current release (tested with 1.26.5203); older ones as far as Geyser supports them |
 | Proxy (optional) | Velocity 3.x/4.x or BungeeCord/Waterfall with Geyser on the proxy (tested on Velocity 4.2.0 and BungeeCord 26.1) |
 
@@ -174,9 +174,12 @@ flow mappings are only read and checked, never changed.
 
 ### `generation`
 
+See the [datapack and custom content guide](docs/DATAPACK_DISCOVERY.md) for setup and limits.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `strict` | `true` | A build with problems is not published (the first pack of a server still is) |
+| `vanilla-item-names` | `true` | Converted items without a Java name show their base item's name on Bedrock (in the player's language where Bedrock has one) instead of their Bedrock identifier. Names set on Java items still win. |
 | `auto-build-on-startup` | `true` | Build after the server and providers have loaded |
 | `sync-provider-changes` | `true` | Build again after provider reload/pack events and commands |
 | `startup-delay-ticks` | `40` | Delay before automatic builds (1-72000) |
@@ -184,7 +187,27 @@ flow mappings are only read and checked, never changed.
 | `maximum-source-bytes` | `1073741824` | Byte limit per source directory or ZIP (minimum 1 MiB). For ZIPs, the limit applies to the file on disk and separately to the actual expanded bytes of entries Twilight reads. Each selected entry counts once and has a 128 MiB expanded ceiling. Entries outside `assets/` and `data/` are not decompressed |
 | `maximum-archive-entries` | `100000` | Upper limit of entries per source archive |
 | `download-vanilla-assets` | `true` | Download the version's client assets from Mojang (hash-verified) when a build needs them |
+| `player-weapon-animations` | `false` | Convert player weapon animations. Downloads Mojang files (Minecraft EULA); see [Mojang material](#mojang-material). |
+| `datapack-discovery` | `false` | Discovers custom items and display models from recognized static datapack commands, loot tables and macro placements before players meet them. Rebuild the pack after changing. |
+| `datapack-static-analysis` | `false` | Requires `datapack-discovery`. Analyses functions, function tags, macros with literal arguments, storage-fed `with storage` calls, summon/setblock/fill/data NBT and structure files. Analysis is bounded; problems appear as build notices. Rebuild the pack after changing. |
+| `multipart-blocks` | `false` | Converts multipart block models (for example chorus plants changed by a resource pack) for custom blocks; requires `geyser.custom-blocks`. Where Java picks one of several weighted models at random per position, Bedrock always shows the highest-weight one; at most 128 distinct multipart models per block, and unsupported states keep the vanilla look. Bedrock limits block geometry to 30 pixels, so larger models are scaled down (the build notices name them). Bedrock lights a model part that reaches into a neighbouring solid block like that block, so such a part can look dark (Java hides it inside the block). Rebuild the pack and restart Geyser when blocks change. |
+| `biome-ambience` | `false` | Converts biome ambience for assigned custom biome slots; requires `world.bedrock-biome-matching` and available vanilla biome data. Rebuild the pack after changing. |
+| `vanilla-biome-overrides` | `false` | Vanilla biomes that a datapack changes (for example new grass, foliage or water colours for `minecraft:plains`) look the same on Bedrock: their IDs are included in Bedrock's biome overrides. Local Geyser only; rebuild the pack and restart after changing. |
+| `item-display-contexts` | `false` | Uses the item model's display contexts for items without custom model data or predicates: the inventory icon, the right-hand model and the item-frame model. The frame model is built for items Twilight has seen in an item frame (`geyser.item-display-variants: seen`), so it appears after the next rebuild. Rebuild the pack after changing. |
+| `held-weapons` | `false` | Converts supported custom held weapons and their use poses: bows, crossbows, spears and tridents. Custom shields keep their static model; Bedrock draws its own blocking pose. Rebuild the pack after changing; the spear runtime bridge starts with local Geyser. |
+| `trident-projectiles` | `false` | Shows supported custom trident models in flight using the thrown item's selector; predicate-based variants are excluded. Needs local Geyser and supported server-side projectile item lookup. Rebuild the pack and restart the server after changing. Java draws a thrown custom trident with the vanilla trident model; leave this off to match Java exactly. When on, Bedrock shows the custom model in flight and stuck, turned so its long axis and head point along the flight. |
+| `animated-equipment` | `false` | Animates supported worn equipment textures, including wings; unsupported animations retain the first frame. Uses the `animated-textures` mode. Rebuild the pack after changing. |
+| `wearable-rigs` | `false` | Uses authored wearable rigs for armour, excluding wings; invalid rigs keep native armour. The rig geometry is used as written: give head-sized cubes an `inflate` (vanilla helmets use 1.0) so the player's hat layer does not show through. Rebuild the pack after changing. |
+| `provider-wearables` | `false` | Reads Oraxen and Nexo item files (`plugins/Oraxen/items`, `plugins/Nexo/items`) so their armour shows its own layers when worn: an icon named `<name>_<helmet/chestplate/leggings/boots>` with exactly one `<name>_armor_layer_1`/`_2` pair in the pack (leggings use layer 2), and items with the hat mechanic on the head. An item that matches no pair, or more than one, keeps its base armour. Rebuild the pack after changing. |
+| `offhand-cosmetics` | `false` | Uses the authored first- and third-person offhand appearances of custom items, including hidden views, and draws 3D custom items in the offhand in first person, which Bedrock otherwise hides from their owner. Patches Mojang's player animation for that (see [Mojang material](#mojang-material)). Rebuild the pack after changing. |
+| `emissive-items` | `false` | Makes the pixels of a matching `_e` or `_emissive` texture glow on ordinary held items (Bedrock's emissive material; they keep about 95% of their daylight brightness at night). Enchanted items keep their glint without the glow. Animated textures, held weapons and worn equipment are shown without glow, and the build notices name them. Rebuild the pack after changing. |
+| `pack-texture-deduplication` | `false` | Reuses duplicate generated textures to reduce pack size; vanilla and font paths are excluded. Rebuild the pack after changing. |
+| `placed-furniture` | `false` | Prioritizes and adds placed furniture models to item displays; item display support must be enabled. Rebuild the pack after changing. |
+| `horse-armor-slots` | `false` | Allows up to 256 mapped custom horse armor items in the Bedrock mount armor slot; Java still validates equipment. Requires local Geyser and the Bedrock network layer. Rebuild the pack and restart the server after changing. The start-up log states how many custom horse armour items are allowed. |
+| `dynamic-composite-items` | `false` | Layered item models whose layers change with the item's state (conditions, selects, ranges) follow Java on Bedrock as separate variants. When off, such layers show their default look and the build notices name the item. Rebuild the pack after changing. |
+| `animation-sampling` | `false` | Animations with more frames than Bedrock can hold play sampled frames over the same cycle instead of freezing on the first frame. Rebuild the pack after changing. |
 | `animated-textures` | `full` | How `.mcmeta` animated textures are exported (see [Animated textures](#animated-textures)): `full` the authored frames, times and interpolation within the limits; `simple` cheaper (blocks as in full; items and displays get at most 8 evenly sampled states and no pre-rendered interpolation); `off` the first frame only, the pack is as without animation support. A build after changing it is never skipped as a duplicate; a rebuild is needed |
+| `max-animated-texture-frame` | `0` | Optional maximum animated model atlas frame size in pixels: `0` keeps the original resolution; otherwise use a whole number from `64` to `2048`. Inventory icons and glyphs are not resized. Rebuild the pack after changing. |
 
 <a id="models-experimental"></a>
 
@@ -217,11 +240,25 @@ flow mappings are only read and checked, never changed.
 | `loading-protection-seconds` | `300` | Keep a Bedrock player connected while its client is still loading the resource packs after joining: with Geyser's `forward-player-ping: true`, Java keep-alives and pings are answered for it until the client is in game, at most this long (0-1800; 0 only logs loading times). Without ping forwarding Geyser answers them itself and only the loading times are logged. Loads of 10 s or more are logged. Needs Geyser on this server; on a proxy network twilight-proxy does the same |
 | `item-display-models` | `auto` | Bedrock models for custom items in Java item displays: furniture, ModelEngine and BetterModel models, and the mobs and NPCs built from them ([item displays](#item-displays)). `auto`: when Geyser runs on this server, or when the twilight-proxy in front of it says that it shows item displays; `on`; `off`. The pack is rebuilt by itself when that changes |
 | `item-display-variants` | `seen` | Which items get those models. `seen`: the items this server has shown in item displays, and every model bone; `all`: every custom item (each client then builds a model for every item while loading) |
+| `visible-frame-models` | `true` | Show custom display models in visible item frames; takes effect on restart ([item displays](#item-displays)) |
 | `player-heads` | `true` | Player heads show their skins on Bedrock instead of Steve's (menus, hands, armour stands, holograms); new heads need a restart ([player heads](#player-heads)) |
+| `entity-textures` | `false` | Convert supported entity textures. Downloads Mojang files (Minecraft EULA); see [Mojang material](#mojang-material). |
+| `entity-texture-variants` | `false` | Convert conditional entity textures; requires `entity-textures`. Downloads Mojang files (Minecraft EULA); see [Mojang material](#mojang-material). |
 | `player-head-skins-of-players` | `1024` | Also register the skins of this many most recent players, for heads of players that menus show (`0`: none) |
 | `custom-blocks` | `true` | Content plugins' custom blocks (ItemsAdder's and CraftEngine's ores and blocks on note blocks, mushroom blocks and tripwire) get their own Bedrock look instead of the vanilla block, and the items that place them show the block in 3D in the inventory and when dropped. Geyser registers blocks when it starts: a build that changes them needs a restart, like item changes ([custom blocks](#custom-blocks)) |
 | `elytra-override` | `false` | Custom elytras on Bedrock. Other players' custom elytras are always drawn with their own wings, standing and gliding. A player's own custom elytra still looks vanilla to that player, because the Bedrock client only glides with the vanilla elytra. `true` redraws the vanilla elytra itself with the custom wings, for servers whose only elytra is one custom skin; it then changes every worn elytra on Bedrock, vanilla ones too, so leave it off on servers with vanilla elytras. Needs one distinct wings texture among the custom elytras |
 | `elytra-per-player` | `false` | Experimental. Shows a player's own custom elytra with its wings to that player, and several different custom elytras at once: the vanilla elytra's attachable picks its wings texture from a `twilight:elytra` entity property of the wearer, which Twilight sets from the item each player wears (viewers keep their custom items, vanilla elytras stay vanilla). Takes precedence over `elytra-override`. Works with Geyser on the backend server and with Geyser on the proxy (twilight-proxy reads the wings table of the pack each Bedrock session loaded, so every backend keeps its own; set the option on the backends only, the proxy needs no setting). A session keeps the pack it loaded when it joined, so after switching servers without a transfer it still uses the first backend's wings table until it rejoins. Geyser registers entity properties when it starts, so the first build that contains custom elytras needs a Geyser restart |
+| `frame-shadow-hitbox` | `false` | Uses a separate interaction box for item frames to reduce their rendered shadow. Restart after changing |
+| `datapack-head-limit` | `0` | Maximum extra static datapack loot heads when `generation.datapack-discovery` is enabled, clamped to 0–4096. `0` keeps only active/configured and entity heads; `4096` enables eager discovery, which slows Geyser startup |
+
+### Mojang material
+
+Twilight contains no Mojang files. The optional switches below are off by default and can download Mojang's bedrock-samples files onto the server and use parts in the Bedrock pack; `generation.download-vanilla-assets` separately defaults to on and downloads hash-verified Java client assets for vanilla files referenced by the owner's packs. Mojang's files remain subject to the [Minecraft EULA](https://www.minecraft.net/eula) and usage guidelines, and the server owner is responsible for their use; Twilight is not associated with Mojang or Microsoft.
+
+- `generation.player-weapon-animations`
+- `generation.offhand-cosmetics` (when a 3D item is shown in the offhand)
+- `geyser.entity-textures`
+- `geyser.entity-texture-variants`
 
 ### `ui`
 
@@ -359,6 +396,8 @@ bedrock:                 # see "Bedrock runtime on the proxy"
 | `bedrock.player-heads` | Register the player heads the servers' packs list with the proxy's Geyser, so they show their skins ([player heads](#player-heads)) |
 | `bedrock.entity-models` | Enable entity models on the proxy's Geyser (default `true`). Takes effect on restart. See [Entity models](#entity-models). |
 | `bedrock.item-displays` | Show Java item displays with the servers' models: furniture, ModelEngine and BetterModel models, the mobs and NPCs built from them ([item displays](#item-displays)); also applies Java's rule that a ridden mob shows no name |
+| `bedrock.frame-shadow-hitbox` | Invisible item frames showing a model cast no round shadow; a separate interaction box keeps them clickable (default `false`) |
+| `bedrock.visible-frame-models` | Show custom display models in visible item frames (default `true`); takes effect on restart. Backends also need `geyser.visible-frame-models` enabled |
 | `bedrock-network.*` | The [Bedrock network](#bedrock-network) layer on the proxy's Geyser, with the same keys as on a backend; `threads: auto` = a quarter of the processors (1-4) |
 
 Every pack is checked before use: it must be a ZIP below the size limit with `manifest.json` at its
@@ -505,6 +544,18 @@ well.
   `all` to have every custom item ready from the start. ModelEngine and BetterModel bones always get one.
 - **Bones without items.** Model bones only appear in displays, so they get no Bedrock item, attachable
   or icon: the pack is smaller and Geyser registers fewer items.
+- **Item frames.** Bedrock has item frames only as blocks and draws a custom 3D item in them turned by
+  about 20-30 degrees and resized. With `geyser.visible-frame-models` on (the default), a visible item
+  frame or glow item frame holding a custom item with a display model shows that model in Java's frame
+  pose, 0.4375 block out from the wall, with the empty frame block behind it. Invisible frames are shown
+  as models 0.5 block out whatever the switch says; an empty invisible frame is drawn as an ordinary frame,
+  since Bedrock has no invisible frame block. Vanilla and flat items keep Bedrock's own drawing; set
+  the switch to `false` to keep it for every visible frame. The model casts no shadow and the frame block
+  takes the clicks: right-click inserts or rotates, left-click takes the item out and pick block picks the
+  real item, as on Java. Each such frame costs one extra Bedrock entity, and each distinct custom item
+  seen in a visible frame one display model in the pack. Items are learned as chunks load, as frames spawn
+  and when a player puts an item into a frame; the next build adds them, as with
+  `item-display-variants: seen`.
 - **Crowds of models.** Every model bone is a display (about 25 per model) that moves several times a
   second. Geyser translates those updates on the player's own thread; Twilight keeps that work bounded
   with a queue per player: only the properties that changed are sent, updates of one display merge, displays
@@ -1258,6 +1309,7 @@ the receiver's clock; messages larger than 30128 bytes are dropped unread.
 | Furniture or model bones are invisible although Twilight built them | `/twilight diagnose` shows "item-display bridge: off" with the reason: another display extension (GeyserDisplayEntity, ScaffoldingExtension) or `display-entities: other` |
 | Some custom items show another tool's icon | Mapping files of java2bedrock.sh, Rainbow or by hand map the same item: the log and `/twilight diagnose` name them ([migration guide](docs/MIGRATION.md)) |
 | Bedrock players get no pack | `/twilight status`; `plugins/Twilight/logs/`; `geyser.send-pack-to-bedrock` |
+| Geyser shuts down at startup; Bedrock players cannot join | Geyser 2.12.2 needs `client.discovery.minecraft-services.net` and `authorization.franchise.minecraft-services.net` at startup. A firewall or JVM hosts file blocking them shuts Geyser down; this is Geyser's own requirement |
 | "Restart the server to activate changed custom items, blocks or player heads" | Geyser registers them at startup; restart once. Other changes reach Bedrock players when they next join |
 | A build is not published | `build/current/build-report.json` → `problems`; strict builds keep the last good pack |
 | `auto` packs never arrive on the proxy | `/twilightproxy` shows "auto packs off": set the same `secret` on both sides or use modern forwarding |
@@ -1352,7 +1404,7 @@ Bu sayfa yöneticiler ve eklenti geliştiricileri için başvuru kaynağıdır. 
 |---|---|
 | Java | 21 veya üstü (Twilight Java 25 ile, release 21 olarak derlenir) |
 | Arka uç sunucu | Paper, Folia veya Spigot 1.21.4 veya üstü; önce en yeni sürümler (Paper 26.2 üzerinde test edildi) |
-| Geyser | Özel içeriği açık 2.x; çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0 ve 2.12.1'i hedefler. 1.0.2 model testlerinin kapsamı için [Geyser dağıtımına](docs/COMPATIBILITY.md#geyser-dağıtımı) bakın |
+| Geyser | Özel içeriği açık 2.x; çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler. 1.0.2 model testlerinin kapsamı için [Geyser dağıtımına](docs/COMPATIBILITY.md#geyser-dağıtımı) bakın |
 | Bedrock istemcileri | Güncel sürüm (1.26.5203 ile test edildi); eskileri Geyser'ın desteklediği kadar |
 | Proxy (isteğe bağlı) | Proxy'de Geyser bulunan Velocity 3.x/4.x veya BungeeCord/Waterfall (Velocity 4.2.0 ve BungeeCord 26.1 üzerinde test edildi) |
 
@@ -1484,9 +1536,12 @@ yalnızca okunur ve denetlenir, asla değiştirilmez.
 
 ##### `generation`
 
+Kurulum ve sınırlar için [veri paketi ve özel içerik rehberine](docs/DATAPACK_DISCOVERY.md) bakın.
+
 | Anahtar | Varsayılan | Anlamı |
 |---|---|---|
 | `strict` | `true` | Sorunlu bir derleme yayımlanmaz (bir sunucunun ilk paketi yine yayımlanır) |
+| `vanilla-item-names` | `true` | Java adı olmayan dönüştürülmüş eşyalar, Bedrock tanımlayıcıları yerine temel eşyanın adını Bedrock'ta gösterir (Bedrock'ta varsa oyuncunun dilinde). Java eşyalarına verilen adlar öncelikli kalır. |
 | `auto-build-on-startup` | `true` | Sunucu ve sağlayıcılar yüklendikten sonra derler |
 | `sync-provider-changes` | `true` | Sağlayıcı yeniden yükleme/paket olaylarından ve komutlarından sonra yeniden derler |
 | `startup-delay-ticks` | `40` | Otomatik derlemelerden önceki gecikme (1-72000) |
@@ -1494,7 +1549,27 @@ yalnızca okunur ve denetlenir, asla değiştirilmez.
 | `maximum-source-bytes` | `1073741824` | Kaynak dizini veya ZIP başına bayt sınırı (en az 1 MiB). ZIP'lerde sınır hem diskteki dosyaya hem de Twilight'ın okuduğu girdilerin açılmış gerçek bayt toplamına ayrı ayrı uygulanır. Seçilen her girdi bir kez sayılır ve açıldığında en fazla 128 MiB olabilir. `assets/` ve `data/` dışındaki girdiler açılmaz |
 | `maximum-archive-entries` | `100000` | Kaynak arşivi başına girdi üst sınırı |
 | `download-vanilla-assets` | `true` | Bir derleme gerektirdiğinde sürümün istemci varlıklarını Mojang'dan indirir (karma doğrulamalı) |
+| `player-weapon-animations` | `false` | Oyuncu silah animasyonlarını dönüştürür. Mojang dosyalarını indirir (Minecraft EULA); bkz. [Mojang materyali](#mojang-materyali). |
+| `datapack-discovery` | `false` | Oyuncular karşılaşmadan önce tanınan statik veri paketi komutlarından, ganimet tablolarından ve makro yerleşimlerinden özel eşyaları ve gösterim modellerini bulur. Değişiklikten sonra paketi yeniden derleyin. |
+| `datapack-static-analysis` | `false` | `datapack-discovery` gerektirir. İşlevleri, işlev etiketlerini, sabit argümanlı makroları, depodan beslenen `with storage` çağrılarını, summon/setblock/fill/data NBT verilerini ve yapı dosyalarını analiz eder. Analiz sınırlıdır; sorunlar derleme bildirimlerinde görünür. Değişiklikten sonra paketi yeniden derleyin. |
+| `multipart-blocks` | `false` | Özel bloklar için multipart blok modellerini (örneğin bir kaynak paketinin değiştirdiği chorus bitkileri) dönüştürür; `geyser.custom-blocks` gerektirir. Java'nın her konumda ağırlıklı birkaç modelden birini rastgele seçtiği yerde Bedrock her zaman en yüksek ağırlıklı modeli gösterir; blok başına en fazla 128 farklı multipart model kullanılır ve desteklenmeyen durumlar vanilla görünümünü korur. Bedrock blok geometrisini 30 pikselle sınırlar, bu yüzden daha büyük modeller küçültülür (derleme bildirimleri adlarını verir). Bedrock, komşu katı bir bloğun içine uzanan model parçasını o blok gibi aydınlatır; bu parça koyu görünebilir (Java onu bloğun içinde gizler). Paketi yeniden derleyin ve bloklar değiştiğinde Geyser'ı yeniden başlatın. |
+| `biome-ambience` | `false` | Atanan özel biyom yuvaları için biyom atmosferini dönüştürür; `world.bedrock-biome-matching` ve kullanılabilir vanilla biyom verileri gerektirir. Değişiklikten sonra paketi yeniden derleyin. |
+| `vanilla-biome-overrides` | `false` | Bir veri paketinin değiştirdiği vanilla biyomlar (örneğin `minecraft:plains` için yeni çimen, yaprak veya su renkleri) Bedrock'ta da aynı görünür: kimlikleri Bedrock'ın biyom geçersiz kılmalarına eklenir. Yalnızca yerel Geyser ile çalışır; değişiklikten sonra paketi yeniden derleyin ve yeniden başlatın. |
+| `item-display-contexts` | `false` | Özel model verisi veya koşulları olmayan eşyalar için eşya modelinin gösterim bağlamlarını kullanır: envanter simgesi, sağ el modeli ve eşya çerçevesi modeli. Çerçeve modeli, Twilight'ın bir eşya çerçevesinde gördüğü eşyalar için oluşturulur (`geyser.item-display-variants: seen`), bu yüzden sonraki derlemeden sonra görünür. Değişiklikten sonra paketi yeniden derleyin. |
+| `held-weapons` | `false` | Desteklenen özel elde tutulan silahları ve kullanım duruşlarını dönüştürür: yaylar, arbaletler, mızraklar ve üç dişli mızraklar. Özel kalkanlar sabit modellerini korur; bloklama duruşunu Bedrock kendisi çizer. Değişiklikten sonra paketi yeniden derleyin; mızrak çalışma zamanı köprüsü yerel Geyser ile başlar. |
+| `trident-projectiles` | `false` | Desteklenen özel üç dişli mızrak modellerini fırlatılan eşyanın seçicisiyle uçuşta gösterir; koşullu varyantlar desteklenmez. Yerel Geyser ve sunucu tarafında desteklenen mermi eşyası erişimi gerekir. Değişiklikten sonra paketi yeniden derleyin ve sunucuyu yeniden başlatın. Java, fırlatılan özel trident'i vanilla trident modeliyle çizer; Java ile birebir aynı görünüm için bunu kapalı bırakın. Açıkken Bedrock özel modeli uçuşta ve saplanmışken, uzun ekseni ve ucu uçuş yönüne bakacak şekilde döndürülmüş olarak gösterir. |
+| `animated-equipment` | `false` | Kanatlar dahil desteklenen giyilmiş ekipman dokularını canlandırır; desteklenmeyen animasyonlarda ilk kare korunur. `animated-textures` modunu kullanır. Değişiklikten sonra paketi yeniden derleyin. |
+| `wearable-rigs` | `false` | Kanatlar dışında zırhlar için hazırlanmış giyilebilir iskeletleri kullanır; geçersiz iskeletlerde normal zırh korunur. İskelet geometrisi yazıldığı gibi kullanılır: oyuncunun şapka katmanının görünmemesi için kafa boyutundaki küplere `inflate` verin (vanilla miğferler 1.0 kullanır). Değişiklikten sonra paketi yeniden derleyin. |
+| `provider-wearables` | `false` | Oraxen ve Nexo eşya dosyalarını (`plugins/Oraxen/items`, `plugins/Nexo/items`) okur; böylece zırhları giyildiğinde kendi katmanlarıyla görünür: simgesi `<ad>_<helmet/chestplate/leggings/boots>` adlı olan ve pakette tam bir `<ad>_armor_layer_1`/`_2` çifti bulunan eşyalar (pantolon 2. katmanı kullanır) ve şapka mekaniği olan eşyalar başta. Hiçbir çifte ya da birden fazla çifte uyan eşya temel zırhını korur. Değişiklikten sonra paketi yeniden derleyin. |
+| `offhand-cosmetics` | `false` | Özel eşyaların gizli görünümler dahil hazırlanmış birinci ve üçüncü şahıs sol el görünümlerini kullanır ve sol eldeki 3B özel eşyaları, Bedrock'un sahibinden gizlediği birinci şahıs görünümünde çizer. Bunun için Mojang'ın oyuncu animasyonunu yamalar (bkz. [Mojang materyali](#mojang-materyali)). Değişiklikten sonra paketi yeniden derleyin. |
+| `emissive-items` | `false` | Eşleşen bir `_e` veya `_emissive` dokusunun piksellerini elde tutulan sıradan eşyalarda parlatır (Bedrock'ın ışık yayan materyali; geceleri gündüz parlaklıklarının yaklaşık %95'ini korurlar). Büyülü eşyalar parıltılarını ışıma olmadan korur. Animasyonlu dokular, elde tutulan silahlar ve giyilmiş ekipman ışıma olmadan gösterilir ve derleme bildirimlerinde adları belirtilir. Değişiklikten sonra paketi yeniden derleyin. |
+| `pack-texture-deduplication` | `false` | Paket boyutunu azaltmak için üretilen yinelenen dokuları yeniden kullanır; vanilla ve yazı tipi yolları kapsam dışındadır. Değişiklikten sonra paketi yeniden derleyin. |
+| `placed-furniture` | `false` | Yerleştirilmiş mobilya modellerine öncelik verir ve bunları eşya görüntülerine ekler; eşya görüntüsü desteği etkin olmalıdır. Değişiklikten sonra paketi yeniden derleyin. |
+| `horse-armor-slots` | `false` | Bedrock binek zırhı yuvasında eşlenmiş en fazla 256 özel at zırhı eşyasına izin verir; ekipmanı Java doğrulamaya devam eder. Yerel Geyser ve Bedrock ağ katmanı gerekir. Değişiklikten sonra paketi yeniden derleyip sunucuyu yeniden başlatın. Açılış günlüğü kaç özel at zırhı eşyasına izin verildiğini belirtir. |
+| `dynamic-composite-items` | `false` | Katmanları eşyanın durumuna göre değişen katmanlı eşya modelleri (koşullar, seçimler, aralıklar), Bedrock'ta ayrı varyantlar olarak Java'yı takip eder. Kapalıyken bu katmanlar varsayılan görünümlerini gösterir ve derleme bildirimlerinde eşyanın adı belirtilir. Değişiklikten sonra paketi yeniden derleyin. |
+| `animation-sampling` | `false` | Bedrock'ın alabileceğinden daha fazla kare içeren animasyonlar, ilk karede donmak yerine aynı döngü süresinde örneklenmiş kareleri oynatır. Değişiklikten sonra paketi yeniden derleyin. |
 | `animated-textures` | `full` | `.mcmeta` animasyonlu dokuların nasıl dışa aktarılacağı ([Animasyonlu dokular](#animasyonlu-dokular)): `full` yazarın kareleri, süreleri ve ara geçişi sınırlar içinde; `simple` daha ucuz (bloklar full gibi; eşyalar ve görüntüler en çok 8 eşit aralıklı durum alır, önceden çizilmiş ara geçiş yok); `off` yalnızca ilk kare, paket animasyon desteği olmayan gibidir. Değiştirdikten sonra yapılan derleme yinelenen sayılıp atlanmaz; yeniden derleme gerekir |
+| `max-animated-texture-frame` | `0` | Animasyonlu model atlası karelerinin piksel cinsinden isteğe bağlı en büyük boyutu: `0` özgün çözünürlüğü korur; diğer durumda `64` ile `2048` arasında bir tam sayı kullanın. Envanter simgeleri ve glifler yeniden boyutlandırılmaz. Değişiklikten sonra paketi yeniden derleyin. |
 
 <a id="models-deneysel"></a>
 
@@ -1527,11 +1602,25 @@ yalnızca okunur ve denetlenir, asla değiştirilmez.
 | `loading-protection-seconds` | `300` | Bir Bedrock oyuncusunu, istemcisi katıldıktan sonra kaynak paketlerini yüklerken bağlı tutar: Geyser'da `forward-player-ping: true` ise istemci oyuna girene kadar, en fazla bu süre boyunca Java keep-alive'ları ve ping'leri onun yerine yanıtlanır (0-1800; 0 yalnızca yükleme sürelerini günlüğe yazar). Ping yönlendirmesi olmadan Geyser bunları kendisi yanıtlar ve yalnızca yükleme süreleri günlüğe yazılır. 10 saniye veya daha uzun yüklemeler günlüğe yazılır. Bu sunucuda Geyser gerekir; proxy'li ağda aynı işi twilight-proxy yapar |
 | `item-display-models` | `auto` | Java eşya görüntülerindeki özel eşyalar için Bedrock modelleri: mobilyalar, ModelEngine ve BetterModel modelleri ve onlardan yapılan moblar ve NPC'ler ([eşya görüntüleri](#eşya-görüntüleri)). `auto`: Geyser bu sunucuda çalışıyorsa veya önündeki twilight-proxy eşya görüntülerini gösterdiğini söylüyorsa; `on`; `off`. Bu değişince paket kendiliğinden yeniden derlenir |
 | `item-display-variants` | `seen` | Bu modelleri hangi eşyaların alacağı. `seen`: bu sunucunun eşya görüntülerinde gösterdiği eşyalar ve her model kemiği; `all`: her özel eşya (her istemci yüklerken her eşya için bir model kurar) |
+| `visible-frame-models` | `true` | Görünür eşya çerçevelerinde özel görüntü modellerini gösterir; yeniden başlatınca uygulanır ([eşya görüntüleri](#eşya-görüntüleri)) |
 | `player-heads` | `true` | Oyuncu kafaları Bedrock'ta Steve'inki yerine kendi skinleriyle görünür (menüler, eller, zırh standları, hologramlar); yeni kafalar yeniden başlatma gerektirir ([oyuncu kafaları](#oyuncu-kafaları)) |
+| `entity-textures` | `false` | Desteklenen varlık dokularını dönüştürür. Mojang dosyalarını indirir (Minecraft EULA); bkz. [Mojang materyali](#mojang-materyali). |
+| `entity-texture-variants` | `false` | Koşullu varlık dokularını dönüştürür; `entity-textures` gerektirir. Mojang dosyalarını indirir (Minecraft EULA); bkz. [Mojang materyali](#mojang-materyali). |
 | `player-head-skins-of-players` | `1024` | Menülerin gösterdiği oyuncu kafaları için en son bu kadar oyuncunun skinini de kaydeder (`0`: hiçbiri) |
 | `custom-blocks` | `true` | İçerik eklentilerinin özel blokları (ItemsAdder'ın ve CraftEngine'in nota blokları, mantar blokları ve tuzak teli üzerindeki madenleri ve blokları) vanilla blok yerine kendi Bedrock görünümlerini alır; onları yerleştiren eşyalar bloğu envanterde ve yere düştüğünde 3B gösterir. Geyser blokları açılışta kaydeder: blokları değiştiren bir derleme, eşya değişiklikleri gibi yeniden başlatma gerektirir ([özel bloklar](#özel-bloklar)) |
 | `elytra-override` | `false` | Bedrock'ta özel elytralar. Diğer oyuncuların özel elytraları her zaman kendi kanatlarıyla, dururken ve süzülürken çizilir. Bir oyuncunun kendi özel elytrası, Bedrock istemcisi yalnızca vanilla elytra ile süzülebildiği için o oyuncuya hâlâ vanilla görünür. `true` değeri vanilla elytrayı özel kanatlarla yeniden çizer; tek elytrası tek bir özel görünüm olan sunucular içindir ve Bedrock'ta giyilen her elytrayı, vanilla olanlar dahil, değiştirir; vanilla elytrası olan sunucularda kapalı bırakın. Özel elytralar arasında tek ve ayrı bir kanat dokusu gerekir |
 | `elytra-per-player` | `false` | Deneysel. Bir oyuncunun kendi özel elytrasını o oyuncuya kanatlarıyla ve birden çok farklı özel elytrayı aynı anda gösterir: vanilla elytranın attachable'ı kanat dokusunu giyen oyuncunun `twilight:elytra` varlık özelliğinden seçer; Twilight bu özelliği her oyuncunun giydiği eşyadan ayarlar (izleyiciler özel eşyalarını korur, vanilla elytralar vanilla kalır). `elytra-override` üzerinde önceliklidir. Arka uç sunucudaki Geyser ile ve proxy'deki Geyser ile çalışır (twilight-proxy her Bedrock oturumunun yüklediği paketin kanat tablosunu okur, böylece her arka uç kendi tablosunu korur; seçeneği yalnızca arka uçlarda açın, proxy'de ayar gerekmez). Oturum, katıldığında yüklediği paketi korur; transfer olmadan sunucu değiştirilirse yeniden katılana kadar ilk arka ucun kanat tablosu kullanılır. Geyser varlık özelliklerini başlarken kaydeder; özel elytra içeren ilk derleme için Geyser yeniden başlatılmalıdır |
+| `frame-shadow-hitbox` | `false` | Eşya çerçevelerinin çizilen gölgesini azaltmak için ayrı bir etkileşim kutusu kullanır. Değiştirdikten sonra yeniden başlatın |
+| `datapack-head-limit` | `0` | `generation.datapack-discovery` etkinken ek statik veri paketi ganimet kafalarının üst sınırı; 0–4096 aralığına sınırlanır. `0` yalnızca etkin/yapılandırılmış ve varlık kafalarını tutar; `4096` Geyser'ın açılışını yavaşlatan kapsamlı keşfi açar |
+
+##### Mojang materyali
+
+Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anahtarlar varsayılan olarak kapalıdır; açıldıklarında Mojang'ın bedrock-samples dosyalarını Twilight'ı çalıştıran sunucuya indirebilir ve bunların bölümlerini Bedrock paketinde kullanabilir. `generation.download-vanilla-assets` ise ayrıca varsayılan olarak açıktır ve yalnızca sunucu sahibinin paketlerinin başvurduğu vanilla dosyalar için karması doğrulanmış Java istemci varlıklarını indirir. Mojang'ın dosyaları [Minecraft Son Kullanıcı Lisans Sözleşmesi](https://www.minecraft.net/eula) ve kullanım yönergelerine tabidir ve kullanımlarından sunucu sahibi sorumludur; Twilight, Mojang veya Microsoft ile ilişkili değildir.
+
+- `generation.player-weapon-animations`
+- `generation.offhand-cosmetics` (sol elde bir 3B eşya gösterildiğinde)
+- `geyser.entity-textures`
+- `geyser.entity-texture-variants`
 
 ##### `ui`
 
@@ -1669,6 +1758,8 @@ bedrock:                 # "Proxy'de Bedrock çalışma zamanı" bölümüne bak
 | `bedrock.player-heads` | Sunucuların paketlerinin listelediği oyuncu kafalarını proxy'deki Geyser'a kaydeder; böylece kendi skinleriyle görünürler ([oyuncu kafaları](#oyuncu-kafaları)) |
 | `bedrock.entity-models` | Proxy'deki Geyser'da varlık modellerini etkinleştirir (varsayılan `true`). Yeniden başlatınca uygulanır. [Varlık modellerine](#varlık-modelleri) bakın. |
 | `bedrock.item-displays` | Java eşya görüntülerini sunucuların modelleriyle gösterir: mobilyalar, ModelEngine ve BetterModel modelleri, onlardan yapılan moblar ve NPC'ler ([eşya görüntüleri](#eşya-görüntüleri)); ayrıca binilen bir mobun ad göstermediği Java kuralını uygular |
+| `bedrock.frame-shadow-hitbox` | Model gösteren görünmez eşya çerçeveleri yuvarlak gölge bırakmaz; ayrı bir etkileşim kutusu onları tıklanabilir tutar (varsayılan `false`) |
+| `bedrock.visible-frame-models` | Görünür eşya çerçevelerinde özel görüntü modellerini gösterir (varsayılan `true`); yeniden başlatınca uygulanır. Arka uçlarda da `geyser.visible-frame-models` açık olmalıdır |
 | `bedrock-network.*` | Proxy'nin Geyser'ındaki [Bedrock ağı](#bedrock-ağı) katmanı, arka uçtakiyle aynı anahtarlarla; `threads: auto` = işlemcilerin dörtte biri (1-4) |
 
 Her paket kullanılmadan önce denetlenir: boyut sınırının altında, kökünde `manifest.json` bulunan ve hiçbir
@@ -1817,6 +1908,18 @@ hareket eder. Eklentilerin yalnızca paket olarak gönderdiği görüntüler de 
   için `all` kullanın. ModelEngine ve BetterModel kemikleri her zaman bir model alır.
 - **Eşyasız kemikler.** Model kemikleri yalnızca görüntülerde görünür; bu yüzden Bedrock eşyası, eklentisi
   (attachable) veya simgesi olmaz: paket küçülür ve Geyser daha az eşya kaydeder.
+- **Eşya çerçeveleri.** Bedrock'ta eşya çerçeveleri yalnızca bloktur ve içlerindeki özel 3B eşyayı
+  yaklaşık 20-30 derece dönmüş ve farklı boyutta çizer. `geyser.visible-frame-models` açıkken
+  (varsayılan), görüntü modeli olan özel bir eşyayı tutan görünür eşya çerçevesi veya parlayan eşya
+  çerçevesi o modeli Java'daki çerçeve duruşuyla, duvardan 0,4375 blok önde gösterir; boş çerçeve bloğu
+  arkada kalır. Görünmez çerçeveler ayardan bağımsız olarak 0,5 blok önde model olarak gösterilir; Bedrock'ta
+  görünmez çerçeve bloğu olmadığından boş bir görünmez çerçeve sıradan bir çerçeve olarak çizilir. Vanilla
+  ve düz eşyalar Bedrock'un kendi çizimini korur; bütün görünür çerçevelerde onu korumak için ayarı
+  `false` yapın. Modelin gölgesi yoktur ve tıklamaları çerçeve bloğu alır: Java'daki gibi sağ tık eşyayı
+  koyar veya döndürür, sol tık eşyayı çıkarır, blok seçme gerçek eşyayı seçer. Her böyle çerçeve bir ek
+  Bedrock varlığına, görünür bir çerçevede görülen her farklı özel eşya pakette bir görüntü modeline mal
+  olur. Eşyalar yığınlar yüklenirken, çerçeveler doğarken ve bir oyuncu çerçeveye eşya koyduğunda
+  öğrenilir; sonraki derleme onları `item-display-variants: seen` ile olduğu gibi ekler.
 - **Kalabalık modeller.** Her model kemiği bir görüntüdür (model başına yaklaşık 25) ve saniyede birkaç kez
   hareket eder. Geyser bu güncellemeleri oyuncunun kendi iş parçacığında çevirir; Twilight bu işi oyuncu başına
   bir kuyrukla sınırlar: yalnızca değişen özellikler gönderilir, bir görüntünün güncellemeleri birleşir, 16
@@ -2563,6 +2666,7 @@ içinde olmalıdır; 30128 bayttan büyük mesajlar okunmadan atılır.
 | Twilight derlemiş olsa da mobilya ya da model kemikleri görünmüyor | `/twilight diagnose` "item-display bridge: off" ve nedenini gösterir: başka bir görüntü uzantısı (GeyserDisplayEntity, ScaffoldingExtension) ya da `display-entities: other` |
 | Bazı özel eşyalar başka bir aracın simgesini gösteriyor | java2bedrock.sh, Rainbow ya da elle yazılmış eşleme dosyaları aynı eşyayı eşliyor: günlük ve `/twilight diagnose` onları adıyla söyler ([geçiş rehberi](docs/MIGRATION.md)) |
 | Bedrock oyuncuları paket almıyor | `/twilight status`; `plugins/Twilight/logs/`; `geyser.send-pack-to-bedrock` |
+| Geyser açılışta kapanıyor; Bedrock oyuncuları katılamıyor | Geyser 2.12.2 açılışta `client.discovery.minecraft-services.net` ve `authorization.franchise.minecraft-services.net` adreslerine ihtiyaç duyar. Güvenlik duvarı veya JVM hosts dosyası bunları engellerse Geyser kapanır; bu Geyser'ın kendi gereksinimidir |
 | "Restart the server to activate changed custom items, blocks or player heads" | Geyser bunları açılışta kaydeder; bir kez yeniden başlatın. Diğer değişiklikler Bedrock oyuncularına bir sonraki girişlerinde ulaşır |
 | Bir derleme yayımlanmıyor | `build/current/build-report.json` → `problems`; katı derlemeler son iyi paketi korur |
 | `auto` paketler proxy'ye hiç ulaşmıyor | `/twilightproxy` "auto packs off" gösteriyor: iki tarafta aynı `secret` değerini ayarlayın veya modern yönlendirme kullanın |

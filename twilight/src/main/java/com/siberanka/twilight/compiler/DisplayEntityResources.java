@@ -43,6 +43,15 @@ final class DisplayEntityResources {
 
     private final List<Variant> variants = new ArrayList<>();
     private final Map<Section, Set<String>> keys = new EnumMap<>(Section.class);
+    private final boolean prioritizeFurniture;
+
+    DisplayEntityResources() {
+        this(false);
+    }
+
+    DisplayEntityResources(boolean prioritizeFurniture) {
+        this.prioritizeFurniture = prioritizeFurniture;
+    }
 
     /** Where the server looks a variant up (see the index sections). */
     enum Section {
@@ -161,7 +170,15 @@ final class DisplayEntityResources {
                     .add(variant);
         }
         int animatedCount = 0;
-        for (Map.Entry<String, List<Variant>> group : animatedGroups.entrySet()) {
+        // Prioritize placed furniture (including animated storage) without
+        // raising the mobile texture-state limit.
+        var orderedGroups = new ArrayList<>(animatedGroups.entrySet());
+        if (prioritizeFurniture) {
+            orderedGroups.sort(java.util.Comparator.comparingInt(group -> group.getValue().stream()
+                    .anyMatch(v -> v.section == Section.MODEL && (v.identifier.startsWith("oraxen:furniture/")
+                            || v.identifier.startsWith("nexo:furniture/"))) ? 0 : 1));
+        }
+        for (Map.Entry<String, List<Variant>> group : orderedGroups) {
             Variant first = group.getValue().getFirst();
             TextureAnimation.Plan plan = animatedCount < MAX_ANIMATED_SHEETS
                     ? TextureAnimation.plan(first.animation, false, TextureAnimation.MAX_ENTITY_STATES) : null;
@@ -617,10 +634,11 @@ final class DisplayEntityResources {
         }
         controller.add("part_visibility", visibility);
         // The item's dye colour (leather armour, model bone tints, damage flashes) as an overlay: Java multiplies, Bedrock
-        // can only mix a colour in. The tint property packs 6 bits each of red, green, blue and overlay strength.
+        // can only mix a colour in. Zero means no overlay; otherwise the property is one plus three 6-bit colour channels.
         String tint = "q.property('twilight:tint')";
-        String red = "math.mod(math.floor(" + tint + "/262144),64)/63", green = "math.mod(math.floor(" + tint + "/4096),64)/63",
-                blue = "math.mod(math.floor(" + tint + "/64),64)/63", strength = "math.mod(" + tint + ",64)/63";
+        String colour = "(" + tint + "-1)";
+        String red = "math.mod(math.floor(" + colour + "/4096),64)/63", green = "math.mod(math.floor(" + colour + "/64),64)/63",
+                blue = "math.mod(" + colour + ",64)/63", strength = "((" + tint + ">0)?(32/63):0)";
         JsonObject tinted = new JsonObject();
         tinted.addProperty("r", red);
         tinted.addProperty("g", green);
@@ -630,7 +648,7 @@ final class DisplayEntityResources {
         JsonObject lit = controller.deepCopy();
         lit.addProperty("ignore_lighting", true);
         // A brightness override darkens with a black overlay; a tint takes the overlay when there is one.
-        String tinting = "math.mod(" + tint + ",64)>0";
+        String tinting = tint + ">0";
         JsonObject overlay = new JsonObject();
         overlay.addProperty("r", "(" + tinting + ")?" + red + ":0");
         overlay.addProperty("g", "(" + tinting + ")?" + green + ":0");

@@ -34,9 +34,15 @@ public final class PngImages {
 
     /** Decodes an image, or returns null for data no reader understands (like {@link ImageIO#read}). */
     static BufferedImage read(byte[] bytes) throws IOException {
+        return read(bytes, Integer.MAX_VALUE, MAX_PIXELS);
+    }
+
+    /** Applies the same raster limit to both strict and lenient decoding. */
+    static BufferedImage read(byte[] bytes, int maxDimension, long maxPixels) throws IOException {
+        maxPixels = Math.min(maxPixels, MAX_PIXELS);
         IOException strictFailure = null;
         try {
-            BufferedImage image = readBounded(bytes, Integer.MAX_VALUE, Integer.MAX_VALUE, MAX_PIXELS);
+            BufferedImage image = readBounded(bytes, maxDimension, maxDimension, maxPixels);
             if (image != null) return grayAsStored(image);
         } catch (TooLarge tooLarge) {
             throw tooLarge;
@@ -48,7 +54,9 @@ public final class PngImages {
             return null;
         }
         try {
-            return decodeLenient(bytes);
+            return decodeLenient(bytes, maxDimension, maxPixels);
+        } catch (TooLarge tooLarge) {
+            throw tooLarge;
         } catch (IOException | RuntimeException lenientFailure) {
             IOException failure = new IOException("PNG could not be decoded: " + lenientFailure.getMessage(), lenientFailure);
             if (strictFailure != null) failure.addSuppressed(strictFailure);
@@ -58,6 +66,7 @@ public final class PngImages {
 
     /** Checks the decoder's dimensions before it allocates a raster. */
     public static BufferedImage readBounded(byte[] bytes, int maxWidth, int maxHeight, long maxPixels) throws IOException {
+        maxPixels = Math.min(maxPixels, MAX_PIXELS);
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
             var readers = ImageIO.getImageReaders(input);
             if (!readers.hasNext()) return null;
@@ -110,6 +119,10 @@ public final class PngImages {
     }
 
     static BufferedImage decodeLenient(byte[] bytes) throws IOException {
+        return decodeLenient(bytes, Integer.MAX_VALUE, MAX_PIXELS);
+    }
+
+    private static BufferedImage decodeLenient(byte[] bytes, int maxDimension, long maxPixels) throws IOException {
         if (!isPng(bytes)) throw new IOException("not a PNG");
         ByteBuffer buffer = ByteBuffer.wrap(bytes);
         buffer.position(SIGNATURE.length);
@@ -130,6 +143,8 @@ public final class PngImages {
                     ByteBuffer header = ByteBuffer.wrap(data);
                     width = header.getInt();
                     height = header.getInt();
+                    if (width < 1 || height < 1 || width > maxDimension || height > maxDimension
+                            || (long) width * height > maxPixels) throw new TooLarge();
                     depth = header.get() & 0xFF;
                     colorType = header.get() & 0xFF;
                     header.get(); // compression method
@@ -143,7 +158,8 @@ public final class PngImages {
             }
             if (type.equals("IEND")) break;
         }
-        if (width < 1 || height < 1 || (long) width * height > MAX_PIXELS) throw new IOException("invalid size " + width + "x" + height);
+        if (width < 1 || height < 1 || width > maxDimension || height > maxDimension
+                || (long) width * height > maxPixels) throw new TooLarge();
         int channels = switch (colorType) {
             case 0, 3 -> 1;
             case 2 -> 3;

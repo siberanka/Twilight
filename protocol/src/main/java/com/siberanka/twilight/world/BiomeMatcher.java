@@ -64,9 +64,9 @@ public final class BiomeMatcher {
         if ("swamp".equals(String.valueOf(modifier))) grass = 0x6A7039;
         int foliage = color(effects.get("foliage_color"), sample(foliageMap, temperature, downfall));
         int water = color(effects.get("water_color"), 0x3F76E4);
-        int waterFog = color(attributes.get("minecraft:visual/water_fog_color"), color(effects.get("water_fog_color"), 0x050533));
-        int fog = color(attributes.get("minecraft:visual/fog_color"), color(effects.get("fog_color"), 0xC0D8FF));
-        int sky = color(attributes.get("minecraft:visual/sky_color"), color(effects.get("sky_color"), sky(temperature)));
+        int waterFog = color(attribute(attributes, "visual/water_fog_color"), color(effects.get("water_fog_color"), 0x050533));
+        int fog = color(attribute(attributes, "visual/fog_color"), color(effects.get("fog_color"), 0xC0D8FF));
+        int sky = color(attribute(attributes, "visual/sky_color"), color(effects.get("sky_color"), sky(temperature)));
         int kind = !precipitation ? 0 : frozen || temperature < 0.15f ? 2 : 1;
         return new BiomeLook(grass, foliage, water, waterFog, fog, sky, temperature, downfall, kind);
     }
@@ -143,6 +143,17 @@ public final class BiomeMatcher {
         if (value instanceof Boolean flag) return flag;
         if (value instanceof Number number) return number.intValue() != 0;
         return fallback;
+    }
+
+    /** Datapack JSON often omits the minecraft namespace; the network codec may include it. */
+    public static Object attribute(Map<?, ?> attributes, String key) {
+        Object value = attributes.get("minecraft:" + key);
+        if (value == null) value = attributes.get(key);
+        if (value instanceof Map<?, ?> modifier && modifier.containsKey("argument")) {
+            Object mode = modifier.get("modifier");
+            if ("override".equals(mode) || "minecraft:override".equals(mode)) return modifier.get("argument");
+        }
+        return value;
     }
 
     /** A Java colour value (number or "#rrggbb"), or {@code fallback}. */

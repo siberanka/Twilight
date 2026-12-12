@@ -164,6 +164,13 @@ final class ItemMappings {
             String identifier = source.get("bedrock_identifier").getAsString();
             if (!BEDROCK_ITEM.matcher(identifier).matches()) return null;
             copy.addProperty("bedrock_identifier", identifier);
+            if (source.has("display_name") && source.get("display_name").isJsonPrimitive()
+                    && source.get("display_name").getAsJsonPrimitive().isString()) {
+                String name = source.get("display_name").getAsString();
+                if (!name.isEmpty() && name.length() <= 256 && name.codePoints().noneMatch(Character::isISOControl)) {
+                    copy.addProperty("display_name", name);
+                }
+            }
             if (source.has("predicate")) {
                 JsonElement predicate = source.get("predicate");
                 boolean objects = predicate.isJsonObject();

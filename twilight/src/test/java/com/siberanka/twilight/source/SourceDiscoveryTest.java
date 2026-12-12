@@ -16,6 +16,18 @@ class SourceDiscoveryTest {
     @TempDir Path root;
 
     @Test
+    void scansWearableMetadataOnlyFromOptedInProviders() throws Exception {
+        Path oraxen = Files.createDirectories(root.resolve("plugins/Oraxen/items"));
+        Files.createDirectories(root.resolve("plugins/ItemsAdder/items"));
+        TwilightConfig config = new TwilightConfig(false, true, true, true, 40, 100, 10_000_000, 1000,
+                true, true, List.of(), "auto", false, false, 3);
+
+        assertEquals(List.of(), new SourceDiscovery(root, config).discover(Set.of()));
+        assertEquals(List.of(oraxen.toRealPath()), new SourceDiscovery(root, config, true)
+                .discover(Set.of()).stream().map(ContentSource::path).toList());
+    }
+
+    @Test
     void disablingAutomaticDiscoveryStillHonorsExplicitSources() throws Exception {
         Path automatic = Files.createDirectories(root.resolve("plugins/ItemsAdder/output"));
         Files.writeString(automatic.resolve("pack.mcmeta"), "{}");

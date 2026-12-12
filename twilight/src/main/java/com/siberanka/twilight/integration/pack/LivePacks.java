@@ -148,7 +148,7 @@ public final class LivePacks implements AutoCloseable {
      * @param store a folder of Twilight's own for the snapshots
      */
     public static LivePacks start(Object owner, Path deployed, Path store, Logger logger) throws IOException {
-        Snapshot startup = Files.isRegularFile(deployed) ? read(deployed, logger) : null;
+        Snapshot startup = Files.isRegularFile(deployed) ? snapshot(deployed, store, logger) : null;
         LivePacks packs = new LivePacks(owner, deployed, store, startup, logger);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(packs.registrar, SessionLoadResourcePacksEvent.class, packs::load);
         packs.ordered = com.siberanka.twilight.geyser.GeyserEvents.subscribeLast(packs.registrar,
@@ -162,23 +162,37 @@ public final class LivePacks implements AutoCloseable {
      */
     public synchronized void prepare() throws IOException {
         if (!Files.isRegularFile(deployed)) return;
+        Snapshot next = snapshot(deployed, store, logger);
+        current = next;
+        retire(next.file);
+    }
+
+    private static Snapshot snapshot(Path deployed, Path store, Logger logger) throws IOException {
         Files.createDirectories(store);
-        Path temporary = store.resolve("incoming.tmp");
-        Files.copy(deployed, temporary, StandardCopyOption.REPLACE_EXISTING);
-        Snapshot probe = read(temporary, logger);
-        Path target = store.resolve("twilight-" + probe.version[0] + '.' + probe.version[1] + '.' + probe.version[2]
-                + '-' + System.currentTimeMillis() + ".zip");
+        Path temporary = Files.createTempFile(store, "incoming-", ".tmp");
+        Path target = store.resolve("twilight-" + UUID.randomUUID() + ".zip");
         try {
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException unsupported) {
-            Files.move(temporary, target);
+            FileStamp before = FileStamp.read(deployed);
+            Files.copy(deployed, temporary, StandardCopyOption.REPLACE_EXISTING);
+            if (!before.matches(deployed)) throw new IOException("The deployed Twilight pack changed during copying");
+            Snapshot probe = read(temporary, logger);
+            try {
+                Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(temporary, target);
+            }
+            ResourcePack pack = ResourcePack.create(PackCodec.path(target));
+            // Hash and size now, before a session needs them.
+            pack.codec().sha256();
+            pack.codec().size();
+            return new Snapshot(target, probe.uuid, probe.version, pack, probe.index, probe.models, FileStamp.read(target));
+        } catch (IOException | RuntimeException | LinkageError failed) {
+            try { Files.deleteIfExists(target); }
+            catch (IOException cleanup) { failed.addSuppressed(cleanup); }
+            throw failed;
+        } finally {
+            Files.deleteIfExists(temporary);
         }
-        ResourcePack pack = ResourcePack.create(PackCodec.path(target));
-        // Hash and size now, not while the first player waits for the pack list.
-        pack.codec().sha256();
-        pack.codec().size();
-        current = new Snapshot(target, probe.uuid, probe.version, pack, probe.index, probe.models, FileStamp.read(target));
-        retire(target);
     }
 
     /** The pack a session loaded; the one Geyser started with for sessions that joined before this listened. */
@@ -240,10 +254,9 @@ public final class LivePacks implements AutoCloseable {
             for (ResourcePack pack : event.resourcePacks()) {
                 if (pack.uuid().equals(latest.uuid)) served = pack;
             }
-            if (served != null && latest.pack != null && startup != null
-                    && startup.sameVersion(served) && !latest.sameVersion(served)) {
+            if (served != null && latest.pack != null && startup != null && startup.sameVersion(served)) {
                 Path source = sourceFile(served);
-                if (source != null && (Files.isSameFile(startup.file, source) || startup.matchesFile(served))) {
+                if (source != null && replaceStartupOffer(deployed, source, startup, latest)) {
                     ResourcePackOption<?>[] options = event.options(served.uuid()).toArray(ResourcePackOption<?>[]::new);
                     event.unregister(served.uuid());
                     try {
@@ -258,6 +271,12 @@ public final class LivePacks implements AutoCloseable {
             // Geyser then sends what it loaded at start, as without this listener.
             logger.log(Level.WARNING, "Could not offer the current Twilight pack to a Bedrock player", failure);
         }
+    }
+
+    static boolean replaceStartupOffer(Path deployed, Path offered, Snapshot startup, Snapshot latest) throws IOException {
+        // Geyser still holds the original manifest even when the file at its registered path was replaced.
+        if (offered.toAbsolutePath().normalize().equals(deployed.toAbsolutePath().normalize())) return true;
+        return !java.util.Arrays.equals(startup.version, latest.version) && startup.matchesFile(offered);
     }
 
     private void recordOffer(SessionLoadResourcePacksEvent event) {
@@ -292,7 +311,7 @@ public final class LivePacks implements AutoCloseable {
                             && path.getFileName().toString().endsWith(".zip"))
                     .sorted(Comparator.comparing(LivePacks::modified).reversed()).toList();
             for (int i = KEEP; i < snapshots.size(); i++) {
-                if (snapshots.get(i).equals(keep)) continue;
+                if (snapshots.get(i).equals(keep) || startup != null && snapshots.get(i).equals(startup.file)) continue;
                 try {
                     Files.deleteIfExists(snapshots.get(i));
                 } catch (IOException inUse) {

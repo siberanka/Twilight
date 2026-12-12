@@ -21,6 +21,32 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Configuration, pack checks and the signed pack transfer between a backend and the proxy. */
 class ProxyTest {
+    @Test
+    void mappingDisplayNamesAreValidatedAndMerged() {
+        var mapping = com.google.gson.JsonParser.parseString("{\"type\":\"legacy\",\"custom_model_data\":1,\"bedrock_identifier\":\"twilight:test\",\"bedrock_options\":{}}").getAsJsonObject();
+        var absent = ItemMappings.clean(mapping);
+        mapping.addProperty("display_name", "item.paper.name");
+        assertEquals("item.paper.name", ItemMappings.clean(mapping).get("display_name").getAsString());
+        var root = new com.google.gson.JsonObject();
+        root.addProperty("format_version", 2);
+        var items = new com.google.gson.JsonObject();
+        var entries = new com.google.gson.JsonArray();
+        entries.add(mapping);
+        items.add("minecraft:paper", entries);
+        root.add("items", items);
+        assertEquals("item.paper.name", ItemMappings.merge(java.util.Map.of("server", root)).mappings()
+                .getAsJsonObject("items").getAsJsonArray("minecraft:paper").get(0).getAsJsonObject().get("display_name").getAsString());
+        mapping.addProperty("display_name", 5);
+        assertFalse(ItemMappings.clean(mapping).has("display_name"));
+        mapping.addProperty("display_name", "x".repeat(300));
+        assertFalse(ItemMappings.clean(mapping).has("display_name"));
+        mapping.addProperty("display_name", "bad\nname");
+        assertFalse(ItemMappings.clean(mapping).has("display_name"));
+        mapping.remove("display_name");
+        assertEquals(absent, ItemMappings.merge(java.util.Map.of("server", root)).mappings()
+                .getAsJsonObject("items").getAsJsonArray("minecraft:paper").get(0).getAsJsonObject());
+    }
+
     private static final PackChannel.Key KEY = PackChannel.Key.derive("a-shared-secret-of-enough-length");
     private static final java.net.InetAddress LOCAL = java.net.InetAddress.getLoopbackAddress();
     private static final java.net.InetAddress OTHER = address(new byte[]{(byte) 198, 51, 100, 7});
@@ -281,19 +307,68 @@ class ProxyTest {
     }
 
     @Test
+    void signerIdentifiesMatchingKeyAndRejectsInvalidHeadersAndMacs() {
+        PackChannel.Key other = PackChannel.Key.derive("another-secret-entirely");
+        PackChannel.Key third = PackChannel.Key.derive("third-secret-for-testing");
+        long now = System.currentTimeMillis();
+        byte[] message = PackChannel.announce(other, now, new byte[32], 1);
+        assertSame(other, PackChannel.signer(message, List.of(KEY, other, third)));
+        assertNull(PackChannel.signer(message, List.of(KEY, third)));
+        byte[] changed = message.clone();
+        changed[10] ^= 1;
+        assertNull(PackChannel.signer(changed, List.of(other)));
+        changed = message.clone();
+        changed[0] ^= 1;
+        assertNull(PackChannel.signer(changed, List.of(other)));
+        assertNull(PackChannel.read(changed, List.of(other), now));
+        assertNull(PackChannel.signer(new byte[3], List.of(other)));
+        assertNull(PackChannel.signer(new byte[PackChannel.MAX_MESSAGE + 1], List.of(other)));
+    }
+
+    @Test
+    void requestsAndStatementsUseTheServerSignerAfterReload() throws Exception {
+        PackChannel.Key other = PackChannel.Key.derive("another-secret-entirely");
+        TestPlatform platform = new TestPlatform(root.resolve("signers"));
+        Files.createDirectories(platform.dataDirectory());
+        Files.writeString(platform.dataDirectory().resolve("config.yml"), "packs:\n  default: auto\n");
+        PackStore store = new PackStore(platform);
+        ProxyConfig config = ProxyConfig.load(platform.dataDirectory().resolve("config.yml"));
+        store.reload(config, List.of("lobby", "other"));
+        AutoTransfers transfers = new AutoTransfers(platform, store);
+        transfers.keys(List.of(KEY, other));
+        long now = System.currentTimeMillis();
+        List<byte[]> statements = transfers.capabilities("lobby", PackChannel.ITEM_DISPLAYS);
+        assertEquals(2, statements.size());
+        assertNotNull(PackChannel.read(statements.get(0), List.of(KEY), now));
+        assertNotNull(PackChannel.read(statements.get(1), List.of(other), now));
+        byte[] announce = PackChannel.announce(other, now, new byte[32], 1);
+        byte[] request = transfers.onMessage("lobby", announce, config.maxPackBytes());
+        assertInstanceOf(PackChannel.Request.class, PackChannel.read(request, List.of(other), now));
+        assertNull(PackChannel.read(request, List.of(KEY), now));
+        statements = transfers.capabilities("LOBBY", PackChannel.ITEM_DISPLAYS);
+        assertEquals(1, statements.size());
+        assertNotNull(PackChannel.read(statements.getFirst(), List.of(other), now));
+        byte[] firstRequest = transfers.onMessage("other", PackChannel.announce(KEY, now, new byte[32], 1), config.maxPackBytes());
+        assertNotNull(PackChannel.read(firstRequest, List.of(KEY), now));
+        transfers.keys(List.of(KEY));
+        assertSame(KEY, transfers.keyFor("lobby"));
+        transfers.close();
+    }
+
+    @Test
     void answersEveryValidAnnouncementWithTheSignedFeaturesOfItsRuntime() {
         long now = System.currentTimeMillis();
         TestPlatform platform = new TestPlatform(root.resolve("features"));
         AutoTransfers transfers = new AutoTransfers(platform, new PackStore(platform));
         byte[] announce = PackChannel.announce(KEY, now, new byte[32], 1234);
-        assertNull(transfers.capabilities(announce, PackChannel.ITEM_DISPLAYS), "nothing without a shared secret");
+        assertNull(transfers.capabilities("lobby", announce, PackChannel.ITEM_DISPLAYS), "nothing without a shared secret");
         transfers.keys(List.of(KEY));
-        byte[] reply = transfers.capabilities(announce, PackChannel.ITEM_DISPLAYS);
+        byte[] reply = transfers.capabilities("lobby", announce, PackChannel.ITEM_DISPLAYS);
         PackChannel.Capabilities features = assertInstanceOf(PackChannel.Capabilities.class, PackChannel.read(reply, List.of(KEY), now));
         assertTrue(features.has(PackChannel.ITEM_DISPLAYS));
-        assertNull(transfers.capabilities(reply, PackChannel.ITEM_DISPLAYS), "only announcements are answered");
+        assertNull(transfers.capabilities("lobby", reply, PackChannel.ITEM_DISPLAYS), "only announcements are answered");
         byte[] forged = PackChannel.announce(PackChannel.Key.derive("another-secret-entirely"), now, new byte[32], 1234);
-        assertNull(transfers.capabilities(forged, PackChannel.ITEM_DISPLAYS));
+        assertNull(transfers.capabilities("lobby", forged, PackChannel.ITEM_DISPLAYS));
         assertNull(PackChannel.read(reply, List.of(KEY), now + PackChannel.MAX_AGE_MILLIS + 60_000), "a replayed statement expires");
         byte[] tampered = reply.clone();
         tampered[12] ^= 1;
@@ -340,6 +415,116 @@ class ProxyTest {
         try (var files = Files.list(platform.dataDirectory().resolve("cache"))) {
             assertTrue(files.noneMatch(file -> file.getFileName().toString().endsWith(".part")));
         }
+    }
+
+    @Test
+    void newerAnnouncementSupersedesActiveTransfer() throws Exception {
+        byte[] a = Files.readAllBytes(zip("a.zip", "manifest.json", "{}", "a.txt", "first"));
+        byte[] b = Files.readAllBytes(zip("b.zip", "manifest.json", "{}", "b.txt", "second"));
+        byte[] shaA = MessageDigest.getInstance("SHA-256").digest(a);
+        byte[] shaB = MessageDigest.getInstance("SHA-256").digest(b);
+        TestPlatform platform = new TestPlatform(root.resolve("superseded"));
+        Files.createDirectories(platform.dataDirectory());
+        Files.writeString(platform.dataDirectory().resolve("config.yml"), "packs:\n  default: auto\n");
+        ProxyConfig config = ProxyConfig.load(platform.dataDirectory().resolve("config.yml"));
+        PackStore store = new PackStore(platform);
+        store.reload(config, List.of("lobby"));
+        AutoTransfers transfers = new AutoTransfers(platform, store);
+        transfers.keys(List.of(KEY));
+        long now = System.currentTimeMillis();
+        long max = config.maxPackBytes();
+        byte[] first = transfers.onMessage("lobby", PackChannel.announce(KEY, now, shaA, a.length), max);
+        PackChannel.Request requestA = assertInstanceOf(PackChannel.Request.class, PackChannel.read(first, List.of(KEY), now));
+        byte[] second = transfers.onMessage("lobby", PackChannel.announce(KEY, now, shaB, b.length), max);
+        assertNotNull(second);
+        PackChannel.Request requestB = assertInstanceOf(PackChannel.Request.class, PackChannel.read(second, List.of(KEY), now));
+        transfers.onMessage("lobby", PackChannel.chunk(KEY, requestA.nonce(), 0, 1, a, a.length), max);
+        assertTrue(store.pack("lobby").isEmpty());
+        transfers.onMessage("lobby", PackChannel.chunk(KEY, requestB.nonce(), 0, 1, b, b.length), max);
+        platform.runAsync();
+        assertArrayEquals(b, Files.readAllBytes(store.pack("lobby").orElseThrow().path()));
+    }
+
+    @Test
+    void announcementDuringAcceptanceKeepsTheFinishingFile() throws Exception {
+        byte[] a = Files.readAllBytes(zip("fa.zip", "manifest.json", "{}", "a.txt", "first"));
+        byte[] b = Files.readAllBytes(zip("fb.zip", "manifest.json", "{}", "b.txt", "second"));
+        byte[] shaA = MessageDigest.getInstance("SHA-256").digest(a);
+        byte[] shaB = MessageDigest.getInstance("SHA-256").digest(b);
+        TestPlatform platform = new TestPlatform(root.resolve("finishing"));
+        Files.createDirectories(platform.dataDirectory());
+        Files.writeString(platform.dataDirectory().resolve("config.yml"), "packs:\n  default: auto\n");
+        ProxyConfig config = ProxyConfig.load(platform.dataDirectory().resolve("config.yml"));
+        PackStore store = new PackStore(platform);
+        store.reload(config, List.of("lobby"));
+        AutoTransfers transfers = new AutoTransfers(platform, store);
+        transfers.keys(List.of(KEY));
+        long now = System.currentTimeMillis();
+        long max = config.maxPackBytes();
+        byte[] first = transfers.onMessage("lobby", PackChannel.announce(KEY, now, shaA, a.length), max);
+        PackChannel.Request requestA = assertInstanceOf(PackChannel.Request.class, PackChannel.read(first, List.of(KEY), now));
+        transfers.onMessage("lobby", PackChannel.chunk(KEY, requestA.nonce(), 0, 1, a, a.length), max);
+        // A is complete and waits for acceptance; B arrives before that runs.
+        byte[] second = transfers.onMessage("lobby", PackChannel.announce(KEY, now, shaB, b.length), max);
+        PackChannel.Request requestB = assertInstanceOf(PackChannel.Request.class, PackChannel.read(second, List.of(KEY), now));
+        assertEquals(1, transfers.activeCount());
+        transfers.onMessage("lobby", PackChannel.chunk(KEY, requestB.nonce(), 0, 1, b, b.length), max);
+        platform.runAsync();
+        assertArrayEquals(b, Files.readAllBytes(store.pack("lobby").orElseThrow().path()));
+        assertEquals(0, transfers.activeCount());
+    }
+
+    @Test
+    void heldPackAnnouncementCancelsDifferentTransfer() throws Exception {
+        Path held = zip("held.zip", "manifest.json", "{}", "held.txt", "held");
+        byte[] heldBytes = Files.readAllBytes(held);
+        byte[] heldSha = MessageDigest.getInstance("SHA-256").digest(heldBytes);
+        TestPlatform platform = new TestPlatform(root.resolve("held"));
+        Files.createDirectories(platform.dataDirectory());
+        Files.writeString(platform.dataDirectory().resolve("config.yml"), "packs:\n  default: auto\n");
+        ProxyConfig config = ProxyConfig.load(platform.dataDirectory().resolve("config.yml"));
+        PackStore store = new PackStore(platform);
+        store.reload(config, List.of("lobby"));
+        store.acceptAuto("lobby", held, 0);
+        AutoTransfers transfers = new AutoTransfers(platform, store);
+        transfers.keys(List.of(KEY));
+        long now = System.currentTimeMillis();
+        assertNotNull(transfers.onMessage("lobby", PackChannel.announce(KEY, now, new byte[32], 1), config.maxPackBytes()));
+        assertNull(transfers.onMessage("lobby", PackChannel.announce(KEY, now, heldSha, heldBytes.length), config.maxPackBytes()));
+        assertEquals(0, transfers.activeCount());
+        transfers.sweep();
+        assertArrayEquals(heldBytes, Files.readAllBytes(store.pack("lobby").orElseThrow().path()));
+    }
+
+    @Test
+    void duplicateAnnouncementKeepsActiveTransfer() throws Exception {
+        byte[] bytes = Files.readAllBytes(zip("duplicate.zip", "manifest.json", "{}", "data.txt", "same"));
+        byte[] sha = MessageDigest.getInstance("SHA-256").digest(bytes);
+        TestPlatform platform = new TestPlatform(root.resolve("duplicate"));
+        Files.createDirectories(platform.dataDirectory());
+        Files.writeString(platform.dataDirectory().resolve("config.yml"), "packs:\n  default: auto\n");
+        ProxyConfig config = ProxyConfig.load(platform.dataDirectory().resolve("config.yml"));
+        PackStore store = new PackStore(platform);
+        store.reload(config, List.of("lobby"));
+        AutoTransfers transfers = new AutoTransfers(platform, store);
+        transfers.keys(List.of(KEY));
+        long now = System.currentTimeMillis();
+        byte[] announce = PackChannel.announce(KEY, now, sha, bytes.length);
+        byte[] request = transfers.onMessage("lobby", announce, config.maxPackBytes());
+        PackChannel.Request decoded = assertInstanceOf(PackChannel.Request.class, PackChannel.read(request, List.of(KEY), now));
+        assertNull(transfers.onMessage("lobby", announce, config.maxPackBytes()));
+        transfers.onMessage("lobby", PackChannel.chunk(KEY, decoded.nonce(), 0, 1, bytes, bytes.length), config.maxPackBytes());
+        platform.runAsync();
+        assertArrayEquals(bytes, Files.readAllBytes(store.pack("lobby").orElseThrow().path()));
+    }
+
+    @Test
+    void statementReadinessRequiresEnabledAndSettledRealRuntime() {
+        assertFalse(ProxyCore.statementReady(false, false, false));
+        assertFalse(ProxyCore.statementReady(false, true, true));
+        assertTrue(ProxyCore.statementReady(true, false, false));
+        assertFalse(ProxyCore.statementReady(true, true, false));
+        assertTrue(ProxyCore.statementReady(true, true, true));
     }
 
     @Test

@@ -93,6 +93,14 @@ public final class PackChannel {
             return new Key(hmac(secret.strip().getBytes(StandardCharsets.UTF_8), KEY_LABEL));
         }
 
+        @Override public boolean equals(Object other) {
+            return other instanceof Key that && MessageDigest.isEqual(key, that.key);
+        }
+
+        @Override public int hashCode() {
+            return Arrays.hashCode(key);
+        }
+
         byte[] mac(byte[] data, int length) {
             try {
                 Mac mac = Mac.getInstance("HmacSHA256");
@@ -221,17 +229,21 @@ public final class PackChannel {
     }
 
     /**
-     * Verifies and decodes one message with any of the keys (a backend may accept several BungeeGuard
-     * tokens); returns null for anything malformed, unsigned, of another version or too old.
+     * Returns the first key that authenticates the message header and MAC, or null if none does.
      */
-    public static Object read(byte[] message, List<Key> keys, long now) {
+    public static Key signer(byte[] message, List<Key> keys) {
         if (message == null || message.length < MAGIC.length + 2 + MAC_BYTES || message.length > MAX_MESSAGE) return null;
         if (message[0] != MAGIC[0] || message[1] != MAGIC[1] || message[2] != VERSION) return null;
         int body = message.length - MAC_BYTES;
         byte[] tag = Arrays.copyOfRange(message, body, message.length);
-        boolean valid = false;
-        for (Key key : keys) valid |= MessageDigest.isEqual(key.mac(message, body), tag);
-        if (!valid) return null;
+        for (Key key : keys) if (MessageDigest.isEqual(key.mac(message, body), tag)) return key;
+        return null;
+    }
+
+    /** Verifies and decodes a message, returning null when it is invalid or expired. */
+    public static Object read(byte[] message, List<Key> keys, long now) {
+        if (signer(message, keys) == null) return null;
+        int body = message.length - MAC_BYTES;
         ByteBuffer in = ByteBuffer.wrap(message, 4, body - 4);
         try {
             return switch (message[3]) {

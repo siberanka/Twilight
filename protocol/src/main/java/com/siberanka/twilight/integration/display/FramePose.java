@@ -2,9 +2,10 @@
 package com.siberanka.twilight.integration.display;
 
 /**
- * Java's ItemFrameRenderer pose of an invisible frame's item, as an item display transformation (translation,
+ * Java's ItemFrameRenderer pose of a frame's item, as an item display transformation (translation,
  * scale, left and right rotation) relative to the frame entity: move by the facing times 0.46875, turn to face that
- * way, move half a block out, turn by eighths, halve; the right half turn undoes the item display's own.
+ * way, move out (0.4375 for a visible frame, half a block for an invisible one), turn by eighths, halve; the right
+ * half turn undoes the item display's own.
  */
 final class FramePose {
     private FramePose() {}
@@ -15,11 +16,16 @@ final class FramePose {
      * @param turns the frame's item rotation in eighths of a turn
      */
     static float[] pose(int[] step, float yRot, int turns) {
+        return pose(step, yRot, turns, true);
+    }
+
+    /** As above, for an invisible frame (moves 0.5 out) or a visible one (moves 0.4375 out). */
+    static float[] pose(int[] step, float yRot, int turns, boolean invisible) {
         boolean horizontal = step[1] == 0;
         float xRot = horizontal ? 0 : -90 * step[1];
         float yTurn = horizontal ? 180 - yRot : 180;
         double[] frame = multiply(axis(1, 0, 0, xRot), axis(0, 1, 0, yTurn));
-        double[] out = rotate(frame, 0, 0, 0.5);
+        double[] out = rotate(frame, 0, 0, invisible ? 0.5 : 0.4375);
         double[] left = multiply(frame, axis(0, 0, 1, Math.floorMod(turns, 8) * 45f));
         return new float[]{
                 (float) (step[0] * 0.46875 + out[0]), (float) (step[1] * 0.46875 + out[1]), (float) (step[2] * 0.46875 + out[2]),

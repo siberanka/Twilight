@@ -16,3 +16,23 @@ This summary does not change the license; the full terms are in LICENSE. Any oth
 written license from siberanka: https://github.com/siberanka or https://gitlab.com/siberanka.
 
 Names of other projects and products belong to their owners and only name compatibility targets.
+
+Contributors
+
+Features in this release build on work by Karlo_W (https://github.com/engrkarlo), contributed through
+https://github.com/engrkarlo/Twilight (pull request #1), reimplemented and extended by siberanka. These
+areas include datapack discovery and static analysis, multipart blocks, mob textures and variants,
+biome ambience and overrides, held weapons, weapon animations and trident projectiles, animated
+equipment, wearable rigs, provider wearables, offhand cosmetics, emissive items, texture deduplication, the
+animated-frame cap, placed furniture and horse armour slots.
+
+Third-party material
+
+Twilight contains no files made by Mojang. Some features, named in config.yml, download files made by Mojang
+(from Mojang's bedrock-samples repository and the Minecraft Java client assets) on the server that runs
+Twilight, and use parts of them in the Bedrock resource pack that this server builds for its players.
+`generation.download-vanilla-assets` is on by default and fetches only the vanilla files the server's own
+packs reference; the other such features are off by default. Those files are (c) Mojang AB and remain subject to
+the Minecraft End User License Agreement (https://www.minecraft.net/eula) and Mojang's usage guidelines. The
+server owner who runs these features is responsible for their use. Twilight is not an official Minecraft
+product and is not approved by or associated with Mojang or Microsoft.

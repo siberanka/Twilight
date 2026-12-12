@@ -13,16 +13,15 @@ import com.google.gson.JsonParser;
 import com.siberanka.twilight.config.TwilightConfig;
 import com.siberanka.twilight.source.ContentSource;
 import com.siberanka.twilight.source.CustomItemDescriptor;
+import com.siberanka.twilight.source.DatapackLootEvaluator;
 import com.siberanka.twilight.source.ResourceIndex;
 import com.siberanka.twilight.text.TextLayoutTable;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -146,7 +145,65 @@ public final class BedrockPackCompiler {
         this.playerSkins = skins == null ? Set.of() : new java.util.LinkedHashSet<>(skins);
         return this;
     }
+    public enum ExperimentalFeature {
+        DATAPACK_DISCOVERY, MULTIPART_BLOCKS, BIOME_AMBIENCE, VANILLA_BIOME_OVERRIDES,
+        ITEM_DISPLAY_CONTEXTS, HELD_WEAPONS, PLAYER_WEAPON_ANIMATIONS, TRIDENT_PROJECTILES,
+        ANIMATED_EQUIPMENT, WEARABLE_RIGS, PROVIDER_WEARABLES, OFFHAND_COSMETICS, EMISSIVE_ITEMS,
+        PACK_TEXTURE_DEDUPLICATION, PLACED_FURNITURE, HORSE_ARMOR_SLOTS, FISHING_ROD_BUTTONS, NATIVE_PARTICLES,
+        DATAPACK_STATIC_ANALYSIS, DYNAMIC_COMPOSITE_ITEMS, ANIMATION_SAMPLING;
+
+        /** Switches kept in source but not in this release; the release process fills this set. */
+        public static final Set<ExperimentalFeature> NOT_IN_RELEASE =
+                java.util.Collections.unmodifiableSet(java.util.EnumSet.of(NATIVE_PARTICLES, FISHING_ROD_BUTTONS));
+
+        /** Returns whether a configured switch is included in the release. */
+        public static boolean active(ExperimentalFeature feature, boolean configured, Set<ExperimentalFeature> withheld) {
+            return configured && !withheld.contains(feature);
+        }
+
+        /** Returns the configuration key for this switch. */
+        public String configKey() {
+            return "generation." + name().toLowerCase(Locale.ROOT).replace('_', '-');
+        }
+    }
+
+    private Set<ExperimentalFeature> experimental = Set.of();
+
+    public BedrockPackCompiler withExperimentalFeatures(Set<ExperimentalFeature> features) {
+        experimental = Set.copyOf(features);
+        return this;
+    }
+
+    private boolean vanillaItemNames;
+
+    /** Mappings name items after their base item (a Bedrock vanilla key, else the Java en_us name). */
+    public BedrockPackCompiler withVanillaItemNames(boolean enabled) {
+        vanillaItemNames = enabled;
+        return this;
+    }
+
+    private boolean enabled(ExperimentalFeature feature) {
+        return experimental.contains(feature);
+    }
+
+    static boolean writesPlayerPatch(boolean playerWeaponAnimations, boolean offhandCosmetics, boolean anyVisibleOffhand) {
+        return playerWeaponAnimations || (offhandCosmetics && anyVisibleOffhand);
+    }
+
     private SkinCache skins;
+    private boolean discoverDatapackHeads;
+    private boolean entityTextures;
+    private boolean entityTextureVariants;
+    public BedrockPackCompiler withEntityTextures(boolean enabled, boolean variants) {
+        entityTextures = enabled; entityTextureVariants = variants; return this;
+    }
+    private int datapackHeadLimit;
+
+    /** Additional static loot skulls, beyond active/configured and literal entity skulls. */
+    public BedrockPackCompiler withDatapackHeadLimit(int limit) {
+        datapackHeadLimit = Math.clamp(limit, 0, com.siberanka.twilight.geyser.CustomSkulls.MAX);
+        return this;
+    }
 
     /**
      * The player heads the server shows ({@code PlayerHeads}): their skins (hashes) and user names go into the pack
@@ -158,10 +215,22 @@ public final class BedrockPackCompiler {
         this.headSkins = skins == null ? Set.of() : new java.util.TreeSet<>(skins);
         this.headNames = names == null ? Set.of() : new java.util.TreeSet<>(names);
         this.skins = skinCache == null ? null : new SkinCache(skinCache, download);
+        this.discoverDatapackHeads = download;
         return this;
     }
     private boolean pocketJavaLayout = true;
     private boolean customBlocks = true;
+    private Map<String, CustomItemDescriptor.Equipment> baseEquipment = Map.of();
+
+    /**
+     * What each base item is worn as when it is armour (item id to slot and equipment asset). A resource pack item that
+     * no provider registers has no live item to read its worn look from, so it keeps its base item's, as on Java.
+     */
+    public BedrockPackCompiler withBaseEquipment(Map<String, CustomItemDescriptor.Equipment> equipment) {
+        this.baseEquipment = equipment == null ? Map.of() : Map.copyOf(equipment);
+        return this;
+    }
+
     private Map<String, Integer> blockLights = Map.of();
 
     /** Light levels of custom block states (Java state string to 1..15) that Bedrock's custom blocks emit. */
@@ -185,6 +254,12 @@ public final class BedrockPackCompiler {
         return this;
     }
     private int maxGlyphCell = 512;
+    private int maxAnimatedFrame = 0;
+    /** 0 preserves source resolution. The optional limit applies only to animated model atlases. */
+    public BedrockPackCompiler withMaxAnimatedFrame(int pixels) {
+        maxAnimatedFrame = pixels == 0 ? 0 : Math.clamp(pixels, 64, 2048);
+        return this;
+    }
 
     /** {@code ui.max-glyph-cell}: the largest glyph cell (512, 256, 128 or 64 pixels). */
     public BedrockPackCompiler withMaxGlyphCell(int size) {
@@ -210,31 +285,145 @@ public final class BedrockPackCompiler {
     private BuildResult build(ResourceIndex resources, List<CustomItemDescriptor> liveItems,
                               VanillaAssetCache vanillaAssets) throws IOException {
         TextureAnimation.MODE.set(TextureAnimation.Mode.of(config.animatedTextures()));
-        List<ItemCandidate> candidates = new ItemCandidateCollector(resources).collect(liveItems);
+        TextureAnimation.SAMPLING.set(enabled(ExperimentalFeature.ANIMATION_SAMPLING));
+        TextureSet.MAX_ANIMATED_FRAME.set(maxAnimatedFrame);
+        TextureSet.DEDUPLICATE.set(enabled(ExperimentalFeature.PACK_TEXTURE_DEDUPLICATION));
+        try {
+            return compile(resources, liveItems, vanillaAssets);
+        } finally {
+            TextureAnimation.MODE.remove();
+            TextureAnimation.SAMPLING.remove();
+            TextureSet.MAX_ANIMATED_FRAME.remove();
+            TextureSet.DEDUPLICATE.remove();
+            TextureSet.MISSING_FILES.remove();
+            TextureSet.ANIMATION_NOTES.remove();
+            TextureSet.SKINS.remove();
+        }
+    }
+
+    private BuildResult compile(ResourceIndex resources, List<CustomItemDescriptor> liveItems,
+                                VanillaAssetCache vanillaAssets) throws IOException {
+        boolean staticAnalysis = enabled(ExperimentalFeature.DATAPACK_DISCOVERY)
+                && enabled(ExperimentalFeature.DATAPACK_STATIC_ANALYSIS);
+        int dataPackFormat = 0;
+        if (staticAnalysis && vanillaAssets != null) {
+            try {
+                dataPackFormat = vanillaAssets.packFormat(ContentSource.Kind.DATAPACK).major();
+            } catch (Exception ignored) {
+                dataPackFormat = 0;
+            }
+        }
+        var datapack = enabled(ExperimentalFeature.DATAPACK_DISCOVERY)
+                ? com.siberanka.twilight.source.DatapackItemCollector.collect(resources, staticAnalysis, dataPackFormat)
+                : com.siberanka.twilight.source.DatapackItemCollector.Result.EMPTY;
+        Set<String> displayedItems = this.displayedItems;
+        Set<String> displayedOwn = this.displayedOwn;
+        Set<String> headSkins = this.headSkins;
+        Set<String> cachedDatapackDisplays = new java.util.HashSet<>();
+        boolean heldWeapons = enabled(ExperimentalFeature.HELD_WEAPONS);
+        boolean offhand = enabled(ExperimentalFeature.OFFHAND_COSMETICS);
+        boolean emissive = enabled(ExperimentalFeature.EMISSIVE_ITEMS);
+        Set<String> foreignSelectors = new java.util.TreeSet<>();
+        for (CustomItemDescriptor item : liveItems) {
+            item.itemModel().ifPresent(model -> foreignSelectors.add(item.baseItem() + "|" + model));
+        }
+        List<CustomItemDescriptor> combined = new ArrayList<>(liveItems);
+        combined.addAll(datapack.items());
+        liveItems = combined;
+        if (displayedItems != null) {
+            Set<String> merged = new java.util.TreeSet<>(displayedItems);
+            merged.addAll(datapack.displayModels());
+            displayedItems = merged;
+        }
+        if (discoverDatapackHeads && enabled(ExperimentalFeature.DATAPACK_DISCOVERY)) {
+            Set<String> merged = new java.util.LinkedHashSet<>(new java.util.TreeSet<>(headSkins));
+            merged.addAll(new java.util.TreeSet<>(datapack.entityHeads()));
+            datapack.heads().stream().sorted().filter(hash -> !merged.contains(hash))
+                    .limit(datapackHeadLimit).forEach(merged::add);
+            headSkins = merged;
+            // Precompile skull display variants; actual transforms remain runtime-driven.
+            Set<String> own = new java.util.TreeSet<>(displayedOwn);
+            for (String hash : datapack.displayHeads().stream().sorted().limit(256).toList()) {
+                if (own.add("head=" + hash)) cachedDatapackDisplays.add(hash);
+            }
+            displayedOwn = own;
+        }
+        ItemCandidateCollector collector = new ItemCandidateCollector(resources, heldWeapons, enabled(ExperimentalFeature.DYNAMIC_COMPOSITE_ITEMS));
+        List<ItemCandidate> candidates = collector.collect(liveItems);
         JavaModelResolver resolver = new JavaModelResolver(resources, vanillaAssets);
+        JavaItemDefinitionResolver contextResolver = new JavaItemDefinitionResolver(resources, enabled(ExperimentalFeature.DYNAMIC_COMPOSITE_ITEMS));
         VanillaItemReference vanillaItems = new VanillaItemReference(resources, vanillaAssets);
         Map<String, byte[]> packFiles = new LinkedHashMap<>();
         JsonObject textureData = new JsonObject();
         JsonObject mappedItems = new JsonObject();
         List<String> problems = new ArrayList<>();
-        List<String> notices = new ArrayList<>();
-        DisplayEntityResources displays = new DisplayEntityResources();
+        List<String> notices = new ArrayList<>(datapack.notices());
+        problems.addAll(collector.problems());
+        notices.addAll(collector.notices());
+        for (String entry : resources.metadataProblems()) {
+            String message = "Skipped source with invalid pack metadata: " + entry;
+            if (config.strict()) problems.add(message);
+            else notices.add(message);
+        }
+        for (String message : resources.skippedSources()) {
+            if (config.strict()) problems.add(message);
+            else notices.add(message);
+        }
+        DisplayEntityResources displays = new DisplayEntityResources(enabled(ExperimentalFeature.PLACED_FURNITURE));
         DisplayModels displayModels = new DisplayModels(resources, vanillaAssets, resolver);
-        int converted = 0, threeDimensional = 0, displayOnly = 0;
+        // Precompile actual placed furniture model IDs before ordinary item
+        // displays consume the bounded animation budget.
+        Set<String> claimedModels = new java.util.TreeSet<>();
+        int furnitureModels = itemDisplays && enabled(ExperimentalFeature.PLACED_FURNITURE) ? displayModels.addFurniture(displays, notices, claimedModels) : 0;
+        Set<String> visibleOffhand = new java.util.TreeSet<>();
+        int converted = 0, threeDimensional = 0, displayOnly = 0, offhandCosmetics = 0;
         // Java item model -> Bedrock item: an item drawn with a custom block's model places that block.
         Map<String, String> itemModels = new LinkedHashMap<>();
 
         Map<String, CustomItemDescriptor.Equipment> worn = equipmentBySelector(liveItems);
+        Set<String> liveSelectors = liveSelectors(liveItems);
+        ProviderWearables providerWearables = enabled(ExperimentalFeature.PROVIDER_WEARABLES)
+                ? new ProviderWearables(resources) : null;
         Set<String> emitted = new HashSet<>();
         // Wings texture path -> the elytra items that wear it (items Geyser sends to Bedrock as the vanilla elytra).
         Map<String, List<String>> gliderWings = new java.util.TreeMap<>();
+        Map<String, EquipmentAnimation.Frames> wingAnimations = new java.util.TreeMap<>();
+        TridentProjectiles projectiles = new TridentProjectiles();
         for (ItemCandidate candidate : candidates) {
             TextureSet.MISSING_FILES.get().clear();
             flushAnimationNotes(notices);
             try {
                 // A custom selector may show a vanilla model (menu buttons often use a barrier).
-                boolean customSelector = candidate.customModelData().isPresent() || !candidate.predicates().isEmpty();
+                boolean customSelector = candidate.customModelData().isPresent() || !candidate.predicates().isEmpty()
+                        || ((heldWeapons || enabled(ExperimentalFeature.ITEM_DISPLAY_CONTEXTS)
+                        || enabled(ExperimentalFeature.DATAPACK_DISCOVERY) || enabled(ExperimentalFeature.TRIDENT_PROJECTILES))
+                        && !candidate.mappingModel().startsWith("minecraft:"));
                 ResolvedJavaModel model = resolver.resolveAll(candidate.visualModels(), customSelector);
+                ResolvedJavaModel authoredIcon = model;
+                ResolvedJavaModel authoredDisplay = model;
+                List<String> heldModels = candidate.visualModels();
+                if (enabled(ExperimentalFeature.ITEM_DISPLAY_CONTEXTS)
+                        && candidate.customModelData().isEmpty() && candidate.predicates().isEmpty()) {
+                    List<String> gui = contextResolver.contextModels(candidate.mappingModel(), "gui");
+                    List<String> held = contextResolver.contextModels(candidate.mappingModel(), "firstperson_righthand");
+                    List<String> fixed = contextResolver.contextModels(candidate.mappingModel(), "fixed");
+                    if (!gui.isEmpty() && !gui.equals(candidate.visualModels())) authoredIcon = resolver.resolveAll(gui, customSelector);
+                    if (!fixed.isEmpty() && !fixed.equals(candidate.visualModels())) authoredDisplay = resolver.resolveAll(fixed, customSelector);
+                    if (!held.isEmpty()) {
+                        heldModels = held;
+                        if (!held.equals(candidate.visualModels())) model = resolver.resolveAll(held, customSelector);
+                    }
+                }
+                OffhandChoice firstOffhand = OffhandChoice.DEFAULT, thirdOffhand = OffhandChoice.DEFAULT;
+                if (offhand && candidate.customModelData().isEmpty() && candidate.predicates().isEmpty()
+                        && candidate.nativeStateModels().isEmpty()) {
+                    firstOffhand = offhandChoice(contextResolver, resolver, candidate, heldModels,
+                            "firstperson_lefthand", customSelector);
+                    thirdOffhand = offhandChoice(contextResolver, resolver, candidate, heldModels,
+                            "thirdperson_lefthand", customSelector);
+                }
+                boolean separateIcon = authoredIcon != model;
+                boolean separateDisplay = authoredDisplay != model;
                 if (!model.isThreeDimensional() && flatLayers(model).isEmpty()
                         && candidate.nativeStateModels().isEmpty()) {
                     // No elements and no layers: Java draws it with a special renderer (player skin heads,
@@ -271,35 +460,81 @@ public final class BedrockPackCompiler {
                 String iconKey = "twilight." + safe;
                 List<String> layers = flatLayers(model);
                 NativeWeapon nativeWeapon = nativeWeapon(candidate, model, resolver, resources, vanillaItems, vanillaAssets);
-                DynamicWeapon dynamicWeapon = nativeWeapon == null ? dynamicWeapon(candidate, resolver) : null;
+                DynamicWeapon dynamicWeapon = nativeWeapon == null ? dynamicWeapon(candidate, resolver, displayModels, heldWeapons) : null;
                 // Bedrock draws a plain flat item from its icon, which cannot animate: an animated one is drawn by
                 // an attachable, whose texture can (its icon keeps the first frame).
                 boolean animatedFlat = !model.isThreeDimensional() && nativeWeapon == null && dynamicWeapon == null
                         && TextureSet.anyAnimated(resources, layers, vanillaAssets);
+                ResolvedJavaModel inventoryModel = model;
+                if (heldWeapons && nativeWeapon == null && dynamicWeapon == null && customSelector
+                        && (model.handheld() || weaponType(candidate.baseItem()) != null
+                            || candidate.baseItem().equals("minecraft:fishing_rod")
+                            || requiresCustomFlat(candidate, model, vanillaItems))
+                        && !model.isThreeDimensional()) {
+                    model = weaponGeometry(model, displayModels);
+                }
                 boolean customFlat = !model.isThreeDimensional() && nativeWeapon == null &&
-                        (animatedFlat || requiresCustomFlat(candidate, model, vanillaItems));
+                        (animatedFlat || requiresCustomFlat(candidate, model, vanillaItems)
+                                 || firstOffhand.explicit() || thirdOffhand.explicit());
                 byte[] icon;
                 if (dynamicWeapon != null) {
                     Set<String> stateTextures = new LinkedHashSet<>();
                     for (ResolvedJavaModel state : dynamicWeapon.states()) stateTextures.addAll(usedTextures(state));
                     TextureSet atlas = TextureSet.atlas(resources, List.copyOf(stateTextures), vanillaAssets);
                     packFiles.put(texturePath + ".png", atlas.png());
-                    icon = TextureSet.png(GuiIconRenderer.render(model, atlas, geometryElements(model)));
+                    icon = heldWeapons && !model.isThreeDimensional()
+                            ? TextureSet.png(TextureSet.layeredIcon(resources, layers, vanillaAssets))
+                            : TextureSet.png(GuiIconRenderer.render(model, atlas, geometryElements(model)));
                     packFiles.put("textures/twilight/" + safe + "_icon.png", icon);
+                    boolean nativeTrident = dynamicWeapon.type().equals("trident")
+                            && NativeWeaponRig.tridentCompatible(dynamicWeapon.states());
                     for (int state = 0; state < dynamicWeapon.states().size(); state++) {
                         String stateSafe = safe + "_state_" + state;
                         ResolvedJavaModel stateModel = dynamicWeapon.states().get(state);
                         GeometryBounds bounds = geometryBounds(stateModel);
-                        packFiles.put("models/entity/geometry." + stateSafe + ".geo.json",
-                                jsonBytes(geometry(stateSafe, stateModel, atlas, bounds)));
+                        JsonObject stateGeometry = geometry(stateSafe, stateModel, atlas, bounds);
+                        if (nativeTrident) NativeWeaponRig.tridentGeometry(stateGeometry);
+                        packFiles.put("models/entity/geometry." + stateSafe + ".geo.json", jsonBytes(stateGeometry));
                         packFiles.put("animations/" + stateSafe + ".animation.json",
-                                jsonBytes(animations(stateSafe, stateModel, false)));
+                                jsonBytes(dynamicWeapon.type().equals("trident") && state > 0
+                                        ? tridentUseAnimations(stateSafe, dynamicWeapon.states().getFirst(), stateModel, offhand)
+                                        : animations(stateSafe, stateModel, false, heldWeapons ? drawKind(candidate.baseItem()) : null, offhand)));
                     }
-                    packFiles.put("render_controllers/" + safe + ".render_controllers.json",
-                            jsonBytes(dynamicRenderController(safe, dynamicWeapon.states().size())));
-                    packFiles.put("attachables/" + safe + ".json",
-                            jsonBytes(dynamicWeaponAttachable(identifier, safe, texturePath, dynamicWeapon.type(),
-                                    dynamicWeapon.states().size())));
+                    JsonObject weaponAttachable = nativeTrident
+                            ? NativeWeaponRig.trident(identifier, "geometry.twilight." + safe + "_state_0", texturePath)
+                            : dynamicWeaponAttachable(identifier, safe, texturePath, dynamicWeapon.type(), dynamicWeapon.states().size(), heldWeapons);
+                    JsonObject weaponController = dynamicRenderController(safe, dynamicWeapon.states().size());
+                    if (nativeTrident) {
+                        TextureAnimation.Plan motion = entityPlan(atlas, candidate.mappingModel(), notices);
+                        if (motion != null) animateAttachable(weaponAttachable,safe,
+                                writeFrames(packFiles,texturePath,atlas,motion),motion,packFiles);
+                    } else {
+                        TextureAnimation.Plan motion = heldWeapons ? entityPlan(atlas, candidate.mappingModel(), notices) : null;
+                        if (motion != null) {
+                            List<String> framePaths = writeFrames(packFiles, texturePath, atlas, motion);
+                            animateDynamicWeapon(weaponAttachable, weaponController, safe, framePaths, motion);
+                        }
+                        packFiles.put("render_controllers/" + safe + ".render_controllers.json", jsonBytes(weaponController));
+                    }
+                    if (emissive) {
+                        EmissiveLayers.unsupported(resources, stateTextures, candidate.mappingModel(), notices);
+                    }
+                    packFiles.put("attachables/" + safe + ".json", jsonBytes(weaponAttachable));
+                    // Runtime weapon states are for hands. Frames, dropped items and
+                    // item displays still need the resting model under the same item identifier.
+                    ResolvedJavaModel resting = separateDisplay ? authoredDisplay : dynamicWeapon.states().getFirst();
+                    if (itemDisplays && heldWeapons && (resting.isThreeDimensional()
+                            ? displayed(candidate, displayedItems) : displayedFlat(candidate, displayedItems))) {
+                        if (resting.isThreeDimensional()) {
+                            TextureSet restingAtlas = separateDisplay
+                                    ? TextureSet.atlas(resources, List.copyOf(usedTextures(resting)), vanillaAssets) : atlas;
+                            displays.add(identifier, geometry(safe, resting, restingAtlas, geometryBounds(resting)), restingAtlas.png(),
+                                    resting.renderParts().stream().map(ResolvedJavaModel::display).toList(),
+                                    oneSided(resting), restingAtlas.animation());
+                        } else {
+                            flatDisplay(displayModels, identifier, resting, displays, candidate, notices);
+                        }
+                    }
                     if (dynamicWeapon.states().stream().anyMatch(ResolvedJavaModel::isThreeDimensional)) threeDimensional++;
                 } else if (model.isThreeDimensional() || customFlat) {
                     Set<String> usedTextures = usedTextures(model);
@@ -310,24 +545,78 @@ public final class BedrockPackCompiler {
                     TextureSet atlas = TextureSet.atlas(resources, List.copyOf(usedTextures), vanillaAssets);
                     GeometryBounds bounds = geometryBounds(model);
                     packFiles.put(texturePath + ".png", atlas.png());
-                    icon = animatedFlat && !requiresCustomFlat(candidate, model, vanillaItems)
+                    icon = (model != inventoryModel || animatedFlat && !requiresCustomFlat(candidate, model, vanillaItems))
                             ? TextureSet.png(TextureSet.layeredIcon(resources, layers, vanillaAssets))
                             : TextureSet.png(GuiIconRenderer.render(model, atlas, geometryElements(model)));
                     packFiles.put("textures/twilight/" + safe + "_icon.png", icon);
                     TextureAnimation.Plan motion = entityPlan(atlas, candidate.baseItem() + " -> " + candidate.visualModels(), notices);
                     List<String> statePaths = motion == null ? null : writeFrames(packFiles, texturePath, atlas, motion);
                     JsonObject itemGeometry = geometry(safe, model, atlas, bounds);
+                    boolean offhandCosmetic = offhand && (firstOffhand.hidden() || hiddenOffhand(
+                            firstOffhand.model() == null ? model : firstOffhand.model(), "firstperson_lefthand"))
+                            && !(thirdOffhand.hidden() || hiddenOffhand(
+                            thirdOffhand.model() == null ? model : thirdOffhand.model(), "thirdperson_lefthand"));
+                    if (offhandCosmetic) expandOffhandBounds(itemGeometry, model, bounds);
                     // Bows and crossbows (pull and charge states) keep their measured mapping.
                     boolean tall = !candidate.baseItem().equals("minecraft:bow") && !candidate.baseItem().equals("minecraft:crossbow")
-                            && candidate.nativeStateModels().isEmpty() && tallCorrection(model) != null;
+                            && candidate.nativeStateModels().isEmpty()
+                            && (!heldWeapons || (!NativeWeaponRig.spear(candidate.baseItem())
+                            && !candidate.baseItem().equals("minecraft:trident"))) && tallCorrection(model) != null;
                     if (tall) addViewBone(itemGeometry);
                     packFiles.put("models/entity/geometry." + safe + ".geo.json", jsonBytes(itemGeometry));
                     packFiles.put("animations/" + safe + ".animation.json",
-                            jsonBytes(animations(safe, model, tall, drawKind(candidate.baseItem()))));
-                    JsonObject itemAttachable = attachable(identifier, safe, texturePath, oneSided(model), drawKind(candidate.baseItem()));
+                            jsonBytes(animations(safe, model, tall, drawKind(candidate.baseItem()), offhand)));
+                    JsonObject itemAttachable = attachable(identifier, safe, texturePath, oneSided(model), drawKind(candidate.baseItem()), heldWeapons);
                     if (motion != null) animateAttachable(itemAttachable, safe, statePaths, motion, packFiles);
+                    if (heldWeapons && NativeWeaponRig.spear(candidate.baseItem()) && !inventoryModel.isThreeDimensional()
+                            && flatLayers(inventoryModel).size() == 1) {
+                        // Native spear geometry is a texture mesh with the vanilla grip orientation.
+                        // Use the separate authored in-hand sprite, not the GUI icon or packed atlas.
+                        String spearTexture = texturePath + "_spear";
+                        packFiles.put(spearTexture + ".png", TextureSet.png(TextureSet.frame(resources,
+                                flatLayers(inventoryModel).getFirst(), vanillaAssets)));
+                        itemAttachable = NativeWeaponRig.spear(identifier, spearTexture);
+                        var spriteMotion=TextureSet.animatedSprite(resources,flatLayers(inventoryModel).getFirst(),vanillaAssets);
+                        if(spriteMotion!=null) {
+                            var plan=TextureAnimation.plan(spriteMotion,false,TextureAnimation.MAX_ENTITY_STATES);
+                            if(plan!=null) animateAttachable(itemAttachable,safe,EquipmentAnimation.write(plan,packFiles).paths(),plan,packFiles);
+                        }
+                    } else if (heldWeapons && NativeWeaponRig.spear(candidate.baseItem()) && model.isThreeDimensional()) {
+                        // Keep the authored grip and use native spear state animations.
+                        // The texture-mesh idle offsets do not apply to these cubes.
+                        NativeWeaponRig.spearGeometry(itemGeometry);
+                        packFiles.put("models/entity/geometry." + safe + ".geo.json", jsonBytes(itemGeometry));
+                        JsonObject poses=authoredSpearPoses(safe,model);
+                        NativeWeaponRig.authoredSpear(itemAttachable,poses,safe);
+                        packFiles.put("animations/" + safe + ".animation.json",jsonBytes(poses));
+                    } else if (heldWeapons && candidate.baseItem().equals("minecraft:trident") && model.isThreeDimensional() && model.parts().isEmpty()) {
+                        // A former sword model now configured as a trident may have no throwing override.
+                        NativeWeaponRig.tridentGeometry(itemGeometry);
+                        packFiles.put("models/entity/geometry." + safe + ".geo.json", jsonBytes(itemGeometry));
+                        itemAttachable=NativeWeaponRig.trident(identifier,"geometry.twilight."+safe,texturePath);
+                        if(motion!=null)animateAttachable(itemAttachable,safe,statePaths,motion,packFiles);
+                    } else {
+                        // Java offhand cosmetics remain actual held items, not extra entities or elytras.
+                        if (offhand) applyOffhandContexts(resources, vanillaAssets, safe, model, firstOffhand, thirdOffhand,
+                                itemAttachable, packFiles, notices);
+                        if (offhandCosmetic) offhandCosmetics++;
+                        // Emissive companion masks share the base atlas's UV layout and perspective.
+                        if (emissive) try {
+                            EmissiveLayers.apply(resources, vanillaAssets, safe, atlas, usedTextures,
+                                    itemAttachable, packFiles, notices);
+                        } catch (IOException | RuntimeException unsupported) {
+                            notices.add(candidate.mappingModel()+": emissive mask unavailable: "+unsupported.getMessage());
+                        }
+                    }
                     packFiles.put("attachables/" + safe + ".json", jsonBytes(itemAttachable));
-                    if (itemDisplays && model.isThreeDimensional() && displayed(candidate, displayedItems)) {
+                    if (itemDisplays && separateDisplay && displayed(candidate, displayedItems)) {
+                        if (authoredDisplay.isThreeDimensional()) {
+                            TextureSet displayAtlas = TextureSet.atlas(resources, List.copyOf(usedTextures(authoredDisplay)), vanillaAssets);
+                            displays.add(identifier, geometry(safe, authoredDisplay, displayAtlas, geometryBounds(authoredDisplay)), displayAtlas.png(),
+                                    authoredDisplay.renderParts().stream().map(ResolvedJavaModel::display).toList(),
+                                    oneSided(authoredDisplay), displayAtlas.animation());
+                        } else flatDisplay(displayModels, identifier, authoredDisplay, displays, candidate, notices);
+                    } else if (itemDisplays && model.isThreeDimensional() && displayed(candidate, displayedItems)) {
                         displays.add(identifier, geometry(safe, model, atlas, bounds), packFiles.get(texturePath + ".png"),
                                 model.renderParts().stream().map(ResolvedJavaModel::display).toList(), oneSided(model),
                                 atlas.animation());
@@ -353,19 +642,65 @@ public final class BedrockPackCompiler {
                     }
                 }
 
+                if (separateIcon) {
+                    if (authoredIcon.isThreeDimensional()) {
+                        TextureSet guiAtlas = TextureSet.atlas(resources, List.copyOf(usedTextures(authoredIcon)), vanillaAssets);
+                        icon = TextureSet.png(GuiIconRenderer.render(authoredIcon, guiAtlas, geometryElements(authoredIcon)));
+                    } else if (!flatLayers(authoredIcon).isEmpty()) {
+                        icon = TextureSet.png(TextureSet.layeredIcon(resources, flatLayers(authoredIcon), vanillaAssets));
+                    }
+                    packFiles.put(model.isThreeDimensional() || customFlat || dynamicWeapon != null
+                            ? texturePath + "_icon.png" : texturePath + ".png", icon);
+                }
                 JsonObject iconEntry = new JsonObject();
                 iconEntry.addProperty("textures", model.isThreeDimensional() || customFlat || dynamicWeapon != null
                         ? "textures/twilight/" + safe + "_icon" : texturePath);
                 textureData.add(iconKey, iconEntry);
                 CustomItemDescriptor.Equipment equipment = worn.get(selectorKey(candidate));
-                addMapping(mappedItems, candidate, identifier, iconKey, model.handheld(), equipment);
-                if (equipment != null && equipment.assetId().isPresent()) {
-                    wear(resources, vanillaAssets, candidate, identifier, safe, equipment, packFiles, notices, gliderWings);
+                if (equipment == null && "legacy-pack".equals(candidate.source())
+                        && !liveSelectors.contains(selectorKey(candidate))) {
+                    // Only the pack describes this item: it is worn as its base item is (null for a non-armour item).
+                    equipment = baseEquipment.get(candidate.baseItem());
                 }
-                if (model.isThreeDimensional() && candidate.visualModels().size() == 1) {
+                ProviderWearables.Match providerLook = providerWearables == null
+                        ? null : providerWearables.match(candidate, authoredIcon, equipment);
+                if (providerLook != null) equipment = providerLook.equipment();
+                boolean offhandVisible = offhand && packFiles.containsKey("attachables/" + safe + ".json")
+                        && !firstOffhand.hidden() && !hiddenOffhand(
+                            firstOffhand.model() == null ? model : firstOffhand.model(), "firstperson_lefthand");
+                String componentKey = candidate.baseItem() + "|" + candidate.mappingModel();
+                Map<String, DatapackLootEvaluator.Decision> decisions = candidate.customModelData().isPresent()
+                        ? Map.of() : datapack.components().getOrDefault(componentKey, Map.of());
+                if (!decisions.isEmpty() && foreignSelectors.contains(componentKey)) {
+                    componentNotice(notices, "datapack discovery: ambiguous " + componentKey + " live item");
+                    decisions = Map.of();
+                }
+                addMapping(mappedItems, candidate, identifier, iconKey, model.handheld(), equipment, offhandVisible,
+                        decisions, notices, vanillaAssets);
+                claimedModels.add(candidate.mappingModel());
+                if (offhandVisible) visibleOffhand.add(identifier);
+                if (providerLook != null && providerLook.sprite() != null) {
+                    wearProvider(resources, vanillaAssets, safe, identifier, equipment, providerLook.sprite(), packFiles, notices);
+                } else if (equipment != null && equipment.assetId().isPresent()) {
+                    wear(resources, vanillaAssets, candidate, identifier, safe, equipment, packFiles, notices, gliderWings, wingAnimations);
+                }
+                if (inventoryModel.isThreeDimensional() && candidate.visualModels().size() == 1) {
                     itemModels.putIfAbsent(JavaModelResolver.qualified(candidate.visualModels().getFirst(), "minecraft"), identifier);
                     // Providers often give the item another model file than the block, with the same shape and art.
-                    itemModels.putIfAbsent(CustomBlockCompiler.signature(resources, model), identifier);
+                    itemModels.putIfAbsent(CustomBlockCompiler.signature(resources, inventoryModel), identifier);
+                }
+                if (enabled(ExperimentalFeature.TRIDENT_PROJECTILES) && candidate.baseItem().equals("minecraft:trident") && customSelector && candidate.predicates().isEmpty()) {
+                    try {
+                        ResolvedJavaModel flight = dynamicWeapon != null ? dynamicWeapon.states().getFirst() : model;
+                        if (flight.isThreeDimensional()) {
+                            TextureSet flightAtlas = TextureSet.atlas(resources, List.copyOf(usedTextures(flight)), vanillaAssets);
+                            GeometryBounds flightBounds=geometryBounds(flight);
+                            projectiles.add(candidate, safe, geometry(safe + "_flight", flight, flightAtlas, flightBounds),
+                                    flightAtlas.png(),flightBounds.maxY());
+                        }
+                    } catch (IOException | RuntimeException unavailable) {
+                        notices.add("trident projectile " + candidate.mappingModel() + ": " + unavailable.getMessage());
+                    }
                 }
                 converted++;
                 if (!TextureSet.MISSING_FILES.get().isEmpty()) {
@@ -382,16 +717,18 @@ public final class BedrockPackCompiler {
         }
         TextureSet.MISSING_FILES.remove();
         flushAnimationNotes(notices);
-        if (elytraPerPlayer) perPlayerElytra(gliderWings, packFiles, notices);
-        else if (elytraOverride) overrideVanillaElytra(gliderWings, packFiles, notices);
+        if (elytraPerPlayer) perPlayerElytra(gliderWings, packFiles, notices, wingAnimations);
+        else if (elytraOverride) overrideVanillaElytra(gliderWings, packFiles, notices, wingAnimations);
 
+        int observedDisplayModels = itemDisplays && enabled(ExperimentalFeature.PLACED_FURNITURE) && displayedItems != null
+                ? displayModels.addObservedModels(displayedItems, claimedModels, displays, notices) : 0;
         if (itemDisplays) for (String key : new java.util.TreeSet<>(displayedOwn)) {
             try {
                 if (key.startsWith("item=")) displayModels.addItem(key.substring(5), displays, notices);
                 else if (key.startsWith("block=")) displayModels.addBlock(key, displays, notices);
                 else if (key.startsWith("head=") && skins != null) {
                     String skin = key.substring(5);
-                    var png = skins.skin(skin);
+                    var png = cachedDatapackDisplays.contains(skin) ? skins.skin(skin, false) : skins.skin(skin);
                     if (png.isPresent()) displayModels.addHead(skin, png.get(), displays);
                     else notices.add("display " + key + ": its skin could not be read from Mojang's texture server; "
                             + "the head shows nothing on Bedrock until a later build");
@@ -433,11 +770,24 @@ public final class BedrockPackCompiler {
         if (customBlocks) {
             try {
                 blocks = new CustomBlockCompiler(resources, resolver, vanillaAssets, config.vanillaOverride(), packFiles, notices)
-                        .withLights(blockLights).compile(itemModels);
+                        .withLights(blockLights).withMultipart(enabled(ExperimentalFeature.MULTIPART_BLOCKS)).compile(itemModels);
             } catch (IOException | RuntimeException failure) {
                 problems.add("custom blocks: " + failure.getMessage());
             }
         }
+        var bedrockReference = new BedrockReference(dataDirectory.resolve("cache/bedrock-reference"), config.downloadVanillaAssets());
+        projectiles.write(bedrockReference, packFiles, notices);
+        boolean weaponPoses = enabled(ExperimentalFeature.PLAYER_WEAPON_ANIMATIONS);
+        if (writesPlayerPatch(weaponPoses, offhand, !visibleOffhand.isEmpty())) {
+            PlayerWeaponAnimations.write(bedrockReference, mappedItems, visibleOffhand, weaponPoses, packFiles, notices);
+        }
+        var mobTextures = entityTextures ? new MobTextureCompiler(resources,bedrockReference,vanillaAssets,packFiles,notices).compile()
+                : new MobTextureCompiler.Result(0,List.of(),List.of());
+        var mobVariants = entityTextures && entityTextureVariants
+                ? new MobVariantCompiler(resources,bedrockReference,packFiles,notices).compile()
+                : new MobVariantCompiler.Result(0,0,0,0);
+        int nativeParticles = enabled(ExperimentalFeature.NATIVE_PARTICLES)
+                ? NativeParticleCompiler.compile(resources, bedrockReference, packFiles, notices) : 0;
         BitmapFontCompiler.Result fonts;
         // Text layout metrics serve every text surface; only chest titles also need the container layout.
         boolean textLayout = config.javaTextLayout();
@@ -466,9 +816,12 @@ public final class BedrockPackCompiler {
                 packFiles.put(com.siberanka.twilight.world.BiomeMatcher.PATH, jsonBytes(matcher.toJson()));
                 if (config.bedrockBiomeMatching()) {
                     var slots = com.siberanka.twilight.world.BiomeSlots.assign(
-                            CustomBiomes.read(resources, serverBiomes, matcher), matcher.vanilla().values(), currentBiomes);
+                            CustomBiomes.read(resources, serverBiomes, matcher, enabled(ExperimentalFeature.VANILLA_BIOME_OVERRIDES)), matcher.vanilla().values(), currentBiomes);
                     // Written even without slots: a Geyser on a proxy applies biome matching only to packs that carry it.
                     packFiles.putAll(slots.packFiles());
+                    if (enabled(ExperimentalFeature.BIOME_AMBIENCE))
+                        BiomeAmbience.compile(CustomBiomes.definitions(resources, serverBiomes,
+                                enabled(ExperimentalFeature.VANILLA_BIOME_OVERRIDES)), slots, packFiles, notices);
                 }
             } catch (IOException | RuntimeException failure) {
                 notices.add("vanilla biome appearances are unavailable; custom biomes keep Geyser's fallback: "
@@ -507,6 +860,9 @@ public final class BedrockPackCompiler {
             packFiles.put(JavaContainerUi.PATH, jsonBytes(JavaContainerUi.chestScreen(fonts.layout() != null,
                     layerSurfaces.contains(TextLayoutTable.CHEST_LAYERS), pocketJavaLayout)));
             packFiles.put(JavaContainerUi.COMMON_PATH, jsonBytes(JavaContainerUi.commonScreen()));
+            if (pocketJavaLayout) {
+                packFiles.put(JavaContainerUi.REDSTONE_PATH, jsonBytes(JavaContainerUi.redstoneScreen()));
+            }
         }
         if (layerSurfaces.contains(TextLayoutTable.BOSS_LAYERS)) {
             packFiles.put(JavaHudUi.PATH, jsonBytes(JavaHudUi.hudScreen(styledBars, barSprites)));
@@ -538,6 +894,9 @@ public final class BedrockPackCompiler {
         if (!config.modelsRender().equals("display")) {
             entityModels = addEntityModels(resources, packFiles, notices);
         }
+        SkullItemLanguage.add(packFiles);
+        PackTextureOptimizer.Stats textureStats = enabled(ExperimentalFeature.PACK_TEXTURE_DEDUPLICATION)
+                ? PackTextureOptimizer.optimize(packFiles) : null;
         minifyJson(packFiles);
         packFiles.put("manifest.json", jsonBytes(manifest(packFiles)));
         packFiles.put("README.txt", ("Generated by Twilight. Converted " + converted + " of " + candidates.size() +
@@ -545,14 +904,60 @@ public final class BedrockPackCompiler {
 
         Path staging = dataDirectory.resolve("build/.staging");
         Path current = dataDirectory.resolve("build/current");
+        com.siberanka.twilight.deploy.BuildPublication.recover(current);
         deleteTree(staging);
         Files.createDirectories(staging.resolve("custom_mappings"));
         Path pack = staging.resolve("pack.zip");
         writeZip(pack, packFiles);
         Files.write(staging.resolve("custom_mappings/geyser_item_mappings.json"), jsonBytes(mappings));
         JsonObject report = new JsonObject();
+        JsonObject longPaths = longPackPaths(packFiles.keySet());
+        report.add("long_pack_paths", longPaths);
+        int longPathCount = longPaths.get("count").getAsInt();
+        if (longPathCount > 0) {
+            notices.add(longPathCount + " pack file paths have 80 or more characters; Geyser warns about them and some Bedrock platforms may not load them (see long_pack_paths in build-report.json)");
+        }
+        if (textureStats != null) report.add("pack_texture_optimization", textureStats.json());
+        report.addProperty("animated_equipment_attachables", packFiles.keySet().stream()
+                .filter(p -> p.startsWith("render_controllers/") && p.endsWith("_equipment.json")).count());
+        report.addProperty("custom_wearable_rigs", packFiles.keySet().stream()
+                .filter(p -> p.startsWith("models/entity/wearable_")).count());
+        report.addProperty("native_particle_overrides",nativeParticles);
+        report.addProperty("entity_variant_mobs", mobVariants.mobs());
+        report.addProperty("entity_variant_rules", mobVariants.rules());
+        report.addProperty("entity_variant_skins", mobVariants.skins());
+        report.addProperty("unsupported_entity_variant_rules", mobVariants.unsupported());
+        report.addProperty("entity_texture_overrides", mobTextures.overrides());
+        report.add("entity_texture_files", GSON.toJsonTree(mobTextures.written()));
+        report.add("unsupported_entity_textures", GSON.toJsonTree(mobTextures.unsupported()));
+        report.addProperty("datapack_items", datapack.items().size());
+        report.addProperty("datapack_display_models", datapack.displayModels().size());
+        report.addProperty("datapack_heads", datapack.heads().size());
+        report.addProperty("datapack_entity_heads", datapack.entityHeads().size());
+        report.addProperty("datapack_head_limit", datapackHeadLimit);
+        report.addProperty("datapack_macro_block_mappings", datapack.macroBlockMappings());
+        report.addProperty("datapack_macro_display_mappings", datapack.macroDisplayMappings());
+        Set<String> selectors = new java.util.HashSet<>();
+        for (ItemCandidate item : candidates) selectors.add(item.mappingModel());
+        List<String> unmapped = new ArrayList<>();
+        for (String path : resources.pathsStartingWith("assets/")) {
+            String[] parts = path.split("/", 4);
+            if (parts.length != 4 || parts[1].equals("minecraft") || !parts[2].equals("items")
+                    || !parts[3].endsWith(".json") || parts[3].contains("._")) continue;
+            String model = parts[1] + ":" + parts[3].substring(0, parts[3].length() - 5);
+            if (!selectors.contains(model)) unmapped.add(model);
+        }
+        report.addProperty("unmapped_custom_item_definitions", unmapped.size());
+        report.add("unmapped_custom_item_models", GSON.toJsonTree(unmapped));
+        List<String> referencedUnmapped=unmapped.stream().filter(datapack.referencedModels()::contains).toList();
+        report.addProperty("unmapped_referenced_custom_models",referencedUnmapped.size());
+        report.add("unmapped_referenced_custom_model_ids",GSON.toJsonTree(referencedUnmapped));
         report.addProperty("candidates", candidates.size());
         report.addProperty("converted", converted);
+        report.addProperty("offhand_cosmetic_models", offhandCosmetics);
+        report.addProperty("placed_furniture_models", furnitureModels);
+        if (enabled(ExperimentalFeature.PLACED_FURNITURE)) report.addProperty("observed_display_models", observedDisplayModels);
+        report.addProperty("provider_worn_armour_textures", packFiles.keySet().stream().filter(p -> p.startsWith("textures/twilight/equipment/provider_")).count());
         report.addProperty("three_dimensional", threeDimensional);
         report.addProperty("custom_blocks", blocks.blocks());
         report.addProperty("block_items", blocks.items());
@@ -578,6 +983,9 @@ public final class BedrockPackCompiler {
         report.addProperty("language_strings", languages.strings());
         report.addProperty("vanilla_override", config.vanillaOverride());
         report.addProperty("animated_textures", config.animatedTextures());
+        report.addProperty("max_animated_texture_frame", maxAnimatedFrame);
+        report.addProperty("emissive_item_controllers",packFiles.keySet().stream()
+                .filter(p->p.startsWith("render_controllers/")&&p.endsWith("_em.json")).count());
         report.addProperty("models_render", config.modelsRender());
         if (entityModels != null) {
             JsonObject models = new JsonObject();
@@ -593,16 +1001,13 @@ public final class BedrockPackCompiler {
         }
         Files.write(staging.resolve("build-report.json"), jsonBytes(report));
         validate(pack, mappings, converted - displayOnly);
-        deleteTree(current.resolveSibling("previous"));
-        if (Files.exists(current)) Files.move(current, current.resolveSibling("previous"), StandardCopyOption.REPLACE_EXISTING);
-        Files.move(staging, current, StandardCopyOption.REPLACE_EXISTING);
-        deleteTree(current.resolveSibling("previous"));
-        TextureAnimation.MODE.remove();
+        com.siberanka.twilight.deploy.BuildPublication.publish(staging, current);
         return new BuildResult(current, candidates.size(), converted, threeDimensional, fonts.glyphs(), fonts.pages(),
                 fonts.vanillaFallbackTextures(),
                 fonts.namedFonts(), fonts.namedGlyphs(),
                 sounds.definitions(), sounds.files(), sounds.vanillaFallbackFiles(),
-                candidates.size() - converted, List.copyOf(problems), sha256(current.resolve("pack.zip")), modelRepairs);
+                candidates.size() - converted, List.copyOf(problems), sha256(current.resolve("pack.zip")), modelRepairs,
+                bedrockReference.incomplete());
     }
 
     /**
@@ -764,16 +1169,46 @@ public final class BedrockPackCompiler {
         return false;
     }
 
-    private static DynamicWeapon dynamicWeapon(ItemCandidate candidate, JavaModelResolver resolver) throws IOException {
-        if (!(candidate.baseItem().equals("minecraft:bow") || candidate.baseItem().equals("minecraft:crossbow")) ||
-                candidate.nativeStateModels().size() < 4) return null;
-        List<ResolvedJavaModel> states = new ArrayList<>(4);
-        for (String stateModel : candidate.nativeStateModels().subList(0, 4)) {
-            ResolvedJavaModel state = resolver.resolve(stateModel);
-            if (!state.isThreeDimensional() && flatLayers(state).isEmpty()) return null;
-            states.add(state);
+    private static String weaponType(String baseItem) {
+        return switch (baseItem) {
+            case "minecraft:bow" -> "bow";
+            case "minecraft:crossbow" -> "crossbow";
+            case "minecraft:trident" -> "trident";
+            default -> null;
+        };
+    }
+
+    private static ResolvedJavaModel weaponGeometry(ResolvedJavaModel model, DisplayModels displays) {
+        if (model.isThreeDimensional() || flatLayers(model).isEmpty()) return model;
+        try {
+            return displays.extruded(model, Map.of(), true);
+        } catch (IOException | RuntimeException unsupported) {
+            // The original alpha-tested sheet remains a safe fallback for very complex sprites.
+            return model;
         }
-        String type = candidate.baseItem().equals("minecraft:bow") ? "bow" : "crossbow";
+    }
+
+    private static DynamicWeapon dynamicWeapon(ItemCandidate candidate, JavaModelResolver resolver,
+                                               DisplayModels displays, boolean expanded) throws IOException {
+        String type = weaponType(candidate.baseItem());
+        if (type == null || candidate.nativeStateModels().size() < (expanded ? 2 : 4)) return null;
+        List<ResolvedJavaModel> states = new ArrayList<>(4);
+        int stateCount = type.equals("trident") ? 2 : 4;
+        for (String stateModel : candidate.nativeStateModels().stream().limit(stateCount).toList()) {
+            ResolvedJavaModel state;
+            try { state = resolver.resolve(stateModel); }
+            catch (JavaModelResolver.MissingModelException missing) {
+                if (!expanded) throw missing;
+                if (states.isEmpty()) return null;
+                state = states.getLast();
+            }
+            if (!state.isThreeDimensional() && flatLayers(state).isEmpty()) {
+                if (!expanded || states.isEmpty()) return null;
+                state = states.getLast();
+            }
+            states.add(expanded ? weaponGeometry(state, displays) : state);
+        }
+        while (states.size() < stateCount) states.add(states.getLast());
         return new DynamicWeapon(type, List.copyOf(states));
     }
 
@@ -865,7 +1300,7 @@ public final class BedrockPackCompiler {
             return true;
         }
         if (candidate.baseItem().equals("minecraft:fishing_rod")) {
-            boolean cast = candidate.predicates().toString().contains("fishing_rod_cast");
+            boolean cast = com.siberanka.twilight.network.FishingRodButtons.isCast(candidate.predicates());
             try { return !vanillaItems.matchesFishingRod(cast, model); }
             catch (IOException unavailableReference) { return true; }
         }
@@ -938,7 +1373,16 @@ public final class BedrockPackCompiler {
                 double angle = rotation.has("angle") ? rotation.get("angle").getAsDouble() : 0;
                 String axis = rotation.has("axis") ? rotation.get("axis").getAsString() : "y";
                 cube.add("pivot", numberArray(pivot[0] - 8, pivot[1], 8 - pivot[2]));
-                cube.add("rotation", switch (axis) {
+                if (modernElementRotation(rotation)) {
+                    // Same reflected model frame and Bedrock angle signs as
+                    // the tested legacy axis-angle path. Java applies Z,Y,X;
+                    // decompose the conjugated turn for Bedrock's X,Y,Z order.
+                    double[] r = modernAngles(rotation);
+                    Quaternion converted = Quaternion.axis(-r[0], 1, 0, 0)
+                            .mul(Quaternion.axis(r[1], 0, 1, 0)).mul(Quaternion.axis(-r[2], 0, 0, 1));
+                    double[] angles = converted.eulerXYZ();
+                    cube.add("rotation", numberArray(-angles[0], -angles[1], angles[2]));
+                } else cube.add("rotation", switch (axis) {
                     case "x" -> numberArray(angle, 0, 0);
                     case "z" -> numberArray(0, 0, -angle);
                     default -> numberArray(0, -angle, 0);
@@ -1038,12 +1482,22 @@ public final class BedrockPackCompiler {
     /** The condition that starts the first person draw pose of bows and crossbows. */
     static final String USING = "q.is_using_item && q.item_remaining_use_duration(c.item_slot) > 0.0";
     static final String DRAW_CONDITION = "context.is_first_person == 1.0 && context.item_slot == 'main_hand' && " + USING;
+    private static String drawUse(String draw, boolean heldWeapons) {
+        return USING + (heldWeapons && "crossbow".equals(draw) ? " && !q.item_is_charged" : "");
+    }
+    private static String drawCondition(String draw, boolean heldWeapons) {
+        return "context.is_first_person == 1.0 && context.item_slot == 'main_hand' && " + drawUse(draw, heldWeapons);
+    }
 
     /**
      * @param draw "bow" or "crossbow" adds Java's first person draw pose (see {@link #drawn}): the pose replaces the
      *             held pose while the main hand item is in use; other items are not given it
      */
     static JsonObject attachable(String identifier, String safe, String texturePath, boolean oneSided, String draw) {
+        return attachable(identifier, safe, texturePath, oneSided, draw, false);
+    }
+
+    static JsonObject attachable(String identifier, String safe, String texturePath, boolean oneSided, String draw, boolean heldWeapons) {
         JsonObject description = new JsonObject(); description.addProperty("identifier", identifier);
         JsonObject materials = new JsonObject(); materials.addProperty("default", oneSided ? ONE_SIDED : "entity_alphatest"); materials.addProperty("enchanted", "entity_alphatest_glint"); description.add("materials", materials);
         JsonObject textures = new JsonObject(); textures.addProperty("default", texturePath); textures.addProperty("enchanted", "textures/misc/enchanted_item_glint"); description.add("textures", textures);
@@ -1054,10 +1508,10 @@ public final class BedrockPackCompiler {
         description.add("animations", animationNames);
         JsonArray animate = new JsonArray();
         animate.add(condition("first_person_right", "context.is_first_person == 1.0 && context.item_slot == 'main_hand'"
-                + (draw == null ? "" : " && !(" + USING + ")")));
+                + (draw == null ? "" : " && !(" + drawUse(draw, heldWeapons) + ")")));
         if (draw != null) {
             animationNames.addProperty("first_person_pull", "animation.twilight." + safe + ".first_person_pull");
-            animate.add(condition("first_person_pull", DRAW_CONDITION));
+            animate.add(condition("first_person_pull", drawCondition(draw, heldWeapons)));
         }
         animate.add(condition("first_person_left", "context.is_first_person == 1.0 && context.item_slot == 'off_hand'"));
         animate.add(condition("third_person_right", "context.is_first_person == 0.0 && context.item_slot == 'main_hand'"));
@@ -1067,6 +1521,135 @@ public final class BedrockPackCompiler {
         JsonArray controllers = new JsonArray(); controllers.add("controller.render.item_default"); description.add("render_controllers", controllers);
         JsonObject attachable = new JsonObject(); attachable.add("description", description);
         JsonObject root = new JsonObject(); root.addProperty("format_version", "1.21.0"); root.add("minecraft:attachable", attachable); return root;
+    }
+
+    /** Distinct modern display_context meshes and explicit empty branches, not name-based cosmetics. */
+    private record OffhandChoice(ResolvedJavaModel model, boolean hidden) {
+        private static final OffhandChoice DEFAULT = new OffhandChoice(null, false);
+        boolean explicit() { return model != null || hidden; }
+    }
+
+    private static OffhandChoice offhandChoice(JavaItemDefinitionResolver contexts, JavaModelResolver resolver,
+            ItemCandidate candidate, List<String> held, String context, boolean custom) throws IOException {
+        if (contexts.contextEmpty(candidate.mappingModel(), context)) return new OffhandChoice(null, true);
+        List<String> models = contexts.contextModels(candidate.mappingModel(), context);
+        if (models.isEmpty() || models.equals(held)) return OffhandChoice.DEFAULT;
+        ResolvedJavaModel model = resolver.resolveAll(models, custom);
+        // Special native renderers cannot be represented by an ordinary attachable.
+        return model.isThreeDimensional() || !flatLayers(model).isEmpty()
+                ? new OffhandChoice(model, false) : OffhandChoice.DEFAULT;
+    }
+
+    private static boolean hiddenOffhand(ResolvedJavaModel model, String context) {
+        String right = context.replace("lefthand", "righthand");
+        return model.renderParts().stream().allMatch(part -> {
+            double[] scale = vector(transform(part.display(), context, transform(part.display(), right, null))
+                    .getAsJsonArray("scale"), 1, 1, 1);
+            return scale[0] == 0 && scale[1] == 0 && scale[2] == 0;
+        });
+    }
+
+    /** Model-space bounds alone can cull a large cosmetic that is offset behind the player. */
+    private static void expandOffhandBounds(JsonObject geometry, ResolvedJavaModel model, GeometryBounds bounds) {
+        double radius = Math.sqrt(Math.pow(Math.max(Math.abs(bounds.minX()), Math.abs(bounds.maxX())), 2)
+                + Math.pow(Math.max(Math.abs(bounds.minY()-8), Math.abs(bounds.maxY()-8)), 2)
+                + Math.pow(Math.max(Math.abs(bounds.minZ()), Math.abs(bounds.maxZ())), 2));
+        double extent = radius;
+        for (ResolvedJavaModel part : model.renderParts()) {
+            JsonObject pose = transform(part.display(), "thirdperson_lefthand", transform(part.display(), "thirdperson_righthand", null));
+            double[] translation = vector(pose.getAsJsonArray("translation"),0,0,0);
+            double[] scale = vector(pose.getAsJsonArray("scale"),1,1,1);
+            double maxScale = Math.max(Math.abs(scale[0]), Math.max(Math.abs(scale[1]), Math.abs(scale[2])));
+            extent = Math.max(extent, radius * maxScale + Math.sqrt(translation[0]*translation[0]
+                    + translation[1]*translation[1] + translation[2]*translation[2]) + 24);
+        }
+        double size = 2 * extent / 16 + 1;
+        if (!Double.isFinite(size)) return;
+        JsonObject d = geometry.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonObject("description");
+        d.addProperty("visible_bounds_width", Math.max(size,d.get("visible_bounds_width").getAsDouble()));
+        d.addProperty("visible_bounds_height", Math.max(size,d.get("visible_bounds_height").getAsDouble()));
+    }
+
+    private static final String OFFHAND_FIRST = "context.is_first_person == 1.0 && context.item_slot == 'off_hand'";
+    private static final String OFFHAND_THIRD = "context.is_first_person == 0.0 && context.item_slot == 'off_hand'";
+
+    /** Select authored meshes or hide them per view, keeping the original controller for every other context. */
+    private static void applyOffhandContexts(ResourceIndex resources, VanillaAssetCache vanilla, String safe,
+            ResolvedJavaModel base, OffhandChoice first, OffhandChoice third, JsonObject attachable,
+            Map<String,byte[]> files, List<String> notices) throws IOException {
+        JsonObject d = attachable.getAsJsonObject("minecraft:attachable").getAsJsonObject("description");
+        JsonArray baseControllers = d.getAsJsonArray("render_controllers");
+        JsonArray controllers = new JsonArray();
+        List<String> excluded = new ArrayList<>();
+        for (int i=0;i<2;i++) {
+            boolean firstPerson = i==0;
+            OffhandChoice choice = firstPerson ? first : third;
+            String condition = firstPerson ? OFFHAND_FIRST : OFFHAND_THIRD;
+            String context = firstPerson ? "firstperson_lefthand" : "thirdperson_lefthand";
+            String pose = firstPerson ? "first_person_left" : "third_person_left";
+            ResolvedJavaModel selected = choice.model()==null ? base : choice.model();
+            if (choice.hidden() || hiddenOffhand(selected,context)) {
+                excluded.add("("+condition+")");
+                continue;
+            }
+            if (choice.model()==null) continue;
+            String alias = firstPerson ? "offhand_first" : "offhand_third";
+            // Short path suffixes keep the existing Bedrock path budget intact.
+            String variant = safe + (firstPerson ? "_of" : "_ot");
+            TextureSet atlas = TextureSet.atlas(resources,List.copyOf(usedTextures(selected)),vanilla);
+            GeometryBounds bounds = geometryBounds(selected);
+            JsonObject geo = geometry(variant, selected, atlas, bounds);
+            if (!firstPerson) expandOffhandBounds(geo, selected, bounds);
+            String texturePath = "textures/twilight/"+variant;
+            files.put("models/entity/geometry."+variant+".geo.json",jsonBytes(geo));
+            files.put(texturePath+".png",atlas.png());
+            JsonObject anims=animations(variant,selected,false);
+            files.put("animations/"+variant+".animation.json",jsonBytes(anims));
+            d.getAsJsonObject("geometry").addProperty(alias,"geometry.twilight."+variant);
+            d.getAsJsonObject("textures").addProperty(alias,texturePath);
+            d.getAsJsonObject("materials").addProperty(alias,oneSided(selected)?ONE_SIDED:"entity_alphatest");
+            d.getAsJsonObject("animations").addProperty(alias,"animation.twilight."+variant+"."+pose);
+            JsonArray old=d.getAsJsonObject("scripts").getAsJsonArray("animate"), next=new JsonArray();
+            for(JsonElement entry:old) {
+                if(entry.isJsonObject() && entry.getAsJsonObject().has(pose)) continue;
+                next.add(entry);
+            }
+            next.add(condition(alias,condition));
+            d.getAsJsonObject("scripts").add("animate",next);
+            JsonObject controller=new JsonObject();
+            controller.addProperty("geometry","Geometry."+alias);
+            JsonArray materials=new JsonArray();
+            materials.add(property("*",new com.google.gson.JsonPrimitive("variable.is_enchanted ? Material.enchanted : Material."+alias)));
+            controller.add("materials",materials);
+            JsonArray textures=new JsonArray();
+            TextureAnimation.Plan plan=entityPlan(atlas,variant,notices);
+            if(plan==null) textures.add("Texture."+alias);
+            else {
+                List<String> framePaths=writeFrames(files,texturePath,atlas,plan);
+                JsonArray sequence=new JsonArray();
+                for(int n=0;n<framePaths.size();n++) d.getAsJsonObject("textures").addProperty(alias+"_f"+n,framePaths.get(n));
+                for(int n:plan.schedule()) sequence.add("Texture."+alias+"_f"+n);
+                JsonObject arrays=new JsonObject();
+                arrays.add("textures",property("Array.offhand_frames",sequence));
+                controller.add("arrays",arrays);
+                textures.add(frameExpression("Array.offhand_frames",plan));
+            }
+            textures.add("Texture.enchanted");controller.add("textures",textures);
+            String name="controller.render.twilight."+variant;
+            JsonObject root=new JsonObject();root.addProperty("format_version","1.8.0");
+            root.add("render_controllers",property(name,controller));
+            files.put("render_controllers/"+variant+".json",jsonBytes(root));
+            controllers.add(condition(name,condition));
+            excluded.add("("+condition+")");
+        }
+        if(excluded.isEmpty()) return;
+        String fallback="!("+String.join(" || ",excluded)+")";
+        for(JsonElement entry:baseControllers) {
+            if(entry.isJsonPrimitive()) controllers.add(condition(entry.getAsString(),fallback));
+            else for(var e:entry.getAsJsonObject().entrySet())
+                controllers.add(condition(e.getKey(),"("+e.getValue().getAsString()+") && "+fallback));
+        }
+        d.add("render_controllers",controllers);
     }
 
     /** Moves the animation notes the texture loader collected into the pack's notices. */
@@ -1215,7 +1798,7 @@ public final class BedrockPackCompiler {
     }
 
     private static JsonObject dynamicWeaponAttachable(String identifier, String safe, String texturePath,
-                                                      String type, int stateCount) {
+                                                      String type, int stateCount, boolean expanded) {
         JsonObject description = new JsonObject();
         description.addProperty("identifier", identifier);
         JsonObject materials = new JsonObject();
@@ -1236,17 +1819,25 @@ public final class BedrockPackCompiler {
         for (int state = 0; state < stateCount; state++) for (String view : views)
             animationNames.addProperty("state_" + state + '_' + view,
                     "animation.twilight." + safe + "_state_" + state + '.' + view);
+        boolean draw = expanded && (type.equals("bow") || type.equals("crossbow"));
+        if (draw) for (int state = 0; state < stateCount; state++)
+            animationNames.addProperty("state_" + state + "_first_person_pull",
+                    "animation.twilight." + safe + "_state_" + state + ".first_person_pull");
         description.add("animations", animationNames);
 
         JsonObject scripts = new JsonObject();
         JsonArray preAnimation = new JsonArray();
-        preAnimation.add("v.twilight_model_index = " + dynamicStateExpression(type) + ";");
+        preAnimation.add("v.twilight_model_index = " + dynamicStateExpression(type, expanded) + ";");
+        if (type.equals("trident")) preAnimation.add("v.twilight_trident_charge = q.can_damage_nearby_mobs ? 1.0 : "
+                + "math.clamp(q.item_in_use_duration * 2.0, 0.0, 1.0);");
         scripts.add("pre_animation", preAnimation);
         JsonArray animate = new JsonArray();
         for (int state = 0; state < stateCount; state++) {
             String selected = "v.twilight_model_index == " + state;
             animate.add(condition("state_" + state + "_first_person_right",
-                    selected + " && context.is_first_person == 1.0 && context.item_slot == 'main_hand'"));
+                    selected + " && context.is_first_person == 1.0 && context.item_slot == 'main_hand'"
+                            + (draw ? " && !(" + drawUse(type, expanded) + ")" : "")));
+            if (draw) animate.add(condition("state_" + state + "_first_person_pull", selected + " && " + drawCondition(type, expanded)));
             animate.add(condition("state_" + state + "_first_person_left",
                     selected + " && context.is_first_person == 1.0 && context.item_slot == 'off_hand'"));
             animate.add(condition("state_" + state + "_third_person_right",
@@ -1265,6 +1856,22 @@ public final class BedrockPackCompiler {
         JsonObject root = new JsonObject(); root.addProperty("format_version", "1.21.0");
         root.add("minecraft:attachable", attachable);
         return root;
+    }
+
+    /** Preserve the selected geometry state while independently selecting an animated texture atlas. */
+    static void animateDynamicWeapon(JsonObject attachable, JsonObject controllerRoot, String safe,
+                                     List<String> paths, TextureAnimation.Plan plan) {
+        JsonObject description = attachable.getAsJsonObject("minecraft:attachable").getAsJsonObject("description");
+        JsonObject textures = description.getAsJsonObject("textures");
+        for (int state = 0; state < paths.size(); state++) textures.addProperty("f" + state, paths.get(state));
+        JsonArray sequence = new JsonArray();
+        for (int frame : plan.schedule()) sequence.add("Texture.f" + frame);
+        JsonObject controller = controllerRoot.getAsJsonObject("render_controllers")
+                .getAsJsonObject("controller.render.twilight." + safe + "_runtime");
+        JsonObject array = new JsonObject(); array.add("Array.twilight_frames", sequence);
+        controller.getAsJsonObject("arrays").add("textures", array);
+        JsonArray active = new JsonArray(); active.add(frameExpression("Array.twilight_frames", plan)); active.add("Texture.enchanted");
+        controller.add("textures", active);
     }
 
     private static JsonObject dynamicRenderController(String safe, int stateCount) {
@@ -1290,14 +1897,69 @@ public final class BedrockPackCompiler {
         return root;
     }
 
-    private static String dynamicStateExpression(String type) {
+    private static String dynamicStateExpression(String type, boolean expanded) {
+        if (type.equals("trident")) return "(q.can_damage_nearby_mobs || (" + USING
+                + ") || (c.item_slot == 'main_hand' && q.main_hand_item_use_duration > 0.0)) ? 1 : 0";
+        // Java bow pull is elapsed use ticks / 20; Bedrock counts down from the maximum, so the difference is elapsed ticks (K20).
         String progress = type.equals("crossbow")
-                ? "math.clamp(1.0 - q.item_remaining_use_duration(c.item_slot, 1.0), 0.0, 1.0)"
-                : "math.clamp(q.item_in_use_duration, 0.0, 1.0)";
+                ? (expanded
+                    ? "math.clamp((q.main_hand_item_max_duration - q.main_hand_item_use_duration) / math.max(1.0, q.main_hand_item_max_duration), 0.0, 1.0)"
+                    : "math.clamp(1.0 - q.item_remaining_use_duration(c.item_slot, 1.0), 0.0, 1.0)")
+                : "math.clamp((q.main_hand_item_max_duration - q.main_hand_item_use_duration) / 20.0, 0.0, 1.0)";
         String secondThreshold = type.equals("crossbow") ? "0.58" : "0.65";
         String finalThreshold = type.equals("crossbow") ? "1.0" : "0.9";
-        return "(q.is_using_item && q.item_remaining_use_duration(c.item_slot) > 0.0) ? (" + progress +
+        return (expanded ? "(c.item_slot == 'main_hand' && q.is_using_item && q.item_remaining_use_duration(c.item_slot) > 0.0"
+                + (type.equals("crossbow") ? " && !q.item_is_charged" : "") + ") ? ("
+                : "(q.is_using_item && q.item_remaining_use_duration(c.item_slot) > 0.0) ? (") + progress +
                 " >= " + finalThreshold + " ? 3 : (" + progress + " >= " + secondThreshold + " ? 2 : 1)) : 0";
+    }
+
+    /**
+     * Trident use raises the authored held pose towards the authored throwing pose.
+     * Use shortest-arc Euler interpolation and a small fully charged shake; the
+     * item remains driven by the real client use duration, not a server timer.
+     */
+    static JsonObject tridentUseAnimations(String safe, ResolvedJavaModel idle, ResolvedJavaModel use) {
+        return tridentUseAnimations(safe, idle, use, false);
+    }
+
+    static JsonObject tridentUseAnimations(String safe, ResolvedJavaModel idle, ResolvedJavaModel use, boolean reflectedOffhand) {
+        JsonObject result = animations(safe, use, false, null, reflectedOffhand);
+        if (!idle.parts().isEmpty() || !use.parts().isEmpty()) return result;
+        JsonObject definitions = result.getAsJsonObject("animations");
+        for (String hand : List.of("right", "left")) {
+            boolean left = hand.equals("left");
+            for (String view : List.of("first", "third")) {
+                String context = view + "person_" + hand + "hand";
+                JsonObject start = transform(idle.display(), context, transform(idle.display(), view + "person_righthand", null));
+                JsonObject end = transform(use.display(), context, transform(use.display(), view + "person_righthand", null));
+                if (left) { start = mirror(start); end = mirror(end); }
+                MappedTransform from = view.equals("first") ? mapFirst(start, left && reflectedOffhand) : mapThird(start);
+                MappedTransform to = view.equals("first") ? mapFirst(end, left && reflectedOffhand) : mapThird(end);
+                JsonObject bone = definitions.getAsJsonObject("animation.twilight." + safe + "." + view + "_person_" + hand)
+                        .getAsJsonObject("bones").getAsJsonObject("bone");
+                // Only blend geometry-compatible authored poses. Use the final scale
+                // immediately if the source has different meshes.
+                if (java.util.Objects.equals(idle.elements(), use.elements())) {
+                    bone.add("position", chargeVector(from.position(), to.position(), false, view.equals("first")));
+                    bone.add("rotation", chargeVector(from.rotation(), to.rotation(), true, false));
+                    bone.add("scale", chargeVector(from.scale(), to.scale(), false, false));
+                }
+            }
+        }
+        return result;
+    }
+
+    static JsonArray chargeVector(double[] from, double[] to, boolean angle, boolean shake) {
+        JsonArray result = new JsonArray();
+        for (int i = 0; i < 3; i++) {
+            double delta = to[i] - from[i];
+            if (angle) delta = ((delta + 180) % 360 + 360) % 360 - 180;
+            String value = "(" + from[i] + " + (" + delta + ") * v.twilight_trident_charge)";
+            if (shake && i == 1) value += " + (v.twilight_trident_charge >= 1.0 ? math.sin(q.life_time * 468.0) * 0.08 : 0.0)";
+            result.add(value);
+        }
+        return result;
     }
 
     private static JsonObject animations(String safe, ResolvedJavaModel model, boolean tallView) {
@@ -1305,9 +1967,13 @@ public final class BedrockPackCompiler {
     }
 
     static JsonObject animations(String safe, ResolvedJavaModel model, boolean tallView, String draw) {
+        return animations(safe, model, tallView, draw, false);
+    }
+
+    static JsonObject animations(String safe, ResolvedJavaModel model, boolean tallView, String draw, boolean reflectedOffhand) {
         if (model.parts().isEmpty()) {
-            JsonObject result = animations(safe, model.display());
-            if (tallView) addViewAnimation(result, tallCorrection(model));
+            JsonObject result = animations(safe, model.display(), reflectedOffhand);
+            if (tallView) addViewAnimation(result, tallCorrection(model), reflectedOffhand);
             if (draw != null) {
                 result.getAsJsonObject("animations").add("animation.twilight." + safe + ".first_person_pull",
                         animation(mapFirst(drawn(transform(model.display(), "firstperson_righthand", null), draw.equals("crossbow")))));
@@ -1316,7 +1982,9 @@ public final class BedrockPackCompiler {
         }
         JsonObject result = null;
         for (int i = 0; i < model.parts().size(); i++) {
-            JsonObject part = animations(safe, model.parts().get(i).display());
+            JsonObject part = animations(safe, model.parts().get(i).display(), reflectedOffhand);
+            if (draw != null) part.getAsJsonObject("animations").add("animation.twilight." + safe + ".first_person_pull",
+                    animation(mapFirst(drawn(transform(model.parts().get(i).display(), "firstperson_righthand", null), draw.equals("crossbow")))));
             for (var entry : part.getAsJsonObject("animations").entrySet()) {
                 JsonObject bones = entry.getValue().getAsJsonObject().getAsJsonObject("bones");
                 bones.add("bone_" + i, bones.remove("bone"));
@@ -1328,15 +1996,60 @@ public final class BedrockPackCompiler {
         return result;
     }
 
-    private static JsonObject animations(String safe, JsonObject display) {
+    /** Re-map the working offhand source grip into the ordinary right-hand
+     * frame. Leave offhand/head poses untouched and respect hidden grips. */
+    static JsonObject authoredSpearPoses(String safe, ResolvedJavaModel model) {
+        JsonObject poses=animations(safe,model,false);
+        JsonObject definitions=poses.getAsJsonObject("animations");
+        List<ResolvedJavaModel> parts=model.parts().isEmpty()?List.of(model):model.parts();
+        for(int i=0;i<parts.size();i++) {
+            JsonObject display=parts.get(i).display();
+            String bone=model.parts().isEmpty()?"bone":"bone_"+i;
+            for(String view:List.of("first","third")) {
+                JsonObject grip=transform(display,view+"person_lefthand",transform(display,view+"person_righthand",null));
+                double[] scale=vector(grip.getAsJsonArray("scale"),1,1,1);
+                if(scale[0]==0 || scale[1]==0 || scale[2]==0)continue;
+                JsonObject mapped=animation(view.equals("first")?mapFirst(grip):mapThird(grip))
+                        .getAsJsonObject("bones").getAsJsonObject("bone");
+                definitions.getAsJsonObject("animation.twilight."+safe+"."+view+"_person_right")
+                        .getAsJsonObject("bones").add(bone,mapped);
+            }
+        }
+        // The vanilla held controller always evaluates these complete grip
+        // poses. Apply its native public rotation to the child shaft in model
+        // space, so a twist never moves the authored hand pivot.
+        for(String view:List.of("first","third")) {
+            JsonObject pose=definitions.getAsJsonObject("animation.twilight."+safe+"."+view+"_person_right").deepCopy();
+            JsonObject bones=pose.getAsJsonObject("bones");
+            for(int i=0;i<parts.size();i++) {
+                String name=model.parts().isEmpty()?"bone":"bone_"+i;
+                JsonObject shaft=new JsonObject();
+                String roll=view.equals("first")
+                        ?"c.owning_entity->v.fp_melee_spear_use_attachable_rotation_z + c.owning_entity->v.fp_melee_spear_attack_attachable_rotation_z"
+                        :"-c.owning_entity->v.tp_melee_spear_use_attachable_rotation_z";
+                JsonArray rotation=new JsonArray();rotation.add(0);
+                rotation.add("c.owning_entity->v.item_use_normalized > 0.0 || c.owning_entity->v.attack_time > 0.0 ? ("+roll+") : 0.0");rotation.add(0);
+                shaft.add("rotation",rotation);bones.add(name+"_shaft",shaft);
+            }
+            if(view.equals("third")) {
+                JsonObject wrapper=new JsonObject();JsonArray motion=new JsonArray();
+                motion.add(0);motion.add(0);
+                motion.add("c.owning_entity->v.attack_time > 0.0 ? c.owning_entity->v.tp_melee_spear_attack_attachable_position_z : 0.0");
+                wrapper.add("position",motion);bones.add("spear",wrapper);
+            }
+            definitions.add("animation.twilight."+safe+".spear_"+view+"_delta",pose);
+        }
+        return poses;
+    }
+
+    private static JsonObject animations(String safe, JsonObject display, boolean reflectedOffhand) {
         JsonObject definitions = new JsonObject();
         JsonObject firstRight = transform(display, "firstperson_righthand", null);
         JsonObject firstLeft = transform(display, "firstperson_lefthand", firstRight);
         JsonObject thirdRight = transform(display, "thirdperson_righthand", null);
         JsonObject thirdLeft = transform(display, "thirdperson_lefthand", thirdRight);
         definitions.add("animation.twilight." + safe + ".first_person_right", animation(mapFirst(firstRight)));
-        definitions.add("animation.twilight." + safe + ".first_person_left", animation(mapFirst(
-                mirror(firstLeft))));
+        definitions.add("animation.twilight." + safe + ".first_person_left", animation(mapFirst(mirror(firstLeft), reflectedOffhand)));
         definitions.add("animation.twilight." + safe + ".third_person_right", animation(mapThird(thirdRight)));
         definitions.add("animation.twilight." + safe + ".third_person_left", animation(mapThird(
                 mirror(thirdLeft))));
@@ -1452,12 +2165,23 @@ public final class BedrockPackCompiler {
     }
 
     /** First person animations of the wrapper bone: scale, shift and roll, all expressed in Java's view frame. */
-    private static void addViewAnimation(JsonObject animations, double[] correction) {
+    private static void addViewAnimation(JsonObject animations, double[] correction, boolean reflectedOffhand) {
         for (var entry : animations.getAsJsonObject("animations").entrySet()) {
             if (!entry.getKey().endsWith(".first_person_right") && !entry.getKey().endsWith(".first_person_left")) continue;
             JsonObject view = new JsonObject();
-            view.add("rotation", numberArray(viewRotation(correction[1])));
-            view.add("position", numberArray(viewShift(correction[3], correction[2])));
+            // Tall item correction is calibrated for the right-hand camera.
+            // Reflect its local frame for the left hand, keeping the item
+            // away from the centre of the screen.
+            boolean left = entry.getKey().endsWith(".first_person_left");
+            double[] rotation = viewRotation(correction[1]);
+            double[] position = viewShift(correction[3], correction[2]);
+            if (left && reflectedOffhand) {
+                rotation[1] = -rotation[1];
+                rotation[2] = -rotation[2];
+                position[0] = -position[0];
+            }
+            view.add("rotation", numberArray(rotation));
+            view.add("position", numberArray(position));
             view.add("scale", numberArray(correction[0], correction[0], correction[0]));
             entry.getValue().getAsJsonObject().getAsJsonObject("bones").add("bone_view", view);
         }
@@ -1485,13 +2209,19 @@ public final class BedrockPackCompiler {
     }
 
     private static MappedTransform mapFirst(JsonObject transform) {
+        return mapFirst(transform, false);
+    }
+
+    private static MappedTransform mapFirst(JsonObject transform, boolean left) {
         double[] t = vector(transform.getAsJsonArray("translation"), 0, 0, 0), r = vector(transform.getAsJsonArray("rotation"), 0, 0, 0), s = vector(transform.getAsJsonArray("scale"), 1, 1, 1);
         // Java applies translation, then rotation in its view frame. The bone frame is that frame turned by
         // FIRST_PERSON_VIEW with x mirrored, so the rotation is conjugated by the mirror (y and z signs flip).
-        Quaternion view = FIRST_PERSON_VIEW;
+        // The offhand has its own reflected hand frame, not the main-hand
+        // frame with an authored X sign change alone.
+        Quaternion view = left ? FIRST_PERSON_VIEW.mirrorX() : FIRST_PERSON_VIEW;
         Quaternion q = view.mirrorX().inverse().mul(Quaternion.axis(r[0], 1, 0, 0)).mul(Quaternion.axis(-r[1], 0, 1, 0))
                 .mul(Quaternion.axis(-r[2], 0, 0, 1));
-        double[] offset = view.inverse().rotate(new double[]{t[0] + FIRST_PERSON_OFFSET[0], t[1] + FIRST_PERSON_OFFSET[1],
+        double[] offset = view.inverse().rotate(new double[]{t[0] + (left ? -FIRST_PERSON_OFFSET[0] : FIRST_PERSON_OFFSET[0]), t[1] + FIRST_PERSON_OFFSET[1],
                 t[2] + FIRST_PERSON_OFFSET[2]});
         return new MappedTransform(new double[]{offset[0], 12.5 + offset[1], -offset[2]}, q.eulerXYZ(), s);
     }
@@ -1537,6 +2267,15 @@ public final class BedrockPackCompiler {
         result.add("rotation", numberArray(r[0], -r[1], -r[2])); result.add("translation", numberArray(-t[0], t[1], t[2])); return result;
     }
 
+    static boolean modernElementRotation(JsonObject rotation) {
+        return rotation != null && !rotation.has("axis") && (rotation.has("x") || rotation.has("y") || rotation.has("z"));
+    }
+    static double[] modernAngles(JsonObject rotation) {
+        return new double[]{rotation.has("x") ? rotation.get("x").getAsDouble() : 0,
+                rotation.has("y") ? rotation.get("y").getAsDouble() : 0,
+                rotation.has("z") ? rotation.get("z").getAsDouble() : 0};
+    }
+
     private static GeometryBounds geometryBounds(ResolvedJavaModel model) throws IOException {
         GeometryBounds bounds = GeometryBounds.empty();
         for (JsonElement elementValue : geometryElements(model)) {
@@ -1551,12 +2290,21 @@ public final class BedrockPackCompiler {
             String axis = rotation != null && rotation.has("axis")
                     ? rotation.get("axis").getAsString() : "y";
             double cosine = Math.cos(angle), sine = Math.sin(angle);
+            Quaternion modern = null;
+            if (modernElementRotation(rotation)) {
+                double[] r = modernAngles(rotation);
+                modern = Quaternion.axis(r[0], 1, 0, 0).mul(Quaternion.axis(r[1], 0, 1, 0))
+                        .mul(Quaternion.axis(r[2], 0, 0, 1));
+            }
             for (int mask = 0; mask < 8; mask++) {
                 double x = ((mask & 1) == 0 ? from[0] : to[0]) - pivot[0];
                 double y = ((mask & 2) == 0 ? from[1] : to[1]) - pivot[1];
                 double z = ((mask & 4) == 0 ? from[2] : to[2]) - pivot[2];
                 double rotatedX = x, rotatedY = y, rotatedZ = z;
-                switch (axis) {
+                if (modern != null) {
+                    double[] r = modern.rotate(new double[]{x, y, z});
+                    rotatedX = r[0]; rotatedY = r[1]; rotatedZ = r[2];
+                } else switch (axis) {
                     case "x" -> {
                         rotatedY = y * cosine - z * sine;
                         rotatedZ = y * sine + z * cosine;
@@ -1579,22 +2327,97 @@ public final class BedrockPackCompiler {
         return bounds;
     }
 
-    private static void addMapping(JsonObject mappedItems, ItemCandidate candidate, String identifier, String iconKey,
-                                   boolean displayHandheld, CustomItemDescriptor.Equipment equipment) {
+    private JsonObject englishNames;
+
+    /** The Java en_us name of a vanilla item (parsed once per build), for items without a Bedrock key. */
+    private Optional<String> englishName(VanillaAssetCache vanillaAssets, String baseItem) {
+        if (vanillaAssets == null || !baseItem.startsWith("minecraft:")) return Optional.empty();
+        if (englishNames == null) {
+            englishNames = new JsonObject();
+            try {
+                var bytes = vanillaAssets.readEnglishNames();
+                if (bytes.isPresent()) englishNames = JsonParser.parseString(new String(bytes.get(), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            } catch (IOException | RuntimeException unavailable) {
+                // Without vanilla assets the mapping keeps Geyser's default name.
+            }
+        }
+        String path = baseItem.substring("minecraft:".length());
+        for (String prefix : List.of("item.minecraft.", "block.minecraft.")) {
+            var value = englishNames.get(prefix + path);
+            if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) return Optional.of(value.getAsString());
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * The predicates written to the Geyser mapping. Java shows the {@code damaged} branch only when the damage is
+     * above 0, but Geyser evaluates damaged as damage >= 0, so a new item would already look damaged. The true
+     * branch becomes "raw damage >= 1"; the false branch drops its condition, because the true branch has the
+     * higher priority. The candidate keeps its predicates, so the Bedrock identifiers do not change.
+     */
+    private static JsonArray geyserPredicates(JsonArray predicates) {
+        JsonArray result = new JsonArray();
+        for (JsonElement element : predicates) {
+            if (element.isJsonObject()) {
+                JsonObject predicate = element.getAsJsonObject();
+                if (predicate.has("type") && predicate.has("property")
+                        && predicate.get("type").isJsonPrimitive() && predicate.get("type").getAsJsonPrimitive().isString()
+                        && predicate.get("property").isJsonPrimitive() && predicate.get("property").getAsJsonPrimitive().isString()
+                        && "condition".equals(predicate.get("type").getAsString())
+                        && "damaged".equals(predicate.get("property").getAsString())) {
+                    if (!predicate.has("expected") || predicate.get("expected").getAsBoolean()) {
+                        JsonObject range = new JsonObject();
+                        range.addProperty("type", "range_dispatch");
+                        range.addProperty("property", "damage");
+                        range.addProperty("threshold", 1);
+                        range.addProperty("normalize", false);
+                        result.add(range);
+                    }
+                    continue;
+                }
+            }
+            result.add(element.deepCopy());
+        }
+        return result;
+    }
+
+    private void addMapping(JsonObject mappedItems, ItemCandidate candidate, String identifier, String iconKey,
+                            boolean displayHandheld, CustomItemDescriptor.Equipment equipment, boolean offhandVisible,
+                            Map<String, DatapackLootEvaluator.Decision> decisions, List<String> notices,
+                            VanillaAssetCache vanillaAssets) {
         JsonArray definitions = mappedItems.has(candidate.baseItem()) ? mappedItems.getAsJsonArray(candidate.baseItem()) : new JsonArray();
         JsonObject mapping = new JsonObject();
         if (candidate.customModelData().isPresent()) { mapping.addProperty("type", "legacy"); mapping.addProperty("custom_model_data", candidate.customModelData().getAsInt()); }
         else { mapping.addProperty("type", "definition"); mapping.addProperty("model", candidate.mappingModel()); }
         mapping.addProperty("bedrock_identifier", identifier);
-        if (!candidate.predicates().isEmpty()) {
-            mapping.add("predicate", candidate.predicates().size() == 1
-                    ? candidate.predicates().get(0).deepCopy() : candidate.predicates().deepCopy());
-            if (candidate.predicates().size() > 1) mapping.addProperty("predicate_strategy", "and");
+        if (vanillaItemNames && !mapping.has("display_name")) {
+            Optional<String> name = VanillaItemNames.key(candidate.baseItem());
+            if (name.isEmpty()) name = englishName(vanillaAssets, candidate.baseItem());
+            name.ifPresent(value -> mapping.addProperty("display_name", value));
+        }
+        JsonArray predicates = geyserPredicates(candidate.predicates());
+        if (!predicates.isEmpty()) {
+            mapping.add("predicate", predicates.size() == 1
+                    ? predicates.get(0) : predicates);
+            if (predicates.size() > 1) mapping.addProperty("predicate_strategy", "and");
         }
         if (candidate.priority() != 0) mapping.addProperty("priority", candidate.priority());
         JsonObject options = new JsonObject();
         options.addProperty("icon", iconKey);
-        if (displayHandheld) options.addProperty("display_handheld", true);
+        // Java permits arbitrary items in the offhand. Geyser v2 translates this to allow_off_hand.
+        if (enabled(ExperimentalFeature.OFFHAND_COSMETICS)) options.addProperty("allow_offhand", true);
+        boolean heldWeapons = enabled(ExperimentalFeature.HELD_WEAPONS);
+        List<String> nativeTags = new ArrayList<>(heldWeapons ? NativeWeaponRig.nativeTags(candidate.baseItem()) : List.of());
+        // Player pose patches select visible offhand items by this tag.
+        if (offhandVisible) {
+            nativeTags.add("twilight:visible_offhand");
+        }
+        if (displayHandheld || heldWeapons && (NativeWeaponRig.spear(candidate.baseItem())
+                || candidate.baseItem().equals("minecraft:fishing_rod")))
+            options.addProperty("display_handheld", true);
+        if (!nativeTags.isEmpty()) {
+            JsonArray tags = new JsonArray(); nativeTags.forEach(tags::add); options.add("tags", tags);
+        }
         mapping.add("bedrock_options", options);
         if (equipment != null && !equipment.slot().equals("body")) {
             // The provider may make any item wearable: Geyser then lets Bedrock players wear it in that slot too.
@@ -1604,7 +2427,98 @@ public final class BedrockPackCompiler {
             components.add("minecraft:equippable", equippable);
             mapping.add("components", components);
         }
+        // Bedrock cannot equip stackable wearable items; retain the Java base item's body slot.
+        if (enabled(ExperimentalFeature.HORSE_ARMOR_SLOTS) && candidate.baseItem().endsWith("_horse_armor")) {
+            JsonObject components = mapping.has("components") ? mapping.getAsJsonObject("components") : new JsonObject();
+            components.addProperty("minecraft:max_stack_size", 1);
+            mapping.add("components", components);
+        }
+        String key = candidate.baseItem() + "|" + candidate.mappingModel();
+        for (String name : List.of("minecraft:food", "minecraft:consumable", "minecraft:use_effects",
+                "minecraft:enchantment_glint_override", "minecraft:max_stack_size", "minecraft:equippable")) {
+            DatapackLootEvaluator.Decision decision = decisions.get(name);
+            if (decision == null) continue;
+            JsonObject components = mapping.has("components") ? mapping.getAsJsonObject("components") : new JsonObject();
+            if (decision.kind() == DatapackLootEvaluator.Kind.REMOVE) {
+                if (components.has(name)) {
+                    componentNotice(notices, "datapack discovery: ambiguous " + key + " " + name);
+                } else {
+                    components.add("!" + name, new JsonObject());
+                    mapping.add("components", components);
+                }
+            } else if (decision.kind() == DatapackLootEvaluator.Kind.VALUE && !name.equals("minecraft:equippable")) {
+                try {
+                    JsonElement value = validatedComponent(name, decision.value());
+                    if (components.has(name)) {
+                        if (!components.get(name).equals(value)) {
+                            componentNotice(notices, "datapack discovery: ambiguous " + key + " " + name);
+                        }
+                    } else if (!components.has("!" + name)) {
+                        components.add(name, value);
+                        mapping.add("components", components);
+                    }
+                } catch (IllegalArgumentException ex) {
+                    componentNotice(notices, "datapack discovery: " + ex.getMessage() + " " + key + " " + name);
+                }
+            }
+        }
         definitions.add(mapping); mappedItems.add(candidate.baseItem(), definitions);
+    }
+
+    private static void componentNotice(List<String> notices, String notice) {
+        if (!notices.contains(notice)) notices.add(notice);
+    }
+
+    private static JsonElement validatedComponent(String name, JsonElement value) {
+        if (name.equals("minecraft:enchantment_glint_override")) {
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) throw new IllegalArgumentException("invalid");
+            return value;
+        }
+        if (name.equals("minecraft:max_stack_size")) {
+            double size = componentNumber(value, true);
+            if (size < 1 || size > 99) throw new IllegalArgumentException("unsupported");
+            return new com.google.gson.JsonPrimitive((int) size);
+        }
+        if (!value.isJsonObject()) throw new IllegalArgumentException("invalid");
+        JsonObject input = value.getAsJsonObject();
+        JsonObject output = new JsonObject();
+        if (name.equals("minecraft:food")) {
+            double nutrition = componentNumber(input.get("nutrition"), true);
+            double saturation = componentNumber(input.get("saturation"), false);
+            if (nutrition < 0 || saturation < 0 || nutrition > Integer.MAX_VALUE) throw new IllegalArgumentException("unsupported");
+            JsonElement always = input.get("can_always_eat");
+            if (always != null && (!always.isJsonPrimitive() || !always.getAsJsonPrimitive().isBoolean())) throw new IllegalArgumentException("invalid");
+            output.addProperty("nutrition", (int) nutrition);
+            output.addProperty("saturation", saturation);
+            output.addProperty("can_always_eat", always != null && always.getAsBoolean());
+        } else if (name.equals("minecraft:consumable")) {
+            double seconds = input.has("consume_seconds") ? componentNumber(input.get("consume_seconds"), false) : 1.6;
+            JsonElement animation = input.get("animation");
+            if (animation != null && (!animation.isJsonPrimitive() || !animation.getAsJsonPrimitive().isString())) throw new IllegalArgumentException("invalid");
+            String style = animation == null ? "eat" : animation.getAsString();
+            if (seconds <= 0 || !Set.of("none", "eat", "drink", "block", "bow", "spear", "crossbow", "spyglass", "brush").contains(style)) throw new IllegalArgumentException("unsupported");
+            output.addProperty("consume_seconds", seconds);
+            output.addProperty("animation", style);
+        } else {
+            double speed = input.has("speed_multiplier") ? componentNumber(input.get("speed_multiplier"), false) : 0.2;
+            if (speed < 0 || speed > 1) throw new IllegalArgumentException("unsupported");
+            output.addProperty("speed_multiplier", speed);
+        }
+        return output;
+    }
+
+    private static double componentNumber(JsonElement value, boolean integral) {
+        if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) throw new IllegalArgumentException("invalid");
+        double number = value.getAsDouble();
+        if (!Double.isFinite(number)) throw new IllegalArgumentException("invalid");
+        if (integral) {
+            try {
+                if (value.getAsBigDecimal().stripTrailingZeros().scale() > 0) throw new IllegalArgumentException("invalid");
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("invalid");
+            }
+        }
+        return number;
     }
 
     /** Bedrock's entity material that draws one side of each face with alpha testing, as Java draws item models. */
@@ -1667,17 +2581,52 @@ public final class BedrockPackCompiler {
         return result;
     }
 
+    /** The selector keys (the {@link #selectorKey} format) of every live item, whether or not it has equipment. */
+    static Set<String> liveSelectors(List<CustomItemDescriptor> liveItems) {
+        Set<String> result = new HashSet<>();
+        for (CustomItemDescriptor item : liveItems == null ? List.<CustomItemDescriptor>of() : liveItems) {
+            item.itemModel().ifPresent(model -> result.add(item.baseItem() + "|definition|"
+                    + JavaModelResolver.qualified(model, "minecraft")));
+            if (item.customModelData().isPresent()) {
+                result.add(item.baseItem() + "|legacy|" + item.customModelData().getAsInt());
+            }
+        }
+        return result;
+    }
+
     static String selectorKey(ItemCandidate candidate) {
         return candidate.customModelData().isPresent()
                 ? candidate.baseItem() + "|legacy|" + candidate.customModelData().getAsInt()
                 : candidate.baseItem() + "|definition|" + candidate.mappingModel();
     }
 
+    /** Provider layer files are already full body UV layouts, not Java shader atlases. */
+    private void wearProvider(ResourceIndex resources, VanillaAssetCache vanilla, String safe, String identifier,
+                                     CustomItemDescriptor.Equipment equipment, String sprite,
+                                     Map<String,byte[]> files, List<String> notices) {
+        try {
+            var look=EquipmentModels.look(equipment.slot(),new JsonObject()).orElseThrow();
+            var texture=EquipmentModels.layer(resources,vanilla,sprite,-1).orElseThrow();
+            String path="textures/twilight/equipment/provider_"+shortHash(sprite);
+            files.putIfAbsent(path+".png",TextureSet.png(texture));
+            var attachable=EquipmentModels.attachable(identifier,equipment,look,path);
+            var plan = enabled(ExperimentalFeature.ANIMATED_EQUIPMENT)
+                    ? EquipmentAnimation.single(resources, vanilla, sprite, -1) : null;
+            if(plan!=null) EquipmentAnimation.attach(attachable,safe+"_worn",EquipmentAnimation.write(plan,files),files);
+            if (enabled(ExperimentalFeature.EMISSIVE_ITEMS)) {
+                EmissiveLayers.unsupported(resources, Set.of(sprite), identifier, notices);
+            }
+            files.put("attachables/"+safe+".worn.json",jsonBytes(attachable));
+        } catch(IOException | RuntimeException failure) {
+            notices.add(identifier+": provider armour layer could not be converted: "+failure.getMessage());
+        }
+    }
+
     /** Worn custom armour and elytras: the equipment asset Java draws on the body (see {@link EquipmentModels}). */
-    private static void wear(ResourceIndex resources, VanillaAssetCache vanillaAssets, ItemCandidate candidate,
+    private void wear(ResourceIndex resources, VanillaAssetCache vanillaAssets, ItemCandidate candidate,
                              String identifier, String safe, CustomItemDescriptor.Equipment equipment,
                              Map<String, byte[]> packFiles, List<String> notices,
-                             Map<String, List<String>> gliderWings) {
+                             Map<String, List<String>> gliderWings, Map<String, EquipmentAnimation.Frames> wingAnimations) {
         String asset = equipment.assetId().orElseThrow();
         String label = candidate.baseItem() + " -> " + candidate.visualModels() + " worn as " + asset;
         try {
@@ -1700,6 +2649,7 @@ public final class BedrockPackCompiler {
                 if (texture.isEmpty()) missing.add(sprite);
                 variant = sprite + '|' + custom.get().tint();
             }
+            boolean shaderLayer = texture.isPresent();
             if (texture.isEmpty()) {
                 texture = EquipmentModels.texture(resources, vanillaAssets, layers.get(), look.get().layer(), equipment.dye(), missing);
                 if (equipment.dye().isPresent()) variant += "|dye=" + equipment.dye().getAsInt();
@@ -1711,10 +2661,31 @@ public final class BedrockPackCompiler {
             if (raw.length() > 30) raw = raw.substring(raw.length() - 30);
             String texturePath = "textures/twilight/equipment/" + raw + '_' + shortHash(variant);
             packFiles.putIfAbsent(texturePath + ".png", TextureSet.png(texture.get()));
-            packFiles.put("attachables/" + safe + ".worn.json",
-                    jsonBytes(EquipmentModels.attachable(identifier, equipment, look.get(), texturePath)));
+            JsonObject attachable = EquipmentModels.attachable(identifier, equipment, look.get(), texturePath);
+            EquipmentAnimation.Frames frames = null;
+            if (enabled(ExperimentalFeature.ANIMATED_EQUIPMENT)) try {
+                TextureAnimation.Plan plan = shaderLayer && custom.isPresent()
+                        ? EquipmentAnimation.single(resources, vanillaAssets, custom.get().layer(look.get().layer()), custom.get().tint())
+                        : EquipmentAnimation.plan(resources, vanillaAssets, layers.get(), look.get().layer(), equipment.dye());
+                if (plan != null) {
+                    frames = EquipmentAnimation.write(plan, packFiles);
+                    EquipmentAnimation.attach(attachable, safe + "_worn", frames, packFiles);
+                    notices.addAll(plan.notes());
+                }
+            } catch (IOException | RuntimeException unsupported) {
+                notices.add(label + ": equipment animation unavailable; first frame retained: " + unsupported.getMessage());
+            }
+            if (enabled(ExperimentalFeature.WEARABLE_RIGS) && !look.get().wings()) {
+                try {
+                    WearableRig.apply(resources, asset, equipment.slot(), safe, attachable, packFiles);
+                } catch (IOException | RuntimeException invalid) {
+                    notices.add(label + ": custom wearable rig rejected; native armour retained: " + invalid.getMessage());
+                }
+            }
+            packFiles.put("attachables/" + safe + ".worn.json", jsonBytes(attachable));
             if (look.get().wings() && candidate.baseItem().equals("minecraft:elytra")) {
                 gliderWings.computeIfAbsent(texturePath, key -> new ArrayList<>()).add(identifier);
+                if (frames != null) wingAnimations.putIfAbsent(texturePath, frames);
             }
         } catch (IOException | RuntimeException failure) {
             notices.add(label + ": " + failure.getMessage() + "; worn, it shows nothing on Bedrock");
@@ -1728,7 +2699,7 @@ public final class BedrockPackCompiler {
      * elytra from another, so it applies only while the pack's custom elytras all wear the same wings.
      */
     private static void perPlayerElytra(Map<String, List<String>> gliderWings, Map<String, byte[]> packFiles,
-                                        List<String> notices) {
+                                        List<String> notices, Map<String, EquipmentAnimation.Frames> wingAnimations) {
         if (gliderWings.isEmpty()) return;
         List<String> textures = new ArrayList<>(gliderWings.keySet());
         if (textures.size() > com.siberanka.twilight.geyser.ElytraWings.MAX) {
@@ -1738,9 +2709,11 @@ public final class BedrockPackCompiler {
         }
         List<List<String>> items = new ArrayList<>();
         for (String texture : textures) items.add(gliderWings.get(texture));
-        packFiles.put("attachables/twilight_vanilla_elytra.json", jsonBytes(EquipmentModels.perPlayerElytraAttachable(textures)));
+        JsonObject attachable = EquipmentModels.perPlayerElytraAttachable(textures);
         packFiles.put("render_controllers/twilight_elytra.render_controllers.json",
                 jsonBytes(EquipmentModels.perPlayerElytraController(textures.size(), com.siberanka.twilight.geyser.ElytraWings.PROPERTY)));
+        EquipmentAnimation.perWearer(attachable, textures, wingAnimations, packFiles);
+        packFiles.put("attachables/twilight_vanilla_elytra.json", jsonBytes(attachable));
         packFiles.put(com.siberanka.twilight.geyser.ElytraWings.PATH,
                 com.siberanka.twilight.geyser.ElytraWings.json(items).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         notices.add("Bedrock draws a worn elytra with the wings its wearer's twilight:elytra property selects ("
@@ -1749,7 +2722,7 @@ public final class BedrockPackCompiler {
     }
 
     private static void overrideVanillaElytra(Map<String, List<String>> gliderWings, Map<String, byte[]> packFiles,
-                                              List<String> notices) {
+                                              List<String> notices, Map<String, EquipmentAnimation.Frames> wingAnimations) {
         if (gliderWings.isEmpty()) return;
         if (gliderWings.size() > 1) {
             notices.add("custom elytras wear " + gliderWings.size() + " different wings " + gliderWings.keySet()
@@ -1758,10 +2731,24 @@ public final class BedrockPackCompiler {
             return;
         }
         String texture = gliderWings.keySet().iterator().next();
-        packFiles.put("attachables/twilight_vanilla_elytra.json",
-                jsonBytes(EquipmentModels.vanillaElytraAttachable(texture)));
+        JsonObject attachable = EquipmentModels.vanillaElytraAttachable(texture);
+        if (wingAnimations.containsKey(texture))
+            EquipmentAnimation.attach(attachable, "vanilla_elytra", wingAnimations.get(texture), packFiles);
+        packFiles.put("attachables/twilight_vanilla_elytra.json", jsonBytes(attachable));
         notices.add("Bedrock draws every worn elytra, vanilla ones too, with the wings " + texture + " of "
                 + gliderWings.get(texture) + " (Geyser sends them all as minecraft:elytra)");
+    }
+
+    /** Pack entries Geyser warns about at start-up (its loader checks {@code ZipEntry.getName().length() >= 80}). */
+    static JsonObject longPackPaths(java.util.Collection<String> paths) {
+        List<String> matching = paths.stream().filter(path -> path.length() >= 80).sorted().toList();
+        JsonArray examples = new JsonArray();
+        matching.stream().limit(25).forEach(path -> examples.add(path.length() > 200 ? path.substring(0, 200) + "..." : path));
+        JsonObject result = new JsonObject();
+        result.addProperty("threshold", 80);
+        result.addProperty("count", matching.size());
+        result.add("examples", examples);
+        return result;
     }
 
     /**

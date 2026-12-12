@@ -201,6 +201,120 @@ class AnimatedTexturesTest {
     // ------------------------------------------------------------------------------------------ blocks
 
     @Test
+    void samplesTenTickCycleAndFreezesWhenDisabled() {
+        var animation = animated(16, 10, "{\"animation\":{\"frametime\":1}}");
+        assertNull(TextureAnimation.plan(animation, false, 4));
+        try {
+            TextureAnimation.SAMPLING.set(true);
+            var plan = TextureAnimation.plan(animation, false, 4);
+            assertNotNull(plan);
+            assertEquals(5, plan.unitTicks());
+            assertArrayEquals(new int[]{0, 1}, plan.schedule());
+            assertEquals(2, plan.states().size());
+            assertEquals(color(0), plan.states().get(0).getRGB(0, 0));
+            assertEquals(color(5), plan.states().get(1).getRGB(0, 0));
+            assertEquals(List.of("demo:a: its animation has more frames than Bedrock can hold; it plays one frame every 5 ticks over the same cycle"), plan.notes());
+        } finally {
+            TextureAnimation.SAMPLING.remove();
+        }
+    }
+
+    @Test
+    void primeCycleCannotBeSampled() {
+        var animation = animated(16, 11, "{\"animation\":{\"frametime\":1}}");
+        assertNull(TextureAnimation.plan(animation, false, 4));
+        try {
+            TextureAnimation.SAMPLING.set(true);
+            assertNull(TextureAnimation.plan(animation, false, 4));
+        } finally {
+            TextureAnimation.SAMPLING.remove();
+        }
+    }
+
+    @Test
+    void samplingPreservesAPlanThatFits() {
+        var animation = animated(16, 4, "{\"animation\":{\"frametime\":1}}");
+        var original = TextureAnimation.plan(animation, false, 4);
+        assertNotNull(original);
+        try {
+            TextureAnimation.SAMPLING.set(true);
+            var plan = TextureAnimation.plan(animation, false, 4);
+            assertNotNull(plan);
+            assertEquals(1, original.unitTicks());
+            assertEquals(original.unitTicks(), plan.unitTicks());
+            assertArrayEquals(new int[]{0, 1, 2, 3}, original.schedule());
+            assertArrayEquals(original.schedule(), plan.schedule());
+            assertEquals(4, original.states().size());
+            assertEquals(original.states().size(), plan.states().size());
+            for (int i = 0; i < 4; i++) {
+                assertEquals(color(i), original.states().get(i).getRGB(0, 0));
+                assertArrayEquals(original.states().get(i).getRGB(0, 0, 16, 16, null, 0, 16),
+                        plan.states().get(i).getRGB(0, 0, 16, 16, null, 0, 16));
+            }
+            assertEquals(List.of(), original.notes());
+            assertEquals(original.notes(), plan.notes());
+            assertEquals(original.blend(), plan.blend());
+        } finally {
+            TextureAnimation.SAMPLING.remove();
+        }
+    }
+
+    @Test
+    void samplingKeepsTwelveTickCycle() {
+        try {
+            TextureAnimation.SAMPLING.set(true);
+            var plan = TextureAnimation.plan(animated(16, 12, "{\"animation\":{\"frametime\":1}}"), false, 3);
+            assertNotNull(plan);
+            assertEquals(4, plan.unitTicks());
+            assertArrayEquals(new int[]{0, 1, 2}, plan.schedule());
+            assertEquals(12, plan.unitTicks() * plan.schedule().length);
+            assertEquals(3, plan.states().size());
+            assertEquals(color(0), plan.states().get(0).getRGB(0, 0));
+            assertEquals(color(4), plan.states().get(1).getRGB(0, 0));
+            assertEquals(color(8), plan.states().get(2).getRGB(0, 0));
+        } finally {
+            TextureAnimation.SAMPLING.remove();
+        }
+    }
+
+    @Test
+    void samplingFallsBackWhenSampledPixelsAreIdentical() {
+        var animation = animated(16, 12, "{\"animation\":{\"frametime\":1}}");
+        var images = animation.layers().getFirst().track().images();
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 16; x++) {
+                images.get(4).setRGB(x, y, color(0));
+                images.get(8).setRGB(x, y, color(0));
+            }
+        }
+        assertNull(TextureAnimation.plan(animation, false, 3));
+        try {
+            TextureAnimation.SAMPLING.set(true);
+            // Step 4 is the first that fits; its identical pixels compact to one state and freeze the track.
+            assertNull(TextureAnimation.plan(animation, false, 3));
+        } finally {
+            TextureAnimation.SAMPLING.remove();
+        }
+    }
+
+    @Test
+    void sampledFlipbookDoesNotBlend() {
+        try {
+            TextureAnimation.SAMPLING.set(true);
+            var plan = TextureAnimation.plan(animated(16, 10, "{\"animation\":{\"frametime\":1}}"), true, 4);
+            assertNotNull(plan);
+            assertEquals(5, plan.unitTicks());
+            assertArrayEquals(new int[]{0, 1}, plan.schedule());
+            assertEquals(2, plan.states().size());
+            assertEquals(color(0), plan.states().get(0).getRGB(0, 0));
+            assertEquals(color(5), plan.states().get(1).getRGB(0, 0));
+            assertFalse(plan.blend());
+        } finally {
+            TextureAnimation.SAMPLING.remove();
+        }
+    }
+
+    @Test
     void customBlocksPlayAsFlipbooksWithSquareStrips() throws Exception {
         Path source = root.resolve("blocks");
         writeSheet(source.resolve("assets/demo/textures/block/ruby.png"), 16, 4);
@@ -352,7 +466,12 @@ class AnimatedTexturesTest {
             JsonObject description = JsonParser.parseString(text(zip, attachables.getFirst())).getAsJsonObject()
                     .getAsJsonObject("minecraft:attachable").getAsJsonObject("description");
             assertEquals(4, description.getAsJsonObject("textures").keySet().stream().filter(key -> key.matches("f\\d")).count());
-            String icon = names(zip, "textures/twilight/").stream().filter(name -> name.endsWith("_icon.png")).findFirst().orElseThrow();
+            // Deduplication may share the inventory icon with the first animation frame.
+            // Resolve its actual atlas reference, not the old filename convention.
+            JsonObject atlas = JsonParser.parseString(text(zip,"textures/item_texture.json")).getAsJsonObject()
+                    .getAsJsonObject("texture_data");
+            assertEquals(1,atlas.size());
+            String icon = atlas.entrySet().iterator().next().getValue().getAsJsonObject().get("textures").getAsString()+".png";
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(zip.getInputStream(zip.getEntry(icon)).readAllBytes()));
             assertEquals(16, image.getWidth());
             assertEquals(color(3), image.getRGB(4, 4), "the inventory icon is the first listed frame");
@@ -418,6 +537,30 @@ class AnimatedTexturesTest {
         assertTrue(picked.contains("v.sheet==1?2+math.mod(math.floor(q.life_time*20/4),3)"), picked);
         String pre = new String(files.get("entity/twilight_display.entity.json"), StandardCharsets.UTF_8);
         assertTrue(pre.contains("v.sheet=math.floor(v.var/" + DisplayEntityResources.PARTS + ");"));
+    }
+
+    @Test
+    void placedFurnitureOnlyGetsAnimationPriorityWhenEnabled() throws Exception {
+        String furniture = "nexo:furniture/lamp";
+        int limit = DisplayEntityResources.MAX_ANIMATED_SHEETS;
+        for (boolean enabled : List.of(false, true)) {
+            DisplayEntityResources resources = new DisplayEntityResources(enabled);
+            for (int i = 0; i <= limit; i++) {
+                var first = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+                var second = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+                first.setRGB(0, 0, 0xff000000 | i);
+                second.setRGB(0, 0, 0xff100000 | i);
+                var motion = new TextureAnimation.Track("glow", List.of(first, second), new int[]{0, 1},
+                        new int[]{1, 1}, false);
+                var animated = new TextureAnimation.Animated(first, List.of(new TextureAnimation.Layer(motion, 0, 0)));
+                resources.add(DisplayEntityResources.Section.MODEL, i == limit ? furniture : "demo:bone_" + i,
+                        item(), TextureSet.png(first), List.of(new JsonObject()), false, false, animated);
+            }
+            resources.finish(new LinkedHashMap<>());
+            String frozen = enabled ? "demo:bone_" + (limit - 1) : furniture;
+            assertEquals(1, resources.notes().size(), resources.notes().toString());
+            assertTrue(resources.notes().getFirst().startsWith(frozen + ":"), resources.notes().toString());
+        }
     }
 
     @Test

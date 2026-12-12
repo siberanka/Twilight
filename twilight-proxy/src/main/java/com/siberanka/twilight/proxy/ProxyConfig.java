@@ -23,7 +23,9 @@ record ProxyConfig(PackSource defaultSource, Map<String, PackSource> servers, bo
                    com.siberanka.twilight.host.HostSettings host, boolean updateCheck, boolean updateNotify,
                    LocalSettings local, boolean retireStaleFiles, boolean restartWhenEmpty,
                    boolean textLayout, boolean translations, int loadingProtectionSeconds, boolean customBlocks,
-                   boolean itemDisplays, boolean playerHeads, boolean entityModels, com.siberanka.twilight.network.NetworkSettings network,
+                   boolean itemDisplays, boolean frameShadowHitbox, boolean visibleFrameModels, boolean playerHeads,
+                   boolean entityModels,
+                   com.siberanka.twilight.network.NetworkSettings network,
                    com.siberanka.twilight.conflicts.ConflictSettings conflicts) {
     /** {@code local-backends}: read the exports of backends on this machine from their folders. */
     record LocalSettings(boolean enabled, java.util.List<Path> search, Map<String, Path> servers) {
@@ -134,6 +136,8 @@ record ProxyConfig(PackSource defaultSource, Map<String, PackSource> servers, bo
                         .getOrDefault("loading-protection-seconds", "300"), "bedrock.loading-protection-seconds", 0, 1800),
                 bedrockSwitch(root.get("bedrock"), "custom-blocks"),
                 bedrockSwitch(root.get("bedrock"), "item-displays"),
+                bedrockSwitch(root.get("bedrock"), "frame-shadow-hitbox", false),
+                bedrockSwitch(root.get("bedrock"), "visible-frame-models"),
                 bedrockSwitch(root.get("bedrock"), "player-heads"),
                 bedrockSwitch(root.get("bedrock"), "entity-models"),
                 networkSettings(root.get("bedrock-network")),
@@ -157,8 +161,12 @@ record ProxyConfig(PackSource defaultSource, Map<String, PackSource> servers, bo
 
     /** A switch in the {@code bedrock} section; on when missing. */
     private static boolean bedrockSwitch(Object section, String key) {
-        if (section == null) return true;
-        return bool(map(section, "bedrock").getOrDefault(key, "true"), "bedrock." + key);
+        return bedrockSwitch(section, key, true);
+    }
+
+    private static boolean bedrockSwitch(Object section, String key, boolean fallback) {
+        if (section == null) return fallback;
+        return bool(map(section, "bedrock").getOrDefault(key, Boolean.toString(fallback)), "bedrock." + key);
     }
 
     /** The {@code local-backends} section; missing means {@code mode: auto} without extra folders. */

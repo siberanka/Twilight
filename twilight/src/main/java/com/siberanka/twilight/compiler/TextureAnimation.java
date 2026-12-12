@@ -248,6 +248,7 @@ final class TextureAnimation {
 
     /** The mode of the build running on this thread (set by the compiler; tests that skip it get FULL). */
     static final ThreadLocal<Mode> MODE = ThreadLocal.withInitial(() -> Mode.FULL);
+    static final ThreadLocal<Boolean> SAMPLING = ThreadLocal.withInitial(() -> false);
 
     /** Most states of an entity texture in the simple mode. */
     static final int SIMPLE_STATES = 8;
@@ -263,9 +264,21 @@ final class TextureAnimation {
                 layers.replaceAll(layer -> new Layer(layer.track.withoutInterpolation(), layer.x, layer.y));
             }
         }
+        boolean firstAttempt = true;
         while (!layers.isEmpty()) {
             Plan plan = attempt(animated.base(), layers, flipbook, maxStates, notes);
             if (plan != null) return plan;
+            if (firstAttempt && SAMPLING.get()) {
+                Plan sampled = sampled(animated.base(), layers, flipbook, maxStates, notes);
+                if (sampled != null && compact(sampled) != null) {
+                    List<String> sampledNotes = new ArrayList<>(sampled.notes());
+                    String names = String.join(", ", layers.stream().map(layer -> layer.track.name).toList());
+                    sampledNotes.add(names + ": its animation has more frames than Bedrock can hold; it plays one"
+                            + " frame every " + sampled.unitTicks() + " ticks over the same cycle");
+                    return new Plan(sampled.unitTicks(), sampled.schedule(), sampled.states(), false, List.copyOf(sampledNotes));
+                }
+            }
+            firstAttempt = false;
             int slowest = 0;
             for (int i = 1; i < layers.size(); i++) if (layers.get(i).track.period() > layers.get(slowest).track.period()) slowest = i;
             notes.add(layers.get(slowest).track.name + ": its animation does not fit the Bedrock limits together with the"
@@ -368,6 +381,49 @@ final class TextureAnimation {
         }
         for (long step : steps) {
             if (period / step > MAX_UNITS) continue;
+            int units = (int) (period / step);
+            Map<String, Integer> index = new LinkedHashMap<>();
+            List<long[][]> vectors = new ArrayList<>();
+            int[] schedule = new int[units];
+            boolean fits = true;
+            for (int unit = 0; unit < units && fits; unit++) {
+                long tick = unit * step;
+                long[][] vector = new long[layers.size()][];
+                StringBuilder key = new StringBuilder();
+                for (int i = 0; i < vector.length; i++) {
+                    vector[i] = sample(layers.get(i).track, tick);
+                    key.append(Arrays.toString(vector[i]));
+                }
+                Integer found = index.get(key.toString());
+                if (found == null) {
+                    if (index.size() >= cap) { fits = false; break; }
+                    found = index.size();
+                    index.put(key.toString(), found);
+                    vectors.add(vector);
+                }
+                schedule[unit] = found;
+            }
+            if (!fits) continue;
+            List<BufferedImage> states = new ArrayList<>();
+            for (long[][] vector : vectors) states.add(render(base, layers, vector));
+            return new Plan((int) step, schedule, states, false, List.copyOf(notes));
+        }
+        return null;
+    }
+
+    private static Plan sampled(BufferedImage base, List<Layer> layers, boolean flipbook, int maxStates, List<String> notes) {
+        long pixels = (long) base.getWidth() * base.getHeight();
+        int cap = (int) Math.min(maxStates, Math.min(flipbook ? MAX_STRIP_HEIGHT / Math.max(1, base.getHeight()) : Integer.MAX_VALUE,
+                MAX_PIXELS / Math.max(1, pixels)));
+        if (cap < 2) return null;
+        long period = 1;
+        for (Layer layer : layers) {
+            long own = layer.track.period();
+            period = period / gcd(period, own) * own;
+            if (period > MAX_PERIOD) return null;
+        }
+        for (long step = 2; step <= period / 2; step++) {
+            if (period % step != 0 || period / step > MAX_UNITS) continue;
             int units = (int) (period / step);
             Map<String, Integer> index = new LinkedHashMap<>();
             List<long[][]> vectors = new ArrayList<>();

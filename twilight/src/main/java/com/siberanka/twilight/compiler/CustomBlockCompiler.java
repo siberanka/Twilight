@@ -79,6 +79,10 @@ final class CustomBlockCompiler {
         leaves.put("persistent", BOOLEAN);
         leaves.put("waterlogged", BOOLEAN);
         blocks.put("oak_leaves", leaves);
+        blocks.put("chorus_flower", Map.of("age", range(0, 5)));
+        Map<String, List<String>> chorus = new TreeMap<>();
+        for (String face : SIX_FACES) chorus.put(face, BOOLEAN);
+        blocks.put("chorus_plant", chorus);
         BLOCKS = java.util.Collections.unmodifiableMap(blocks);
     }
 
@@ -100,6 +104,12 @@ final class CustomBlockCompiler {
     private final List<String> notices;
     private final JsonObject terrain = new JsonObject();
     private Map<String, Integer> lights = Map.of();
+    private boolean multipart;
+
+    CustomBlockCompiler withMultipart(boolean enabled) {
+        multipart = enabled;
+        return this;
+    }
 
     /** Light levels (1..15) of Java block states, from the content plugin's settings; the pack carries them to Geyser. */
     CustomBlockCompiler withLights(Map<String, Integer> lights) {
@@ -128,25 +138,82 @@ final class CustomBlockCompiler {
         List<String> skipped = new ArrayList<>();
         int conflicts = 0;
         for (Map.Entry<String, Map<String, List<String>>> block : BLOCKS.entrySet()) {
+            if (!multipart && (block.getKey().equals("chorus_plant") || block.getKey().equals("chorus_flower"))) continue;
             Map<String, Variant> states = new LinkedHashMap<>();
+            Map<Variant, ResolvedJavaModel> multipartModels = new LinkedHashMap<>();
             String path = "assets/minecraft/blockstates/" + block.getKey() + ".json";
+            boolean multipartNoticeAdded = false;
+            java.util.Set<String> unknownProperties = new java.util.TreeSet<>();
             // Content plugins each write their own states into the same file; Java uses the effective pack, the
             // others' states are merged in (the effective pack wins where two define the same state).
             for (ResourceIndex.Asset asset : resources.findAll(path)) {
                 JsonObject root;
                 try {
+                    if (asset.size() > 2 * 1024 * 1024) {
+                        notices.add(path + ": blockstate definition exceeds 2 MiB");
+                        continue;
+                    }
                     root = JsonParser.parseString(asset.readUtf8()).getAsJsonObject();
                 } catch (RuntimeException invalid) {
                     notices.add(path + " from " + asset.source().provider() + " is not valid JSON; its blocks are skipped");
                     continue;
                 }
                 if (root.has("multipart") && !root.has("variants")) {
-                    notices.add(path + " from " + asset.source().provider() + " uses multipart; its custom blocks keep the vanilla look on Bedrock");
+                    if (!multipart) {
+                        notices.add(path + " from " + asset.source().provider()
+                                + " uses multipart; its custom blocks keep the vanilla look on Bedrock");
+                        continue;
+                    }
+                    List<String> expanded = expand(block.getValue(), "");
+                    if (expanded.size() > 4096 || !root.get("multipart").isJsonArray()) {
+                        notices.add(path + ": unsupported multipart domain");
+                        continue;
+                    }
+                    if (!multipartNoticeAdded) {
+                        notices.add(path + ": multipart uses stable highest-weight alternatives");
+                        multipartNoticeAdded = true;
+                    }
+                    List<MultipartBlockModels.Part> parts;
+                    try {
+                        parts = MultipartBlockModels.prepare(root.getAsJsonArray("multipart"));
+                    } catch (IOException | RuntimeException invalid) {
+                        notices.add(path + ": multipart definition skipped: " + invalid.getMessage());
+                        continue;
+                    }
+                    for (var part : parts) {
+                        MultipartBlockModels.conditionProperties(part.condition(), unknownProperties, 0);
+                    }
+                    Map<MultipartBlockModels.Part, ResolvedJavaModel> partModels = new java.util.IdentityHashMap<>();
+                    Map<List<MultipartBlockModels.Part>, Variant> compiled = new LinkedHashMap<>();
+                    for (String state : expanded) {
+                        if (states.containsKey(state)) continue;
+                        List<MultipartBlockModels.Part> selected = MultipartBlockModels.matching(parts, state);
+                        if (selected.isEmpty()) continue;
+                        Variant previous = compiled.get(selected);
+                        if (previous != null) {
+                            states.put(state, previous);
+                            continue;
+                        }
+                        if (multipartModels.size() >= 128) {
+                            notices.add(path + " [" + state + "]: vanilla fallback; distinct multipart model limit reached (128)");
+                            continue;
+                        }
+                        try {
+                            ResolvedJavaModel composite = MultipartBlockModels.resolve(selected, resolver, partModels);
+                            if (composite == null) continue;
+                            Variant variant = new Variant("twilight:multipart/" + name(block.getKey(), state), 0, 0, false);
+                            compiled.put(selected, variant);
+                            multipartModels.put(variant, composite);
+                            states.put(state, variant);
+                        } catch (IOException | RuntimeException invalid) {
+                            notices.add(path + " [" + state + "]: multipart model skipped: " + invalid.getMessage());
+                        }
+                    }
                     continue;
                 }
                 if (!root.has("variants") || !root.get("variants").isJsonObject()) continue;
                 for (Map.Entry<String, JsonElement> entry : root.getAsJsonObject("variants").entrySet()) {
-                    Variant variant = variant(entry.getValue());
+                    Variant variant = variant(block.getKey().equals("chorus_flower") ? MultipartBlockModels.choose(entry.getValue()) : entry.getValue());
                     if (variant == null) continue;
                     List<String> expanded = expand(block.getValue(), entry.getKey());
                     if (expanded == null) {
@@ -159,12 +226,16 @@ final class CustomBlockCompiler {
                     }
                 }
             }
+            unknownProperties.removeAll(block.getValue().keySet());
+            if (!unknownProperties.isEmpty()) {
+                notices.add(path + ": unknown multipart condition properties " + unknownProperties);
+            }
             Map<Variant, Look> looks = new LinkedHashMap<>();
             for (Map.Entry<String, Variant> state : states.entrySet()) {
                 Variant variant = state.getValue();
                 Look look = looks.get(variant);
                 if (look == null && !looks.containsKey(variant)) {
-                    look = look(block.getKey(), variant);
+                    look = look(block.getKey(), variant, multipartModels.get(variant));
                     looks.put(variant, look);
                 }
                 if (look == null) continue;
@@ -266,16 +337,16 @@ final class CustomBlockCompiler {
             "oak_leaves", Map.of(0, 0xFF77AB2F),
             "sugar_cane", Map.of(0, 0xFF91BD59));
 
-    private Look look(String block, Variant variant) {
+    private Look look(String block, Variant variant, ResolvedJavaModel precompiled) {
         ResolvedJavaModel model;
         try {
-            model = resolver.resolve(variant.model(), true);
+            model = precompiled == null ? resolver.resolve(variant.model(), true) : precompiled;
         } catch (IOException missing) {
             notices.add("custom block model " + variant.model() + ": " + missing.getMessage() + "; Bedrock keeps the vanilla block");
             return null;
         }
         try {
-            if (!custom(model)) return null;
+            if (!custom(model, block.equals("chorus_plant") || block.equals("chorus_flower"))) return null;
             ResolvedJavaModel untinted = model;
             if (TINTS.containsKey(block)) model = DisplayModels.tinted(model, TINTS.get(block));
             if (model.elements() == null || model.elements().isEmpty() || !drawsAnything(model.elements())) {
@@ -348,7 +419,10 @@ final class CustomBlockCompiler {
             int alpha = alphaKind(image);
             if (plan != null) for (BufferedImage state : plan.states()) alpha = Math.max(alpha, alphaKind(state));
             boolean[] clamped = new boolean[1];
-            JsonObject geometry = geometry(model, atlas, clamped);
+            ResolvedJavaModel fitted = block.equals("chorus_flower") ? fitFlower(model) : model;
+            JsonObject geometry = geometry(fitted, atlas, clamped);
+            if (fitted != model) notices.add("custom block model " + variant.model()
+                    + " uniformly scaled to fit Bedrock block geometry limits");
             if (clamped[0]) {
                 notices.add("custom block model " + variant.model() + " reaches past the space Bedrock allows a block (2 pixels"
                         + " less than Java on each side); its outermost pixels are pulled in");
@@ -412,6 +486,15 @@ final class CustomBlockCompiler {
         if (block.equals("tripwire")) {
             boolean attached = properties.contains("attached=true");
             selection = BedrockPackCompiler.numberArray(-8, attached ? 1 : 0, -8, 16, attached ? 1.5 : 8, 16);
+        } else if (block.equals("chorus_plant")) {
+            selection = BedrockPackCompiler.numberArray(-8, 0, -8, 16, 16, 16);
+            collision.add(BedrockPackCompiler.numberArray(-6, 2, -6, 12, 12, 12));
+            if (properties.contains("up=true")) collision.add(BedrockPackCompiler.numberArray(-6, 14, -6, 12, 2, 12));
+            if (properties.contains("down=true")) collision.add(BedrockPackCompiler.numberArray(-6, 0, -6, 12, 2, 12));
+            if (properties.contains("north=true")) collision.add(BedrockPackCompiler.numberArray(-6, 2, -8, 12, 12, 2));
+            if (properties.contains("south=true")) collision.add(BedrockPackCompiler.numberArray(-6, 2, 6, 12, 12, 2));
+            if (properties.contains("east=true")) collision.add(BedrockPackCompiler.numberArray(-8, 2, -6, 2, 12, 12));
+            if (properties.contains("west=true")) collision.add(BedrockPackCompiler.numberArray(6, 2, -6, 2, 12, 12));
         } else if (block.equals("cactus")) {
             // Java: outline 1..15 x 0..16 x 1..15, collision one pixel lower and inset like the outline.
             selection = BedrockPackCompiler.numberArray(-7, 0, -7, 14, 16, 14);
@@ -499,14 +582,20 @@ final class CustomBlockCompiler {
      * Whether the model draws content-plugin art: a texture outside the minecraft namespace, or one a pack adds
      * or replaces (replacing vanilla textures needs vanilla-override, as for items).
      */
-    private boolean custom(ResolvedJavaModel model) throws IOException {
+    private boolean custom(ResolvedJavaModel model, boolean explicitChorusState) throws IOException {
         for (String sprite : model.textures().values()) {
             if (sprite.equals(TextureSet.MISSING)) continue;
             String texture = TextureSet.spriteTexture(resources, sprite);
             if (!JavaModelResolver.namespace(texture).equals("minecraft")) return true;
             String path = JavaModelResolver.texturePath(texture);
-            if (resources.find(path).isEmpty()) continue;
-            if (vanillaOverride || vanilla == null || vanilla.readTexture(path).isEmpty()) return true;
+            var asset = resources.find(path);
+            if (asset.isEmpty()) continue;
+            if (vanillaOverride || vanilla == null) return true;
+            var original = vanilla.readTexture(path);
+            if (original.isEmpty()) return true;
+            // Chorus has explicit blockstate definitions whose models reuse changed vanilla texture IDs.
+            // Convert only actually changed textures here, without enabling all vanilla texture overrides.
+            if (explicitChorusState && !java.util.Arrays.equals(asset.get().readBytes(), original.get())) return true;
         }
         return false;
     }
@@ -584,6 +673,69 @@ final class CustomBlockCompiler {
      * A block geometry of the model's elements in one bone. Bedrock mirrors a block geometry's x axis against the
      * world (as Geyser's collision boxes do), so Java's east is geometry -x and its east and west faces swap.
      */
+    /**
+     * Preserve flower proportions instead of discarding petals outside the 30-pixel box.
+     * Fit around the block center, including the element pivots; retain original UVs.
+     */
+    static ResolvedJavaModel fitFlower(ResolvedJavaModel model) throws IOException {
+        double[] min = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+        double[] max = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        for (JsonElement value : model.elements()) {
+            JsonObject element = InvertedElements.normalized(value.getAsJsonObject());
+            double[] from = vector(element.getAsJsonArray("from")), to = vector(element.getAsJsonArray("to"));
+            JsonObject rot = element.has("rotation") ? element.getAsJsonObject("rotation") : null;
+            double[] pivot = rot != null && rot.has("origin") ? vector(rot.getAsJsonArray("origin")) : new double[]{8,8,8};
+            double radians = rot != null && rot.has("angle") ? Math.toRadians(rot.get("angle").getAsDouble()) : 0;
+            String axis = rot != null && rot.has("axis") ? rot.get("axis").getAsString() : "y";
+            for (int bits=0;bits<8;bits++) {
+                double[] p = {(bits&1)==0?from[0]:to[0],(bits&2)==0?from[1]:to[1],(bits&4)==0?from[2]:to[2]};
+                include(min,max,p);
+                if (radians != 0) {
+                    double x=p[0]-pivot[0],y=p[1]-pivot[1],z=p[2]-pivot[2],co=Math.cos(radians),si=Math.sin(radians);
+                    double[] rotated=switch(axis) {
+                        case "x" -> new double[]{x,y*co-z*si,y*si+z*co};
+                        case "z" -> new double[]{x*co-y*si,x*si+y*co,z};
+                        default -> new double[]{x*co+z*si,y,-x*si+z*co};
+                    };
+                    for(int i=0;i<3;i++)rotated[i]+=pivot[i];
+                    include(min,max,rotated);
+                }
+            }
+        }
+        double scale=1;
+        for(int i=0;i<3;i++) {
+            double span=max[i]-min[i];
+            if(span>29.9)scale=Math.min(scale,29.9/span);
+            double distance=Math.max(Math.abs(min[i]-8),Math.abs(max[i]-8));
+            if(distance>21.9)scale=Math.min(scale,21.9/distance);
+        }
+        if(scale>=1)return model;
+        JsonArray elements=new JsonArray();
+        for(JsonElement value:model.elements()) {
+            JsonObject element=InvertedElements.normalized(value.getAsJsonObject()).deepCopy();
+            double[] from=vector(element.getAsJsonArray("from")),to=vector(element.getAsJsonArray("to"));
+            JsonObject faces=element.getAsJsonObject("faces");
+            if(faces!=null)for(var entry:faces.entrySet()){
+                JsonObject face=entry.getValue().getAsJsonObject();
+                if(!face.has("uv"))face.add("uv",BedrockPackCompiler.numberArray(BedrockPackCompiler.defaultFaceUv(entry.getKey(),from,to)));
+            }
+            element.add("from",scaled(from,scale));element.add("to",scaled(to,scale));
+            if(element.has("rotation")) {
+                JsonObject rotation=element.getAsJsonObject("rotation");
+                if(rotation.has("origin"))rotation.add("origin",scaled(vector(rotation.getAsJsonArray("origin")),scale));
+            }
+            elements.add(element);
+        }
+        return new ResolvedJavaModel(model.identifier(),elements,model.textures(),model.display(),model.handheld(),
+                model.frontLight(),List.of(),model.ambientOcclusion());
+    }
+    private static void include(double[] min,double[] max,double[] p){
+        for(int i=0;i<3;i++){min[i]=Math.min(min[i],p[i]);max[i]=Math.max(max[i],p[i]);}
+    }
+    private static JsonArray scaled(double[] p,double scale) {
+        return BedrockPackCompiler.numberArray(8+(p[0]-8)*scale,8+(p[1]-8)*scale,8+(p[2]-8)*scale);
+    }
+
     /** Most pixels all parts of a Bedrock block geometry may span on one axis. */
     private static final double MAX_SPAN = 30;
 

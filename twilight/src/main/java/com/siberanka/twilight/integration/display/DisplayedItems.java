@@ -11,6 +11,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -55,6 +56,7 @@ public final class DisplayedItems implements Listener, AutoCloseable {
     private final AtomicBoolean saving = new AtomicBoolean();
     private final AtomicBoolean full = new AtomicBoolean();
     private volatile Consumer<List<String>> onNew = added -> { };
+    private volatile boolean visibleFrames;
 
     private DisplayedItems(Plugin plugin, Path file) {
         this.plugin = plugin;
@@ -63,7 +65,13 @@ public final class DisplayedItems implements Listener, AutoCloseable {
 
     /** Reads the saved keys and starts watching displays. */
     public static DisplayedItems start(Plugin plugin, Path file) {
+        return start(plugin, file, false);
+    }
+
+    /** @param visibleFrames also read visible frames (geyser.visible-frame-models) */
+    public static DisplayedItems start(Plugin plugin, Path file, boolean visibleFrames) {
         DisplayedItems items = new DisplayedItems(plugin, file);
+        items.visibleFrames = visibleFrames;
         items.load();
         Bukkit.getPluginManager().registerEvents(items, plugin);
         items.registerSpawns();
@@ -99,7 +107,7 @@ public final class DisplayedItems implements Listener, AutoCloseable {
         List<String> found = new ArrayList<>();
         for (World world : Bukkit.getWorlds()) {
             for (Entity entity : world.getEntitiesByClasses(ItemDisplay.class, BlockDisplay.class, Item.class, org.bukkit.entity.ItemFrame.class)) {
-                found.addAll(keys(entity));
+                found.addAll(keys(entity, visibleFrames));
             }
         }
         record(found);
@@ -108,12 +116,17 @@ public final class DisplayedItems implements Listener, AutoCloseable {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onEntitiesLoad(EntitiesLoadEvent event) {
         List<String> found = new ArrayList<>();
-        for (Entity entity : event.getEntities()) found.addAll(keys(entity));
+        for (Entity entity : event.getEntities()) found.addAll(keys(entity, visibleFrames));
         record(found);
     }
 
-    /** The keys of an item display's item, a block display's block, a dropped item's or an invisible frame's custom item. */
-    static List<String> keys(Entity entity) {
+    /** An invisible frame's item always counts; a visible frame's item counts only with the switch. */
+    static boolean framed(boolean frameVisible, boolean visibleFrames) {
+        return !frameVisible || visibleFrames;
+    }
+
+    /** The keys of an item display's item, a block display's block, a dropped item's or an invisible frame's (or, with the switch, any frame's) custom item. */
+    static List<String> keys(Entity entity, boolean visibleFrames) {
         try {
             if (entity instanceof ItemDisplay display) {
                 ItemStack stack = display.getItemStack();
@@ -136,7 +149,7 @@ public final class DisplayedItems implements Listener, AutoCloseable {
             }
             if (entity instanceof Item item) return keys(item.getItemStack());
             // Furniture plugins draw items in invisible frames, which Bedrock shows with the item's display model.
-            if (entity instanceof org.bukkit.entity.ItemFrame frame && !frame.isVisible()) return keys(frame.getItem());
+            if (entity instanceof org.bukkit.entity.ItemFrame frame && framed(frame.isVisible(), visibleFrames)) return keys(frame.getItem());
         } catch (RuntimeException | LinkageError unreadable) {
             // An entity a plugin left half set up: nothing to learn from it.
         }
@@ -177,6 +190,12 @@ public final class DisplayedItems implements Listener, AutoCloseable {
         }, plugin, true);
     }
 
+    /** A player putting an item in a frame fires no spawn or load event, so read it a moment later. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onFrameUse(PlayerInteractEntityEvent event) {
+        if (event.getRightClicked() instanceof org.bukkit.entity.ItemFrame frame) later(frame);
+    }
+
     private void later(Entity entity) {
         // Dropped vanilla items are by far the most common entity here and teach nothing.
         if (entity instanceof Item item) {
@@ -184,7 +203,7 @@ public final class DisplayedItems implements Listener, AutoCloseable {
             if (stack == null || !stack.hasItemMeta()) return;
         }
         Runnable read = () -> {
-            if (entity.isValid()) record(keys(entity));
+            if (entity.isValid()) record(keys(entity, visibleFrames));
         };
         try {
             entity.getScheduler().runDelayed(plugin, task -> read.run(), null, 5L);

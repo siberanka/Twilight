@@ -110,6 +110,22 @@ tasks.register<JavaExec>("auditServerSources") {
     }
 }
 
+tasks.register<JavaExec>("auditDatapackCorpus") {
+    group = "verification"
+    description = "Runs the datapack scanner over a corpus folder read-only and writes a JSON report."
+    dependsOn(tasks.testClasses)
+    mainClass = "com.siberanka.twilight.datapack.DatapackCorpusAuditMain"
+    classpath = sourceSets.test.get().runtimeClasspath
+    val output = providers.gradleProperty("twilight.audit.output")
+        .orElse(layout.buildDirectory.file("reports/twilight-datapack-audit.json").map { it.asFile.absolutePath })
+    val corpus = providers.gradleProperty("twilight.audit.corpus")
+    doFirst {
+        val folder = corpus.orNull?.takeIf { it.isNotBlank() }
+            ?: throw GradleException("Pass -Ptwilight.audit.corpus=<folder>")
+        args = listOf(output.get(), folder)
+    }
+}
+
 tasks.register<JavaExec>("auditServerFonts") {
     group = "verification"
     description = "Audits only bitmap-font conversion from server sources read-only."

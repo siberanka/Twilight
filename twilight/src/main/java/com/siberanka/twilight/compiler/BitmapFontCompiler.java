@@ -369,14 +369,18 @@ final class BitmapFontCompiler {
             problem("bitmap providers have inconsistent chars row widths", providerKey, font);
             return;
         }
-        if (!fitsGrid(image, columns, rows.size())) {
-            problem("bitmap textures are not divisible by their glyph grids", providerKey, textureIdentifier);
+        int cellWidth = Math.floorDiv(image.getWidth(), columns);
+        int cellHeight = Math.floorDiv(image.getHeight(), rows.size());
+        if (cellWidth < 1 || cellHeight < 1) {
+            problem("bitmap textures are smaller than their glyph grids", providerKey, textureIdentifier);
             return;
+        }
+        if (image.getWidth() % columns != 0 || image.getHeight() % rows.size() != 0) {
+            notice("bitmap texture " + textureIdentifier + " is not a multiple of its " + columns + "x"
+                    + rows.size() + " glyph grid; trailing pixels are ignored as in Java", textureIdentifier);
         }
         int declaredHeight = integer(provider, "height", 8);
         int declaredAscent = integer(provider, "ascent", declaredHeight);
-        int cellWidth = Math.floorDiv(image.getWidth(), columns);
-        int cellHeight = Math.floorDiv(image.getHeight(), rows.size());
         float scale = declaredHeight / (float) cellHeight;
         if (declaredHeight < 1 && textLayout) {
             // Java's negative-space idiom: a negative height yields a negative advance and
@@ -737,6 +741,7 @@ final class BitmapFontCompiler {
                 int columns = gridColumns(rows);
                 if (columns < 1) continue;
                 int cellWidth = Math.floorDiv(image.getWidth(), columns), cellHeight = Math.floorDiv(image.getHeight(), rows.size());
+                if (cellWidth < 1 || cellHeight < 1) continue;
                 float scale = integer(provider, "height", 8) / (float) cellHeight;
                 for (int row = 0; row < rows.size(); row++) {
                     int[] codePoints = rows.get(row).codePoints().toArray();
@@ -757,11 +762,6 @@ final class BitmapFontCompiler {
     /** The glyph columns of a bitmap provider: the code points of its first {@code chars} row. */
     private static int gridColumns(List<String> rows) {
         return (int) rows.getFirst().codePoints().count();
-    }
-
-    /** Whether a texture divides into equal cells for the grid. */
-    private static boolean fitsGrid(BufferedImage image, int columns, int rowCount) {
-        return Math.floorMod(image.getWidth(), columns) == 0 && Math.floorMod(image.getHeight(), rowCount) == 0;
     }
 
     private TextLayoutTable layoutTable(Map<Integer, Integer> wide, Map<Integer, Integer> shades,

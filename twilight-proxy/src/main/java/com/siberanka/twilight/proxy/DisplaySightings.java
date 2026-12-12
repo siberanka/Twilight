@@ -48,15 +48,20 @@ final class DisplaySightings {
      * kept for the next attempt).
      */
     void flush(List<PackChannel.Key> keys, BiPredicate<String, byte[]> send) {
-        if (keys.isEmpty()) return;
+        flush(server -> keys.isEmpty() ? null : keys.getFirst(), send);
+    }
+
+    void flush(java.util.function.Function<String, PackChannel.Key> keys, BiPredicate<String, byte[]> send) {
         for (Map.Entry<String, Set<String>> entry : pending.entrySet()) {
+            PackChannel.Key signer = keys.apply(entry.getKey());
+            if (signer == null) continue;
             List<String> batch = new ArrayList<>(PackChannel.MAX_DISPLAYED);
             for (String key : entry.getValue()) {
                 batch.add(key);
                 if (batch.size() == PackChannel.MAX_DISPLAYED) break;
             }
             if (batch.isEmpty()) continue;
-            byte[] message = PackChannel.displayed(keys.getFirst(), System.currentTimeMillis(), batch);
+            byte[] message = PackChannel.displayed(signer, System.currentTimeMillis(), batch);
             if (send.test(entry.getKey(), message)) entry.getValue().removeAll(batch);
         }
     }

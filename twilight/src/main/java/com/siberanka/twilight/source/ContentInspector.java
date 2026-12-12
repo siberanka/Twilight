@@ -41,8 +41,14 @@ public final class ContentInspector {
         long archiveBytes = Files.size(path);
         if (archiveBytes > config.maximumSourceBytes()) throw new IOException("Source exceeds size limit: " + path
                 + ". Raise generation.maximum-source-bytes to allow a larger archive.");
+        ZipFile opened;
+        try {
+            opened = new ZipFile(path.toFile());
+        } catch (java.util.zip.ZipException unreadable) {
+            return; // damaged archive: the build skips and reports it (ResourceIndex.skippedSources)
+        }
         counters.bytes += archiveBytes;
-        try (ZipFile zip = new ZipFile(path.toFile())) {
+        try (ZipFile zip = opened) {
             if (zip.size() > config.maximumArchiveEntries()) throw new IOException("Archive entry limit exceeded: " + path);
             // This report only reads ZIP metadata. ResourceIndex checks the actual expanded bytes before exposing assets.
             var entries = zip.entries();

@@ -24,12 +24,17 @@ public final class ResourceIndex implements AutoCloseable {
     private final Map<String, Asset> assets;
     private final Map<String, List<Asset>> alternatives;
     private final List<ZipFile> archives;
+    private final List<String> metadataProblems;
+    private final List<String> skippedSources;
     private AtlasSprites atlasSprites;
 
-    private ResourceIndex(Map<String, Asset> assets, Map<String, List<Asset>> alternatives, List<ZipFile> archives) {
+    private ResourceIndex(Map<String, Asset> assets, Map<String, List<Asset>> alternatives, List<ZipFile> archives,
+                          List<String> metadataProblems, List<String> skippedSources) {
         this.assets = Map.copyOf(assets);
         this.alternatives = Map.copyOf(alternatives);
         this.archives = List.copyOf(archives);
+        this.metadataProblems = List.copyOf(metadataProblems);
+        this.skippedSources = List.copyOf(skippedSources);
     }
 
     public static ResourceIndex build(List<ContentSource> sources, TwilightConfig config) throws IOException {
@@ -40,25 +45,45 @@ public final class ResourceIndex implements AutoCloseable {
         Map<String, Asset> assets = new LinkedHashMap<>();
         Map<String, List<Asset>> alternatives = new LinkedHashMap<>();
         List<ZipFile> archives = new ArrayList<>();
+        List<String> metadataProblems = new ArrayList<>();
+        List<String> skippedSources = new ArrayList<>();
         try {
             for (ContentSource source : sources) {
+                try {
                 if (source.kind() == ContentSource.Kind.MODEL_SOURCE) indexModelDirectory(source, assets, alternatives, config);
                 else if (source.kind() == ContentSource.Kind.PROVIDER_DATA) indexProviderData(source, assets, alternatives, config);
                 else if (Files.isDirectory(source.path())) indexDirectory(source, assets, alternatives, config, packFormat);
                 else {
-                    ZipFile archive = new ZipFile(source.path().toFile());
+                    ZipFile archive;
+                    try {
+                        archive = new ZipFile(source.path().toFile());
+                    } catch (java.util.zip.ZipException unreadable) {
+                        // A damaged or truncated archive is left out like a pack Java cannot open; the others convert.
+                        skippedSources.add("Skipped unreadable source archive " + source.path().getFileName() + " ("
+                                + source.provider() + "): " + unreadable.getMessage());
+                        continue;
+                    }
                     archives.add(archive);
                     indexArchive(source, archive, assets, alternatives, config, packFormat);
                 }
+                } catch (PackOverlays.MetadataException invalid) {
+                    metadataProblems.add(source.provider() + " (" + source.kind() + "): " + invalid.getMessage());
+                }
             }
             alternatives.replaceAll((ignored, stack) -> List.copyOf(stack.reversed()));
-            return new ResourceIndex(assets, alternatives, archives);
+            return new ResourceIndex(assets, alternatives, archives, metadataProblems, skippedSources);
         } catch (IOException | RuntimeException failure) {
             for (ZipFile archive : archives) try { archive.close(); } catch (IOException suppressed) { failure.addSuppressed(suppressed); }
             if (failure instanceof IOException io) throw io;
             throw (RuntimeException) failure;
         }
     }
+
+    /** Metadata errors for sources omitted from this index. */
+    public List<String> metadataProblems() { return metadataProblems; }
+
+    /** Archives that could not be opened (damaged or truncated ZIPs) and were left out of this index. */
+    public List<String> skippedSources() { return skippedSources; }
 
     public Optional<Asset> find(String path) {
         return Optional.ofNullable(assets.get(normalize(path)));

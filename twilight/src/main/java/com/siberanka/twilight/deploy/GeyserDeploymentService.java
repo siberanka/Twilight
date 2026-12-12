@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
@@ -28,10 +29,12 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.regex.Pattern;
 import java.util.zip.ZipFile;
 
 public final class GeyserDeploymentService {
     private static final DateTimeFormatter SNAPSHOT_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
+    private static final Pattern SNAPSHOT_NAME = Pattern.compile("\\d{8}-\\d{6}-\\d{3}(-\\d{3})?");
     private final Path serverRoot;
     private final Path dataDirectory;
     private TwilightConfig config;
@@ -153,7 +156,8 @@ public final class GeyserDeploymentService {
         Path root = backupRoot();
         if (!Files.isDirectory(root)) return List.of();
         try (var stream = Files.list(root)) {
-            return stream.filter(Files::isDirectory).sorted(Comparator.comparing(Path::getFileName).reversed()).toList();
+            return stream.filter(Files::isDirectory).filter(path -> Files.isRegularFile(path.resolve("deployment.properties")))
+                    .sorted(Comparator.comparing(Path::getFileName).reversed()).toList();
         }
     }
 
@@ -263,6 +267,20 @@ public final class GeyserDeploymentService {
         if (files.putIfAbsent(target.replace('\\', '/'), source) != null) throw new IOException("Duplicate deployment target: " + target);
     }
 
+    static Path reserveSnapshotDirectory(Path root, String timestamp) throws IOException {
+        Files.createDirectories(root);
+        // Suffixes sort after their timestamp and before any later timestamp.
+        for (int n = 0; n <= 999; n++) {
+            Path candidate = root.resolve(n == 0 ? timestamp : timestamp + "-" + String.format(Locale.ROOT, "%03d", n));
+            try {
+                return Files.createDirectory(candidate);
+            } catch (FileAlreadyExistsException ignored) {
+                // Try the next name.
+            }
+        }
+        throw new IOException("No free backup snapshot name for " + timestamp);
+    }
+
     private Path snapshot(Path geyser, Properties manifest) throws IOException {
         List<String> existing = new ArrayList<>();
         for (String relative : manifest.stringPropertyNames()) {
@@ -270,17 +288,28 @@ public final class GeyserDeploymentService {
         }
         existing.sort(String::compareTo);
         if (existing.isEmpty()) return null;
-        Path snapshot = backupRoot().resolve(SNAPSHOT_TIME.format(LocalDateTime.now()));
-        Files.createDirectories(snapshot.resolve("files"));
-        for (String relative : existing) {
-            Path source = resolveTarget(geyser, relative);
-            Path destination = snapshot.resolve("files").resolve(relative).normalize();
-            ensureWithin(snapshot.resolve("files"), destination);
-            Files.createDirectories(destination.getParent());
-            Files.copy(source, destination, StandardCopyOption.COPY_ATTRIBUTES);
+        Path snapshot = reserveSnapshotDirectory(backupRoot(), SNAPSHOT_TIME.format(LocalDateTime.now()));
+        try {
+            Files.createDirectories(snapshot.resolve("files"));
+            for (String relative : existing) {
+                Path source = resolveTarget(geyser, relative);
+                Path destination = snapshot.resolve("files").resolve(relative).normalize();
+                ensureWithin(snapshot.resolve("files"), destination);
+                Files.createDirectories(destination.getParent());
+                Files.copy(source, destination, StandardCopyOption.COPY_ATTRIBUTES);
+            }
+            Path temporary = snapshot.resolve("deployment.properties.tmp");
+            writeProperties(temporary, manifest);
+            moveReplace(temporary, snapshot.resolve("deployment.properties"));
+            return snapshot;
+        } catch (IOException | RuntimeException failure) {
+            try {
+                deleteTree(snapshot, backupRoot());
+            } catch (IOException | RuntimeException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
         }
-        writeProperties(snapshot.resolve("deployment.properties"), manifest);
-        return snapshot;
     }
 
     private void stageAndVerify(Path staging, Map<String, Path> artifacts) throws IOException {
@@ -365,6 +394,14 @@ public final class GeyserDeploymentService {
     private void retainNewestSnapshots() throws IOException {
         List<Path> snapshots = snapshots();
         for (int index = config.backupsToKeep(); index < snapshots.size(); index++) deleteTree(snapshots.get(index), backupRoot());
+        if (!Files.isDirectory(backupRoot())) return;
+        try (var stream = Files.list(backupRoot())) {
+            for (Path path : stream.filter(Files::isDirectory)
+                    .filter(path -> SNAPSHOT_NAME.matcher(path.getFileName().toString()).matches())
+                    .filter(path -> !Files.exists(path.resolve("deployment.properties"))).toList()) {
+                deleteTree(path, backupRoot());
+            }
+        }
     }
 
     private static void moveReplace(Path source, Path target) throws IOException {

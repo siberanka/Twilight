@@ -3,8 +3,13 @@ package com.siberanka.twilight.integration.heads;
 
 import com.siberanka.twilight.geyser.CustomSkulls;
 import com.siberanka.twilight.geyser.HeadTextures;
+import com.siberanka.twilight.integration.model.EntityModelRuntime;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.Skull;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
@@ -16,13 +21,20 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.ItemSpawnEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.EntitiesLoadEvent;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.profile.PlayerProfile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -67,6 +79,15 @@ public final class PlayerHeads implements Listener, AutoCloseable {
         PlayerHeads heads = new PlayerHeads(plugin, file);
         heads.load();
         Bukkit.getPluginManager().registerEvents(heads, plugin);
+        if (!EntityModelRuntime.isFolia()) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                List<String> found = new ArrayList<>();
+                for (World world : Bukkit.getWorlds()) {
+                    for (Chunk chunk : world.getLoadedChunks()) blocks(chunk, found);
+                }
+                heads.record(found);
+            }, 1L);
+        }
         return heads;
     }
 
@@ -119,6 +140,86 @@ public final class PlayerHeads implements Listener, AutoCloseable {
         record(found);
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onChunkLoad(ChunkLoadEvent event) {
+        List<String> found = new ArrayList<>();
+        blocks(event.getChunk(), found);
+        record(found);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBlockPlace(BlockPlaceEvent event) {
+        List<String> found = new ArrayList<>();
+        head(event.getItemInHand(), found);
+        record(found);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        later(player, () -> {
+            List<String> found = new ArrayList<>();
+            inventory(player.getInventory(), found);
+            inventory(player.getEnderChest(), found);
+            record(found);
+        }, 40L);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onClose(InventoryCloseEvent event) {
+        List<String> found = new ArrayList<>();
+        inventory(event.getPlayer().getInventory(), found);
+        record(found);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPickup(EntityPickupItemEvent event) {
+        List<String> found = new ArrayList<>();
+        head(event.getItem().getItemStack(), found);
+        record(found);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onItemSpawn(ItemSpawnEvent event) {
+        List<String> found = new ArrayList<>();
+        head(event.getEntity().getItemStack(), found);
+        record(found);
+    }
+
+    static void blocks(Chunk chunk, List<String> found) {
+        try {
+            // Paper builds block states for head blocks only; older Paper and Spigot read every block entity.
+            java.util.Collection<BlockState> states;
+            try {
+                states = chunk.getTileEntities(block -> {
+                    Material type = block.getType();
+                    return type == Material.PLAYER_HEAD || type == Material.PLAYER_WALL_HEAD;
+                }, false);
+            } catch (NoSuchMethodError older) {
+                try {
+                    states = List.of(chunk.getTileEntities(false));
+                } catch (NoSuchMethodError spigot) {
+                    states = List.of(chunk.getTileEntities());
+                }
+            }
+            List<String> chunkHeads = new ArrayList<>();
+            for (BlockState state : states) {
+                if (state instanceof Skull skull) profile(skull.getOwnerProfile(), chunkHeads);
+            }
+            found.addAll(chunkHeads);
+        } catch (RuntimeException | LinkageError unreadable) {
+            // A chunk that cannot be inspected contributes no heads.
+        }
+    }
+
+    static void inventory(Inventory inventory, List<String> found) {
+        try {
+            for (ItemStack stack : inventory.getContents()) head(stack, found);
+        } catch (RuntimeException unreadable) {
+            // An inventory may no longer be available when it is inspected.
+        }
+    }
+
     /** The skins of the heads an entity wears, holds or shows. */
     static void entity(Entity entity, List<String> found) {
         try {
@@ -143,7 +244,14 @@ public final class PlayerHeads implements Listener, AutoCloseable {
         if (stack == null || stack.getType() != Material.PLAYER_HEAD || !stack.hasItemMeta()) return;
         if (!(stack.getItemMeta() instanceof SkullMeta skull)) return;
         try {
-            var profile = skull.getOwnerProfile();
+            profile(skull.getOwnerProfile(), found);
+        } catch (RuntimeException | LinkageError older) {
+            // A server without profile textures in its API (before 1.18): such heads stay Steve's on Bedrock.
+        }
+    }
+
+    static void profile(PlayerProfile profile, List<String> found) {
+        try {
             if (profile == null) return;
             var skin = profile.getTextures().getSkin();
             String hash = skin == null ? null : HeadTextures.fromUrl(skin.toString());

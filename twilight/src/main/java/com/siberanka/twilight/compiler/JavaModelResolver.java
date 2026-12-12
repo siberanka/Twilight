@@ -1,6 +1,5 @@
 package com.siberanka.twilight.compiler;
 
-import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -136,7 +135,7 @@ final class JavaModelResolver {
         synchronized (repairs) { return List.copyOf(repairs.values()); }
     }
 
-    private static ResolvedJavaModel merge(List<ResolvedJavaModel> models) {
+    static ResolvedJavaModel merge(List<ResolvedJavaModel> models) {
         com.google.gson.JsonArray elements = new com.google.gson.JsonArray();
         Map<String, String> textures = new LinkedHashMap<>();
         JsonObject display = new JsonObject();

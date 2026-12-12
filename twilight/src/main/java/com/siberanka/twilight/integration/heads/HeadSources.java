@@ -119,6 +119,13 @@ public final class HeadSources {
         return new Found(Set.copyOf(skins), Set.copyOf(names), Set.copyOf(ids), files[0]);
     }
 
+    /** Static texture profiles only; does not resolve player names or contact external services. */
+    public static Set<String> literalSkins(String text) {
+        Set<String> skins = new LinkedHashSet<>();
+        read(text, skins, new LinkedHashSet<>(), new LinkedHashSet<>());
+        return Set.copyOf(skins);
+    }
+
     /** The heads one text names. */
     static void read(String text, Set<String> skins, Set<String> names, Set<String> ids) {
         if (text.indexOf("eyJ") >= 0 || text.indexOf("ewo") >= 0 || text.indexOf("e3") >= 0) {

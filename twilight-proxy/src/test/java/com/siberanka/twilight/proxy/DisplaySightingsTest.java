@@ -54,6 +54,23 @@ class DisplaySightingsTest {
         assertEquals(3, messages[0]);
     }
 
+    @Test void signsEachServerWithItsLearnedKey() {
+        PackChannel.Key other = PackChannel.Key.derive("another-secret-entirely");
+        AutoTransfers transfers = new AutoTransfers(null, null);
+        transfers.keys(List.of(KEY, other));
+        transfers.learn("survival", other);
+        DisplaySightings sightings = new DisplaySightings();
+        sightings.seen("survival", List.of("model=a:b"));
+        sightings.seen("lobby", List.of("model=a:c"));
+        Map<String, byte[]> sent = new ConcurrentHashMap<>();
+        sightings.flush(transfers::keyFor, (server, message) -> { sent.put(server, message); return true; });
+        long now = System.currentTimeMillis();
+        assertNotNull(PackChannel.read(sent.get("survival"), List.of(other), now));
+        assertNull(PackChannel.read(sent.get("survival"), List.of(KEY), now));
+        assertNotNull(PackChannel.read(sent.get("lobby"), List.of(KEY), now));
+        assertEquals(0, sightings.pending());
+    }
+
     @Test void displayedMessagesRejectTamperingAndBadKeys() {
         long now = System.currentTimeMillis();
         byte[] message = PackChannel.displayed(KEY, now, List.of("model=a:b", "minecraft:paper|str=lamp"));

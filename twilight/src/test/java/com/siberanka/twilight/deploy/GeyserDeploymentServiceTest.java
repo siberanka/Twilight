@@ -6,6 +6,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.io.IOException;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.List;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipEntry;
@@ -15,6 +18,7 @@ import java.util.zip.ZipOutputStream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class GeyserDeploymentServiceTest {
     @TempDir Path root;
@@ -33,7 +37,6 @@ class GeyserDeploymentServiceTest {
             Files.writeString(output.resolve("geyser_item_mappings.json"), "mapping-" + version);
             DeploymentResult result = service.deploy(data.resolve("build/current"));
             assertTrue(result.success());
-            Thread.sleep(2);
         }
 
         assertEquals("pack-5", readTexture(geyser.resolve("packs/twilight.zip")));
@@ -45,6 +48,60 @@ class GeyserDeploymentServiceTest {
         assertEquals("pack-4", readTexture(geyser.resolve("packs/twilight.zip")));
         assertEquals("mapping-4", Files.readString(geyser.resolve("custom_mappings/twilight_item_mappings.json")));
         assertFalse(Files.exists(root.resolve("outside")));
+    }
+
+    @Test
+    void reservesDistinctOrderedSnapshotNamesForTheSameTimestamp() throws Exception {
+        String timestamp = "20261210-120000-000";
+        Path first = GeyserDeploymentService.reserveSnapshotDirectory(root, timestamp);
+        Path second = GeyserDeploymentService.reserveSnapshotDirectory(root, timestamp);
+        Path third = GeyserDeploymentService.reserveSnapshotDirectory(root, timestamp);
+        assertEquals("20261210-120000-000", first.getFileName().toString());
+        assertEquals("20261210-120000-000-001", second.getFileName().toString());
+        assertEquals("20261210-120000-000-002", third.getFileName().toString());
+        Path later = Files.createDirectory(root.resolve("20261210-120000-001"));
+        assertEquals(List.of("20261210-120000-001", "20261210-120000-000-002",
+                "20261210-120000-000-001", "20261210-120000-000"),
+                List.of(first, second, third, later).stream().map(path -> path.getFileName().toString())
+                        .sorted(Comparator.reverseOrder()).toList());
+    }
+
+    @Test
+    void failsAfterTheLastSnapshotName() throws Exception {
+        String timestamp = "20261210-120000-000";
+        Files.createDirectory(root.resolve(timestamp));
+        for (int n = 1; n <= 999; n++) {
+            Files.createDirectory(root.resolve(timestamp + "-" + String.format(Locale.ROOT, "%03d", n)));
+        }
+        assertThrows(IOException.class, () -> GeyserDeploymentService.reserveSnapshotDirectory(root, timestamp));
+        assertFalse(Files.exists(root.resolve("20261210-120000-000-1000")));
+    }
+
+    @Test
+    void incompleteSnapshotsAreNeitherListedNorKept() throws Exception {
+        Path geyser = Files.createDirectories(root.resolve("plugins/Geyser-Spigot"));
+        Files.createDirectories(geyser.resolve("packs"));
+        Path data = Files.createDirectories(root.resolve("plugins/Twilight"));
+        Path output = Files.createDirectories(data.resolve("build/current/custom_mappings"));
+        GeyserDeploymentService service = new GeyserDeploymentService(root, data, config());
+        for (int version = 1; version <= 2; version++) {
+            writePack(data.resolve("build/current/pack.zip"), "pack-" + version);
+            Files.writeString(output.resolve("geyser_item_mappings.json"), "mapping-" + version);
+            service.deploy(output.getParent());
+        }
+        int count = service.snapshots().size();
+        Path incomplete = data.resolve("backups/geyser/20000101-000000-000");
+        Files.createDirectories(incomplete.resolve("files"));
+        assertFalse(service.snapshots().contains(incomplete));
+        assertEquals(count, service.snapshots().size());
+        Path notes = Files.createDirectory(data.resolve("backups/geyser/notes"));
+        writePack(data.resolve("build/current/pack.zip"), "pack-3");
+        Files.writeString(output.resolve("geyser_item_mappings.json"), "mapping-3");
+        service.deploy(output.getParent());
+        assertFalse(Files.exists(incomplete));
+        assertTrue(Files.isDirectory(notes));
+        service.rollback(1);
+        assertEquals("pack-2", readTexture(geyser.resolve("packs/twilight.zip")));
     }
 
     @Test

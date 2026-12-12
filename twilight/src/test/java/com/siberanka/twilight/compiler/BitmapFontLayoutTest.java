@@ -182,6 +182,78 @@ class BitmapFontLayoutTest {
                 output.result.notices().toString());
     }
 
+    @Test
+    void ignoresTrailingPixelsInUnevenBitmapGrid() throws Exception {
+        BufferedImage image = gridImage(17);
+        addGrid(image);
+        var uneven = compile(512,true);
+        addGridTexture(gridImage(16));
+        var divisible = compile(512,true);
+        assertTrue(uneven.result.problems().isEmpty(), uneven.result.problems().toString());
+        assertEquals(2, uneven.result.glyphs());
+        assertEquals(1, uneven.result.notices().size());
+        assertTrue(uneven.result.notices().getFirst().contains("bitmap texture test:grid.png is not a multiple of its 2x1 glyph grid; trailing pixels are ignored as in Java"));
+        BufferedImage unevenPage = uneven.page("E0");
+        BufferedImage divisiblePage = divisible.page("E0");
+        assertArrayEquals(divisiblePage.getRGB(0,0,32,16,null,0,32), unevenPage.getRGB(0,0,32,16,null,0,32));
+        assertEquals(0xFFFF0000, unevenPage.getRGB(7,3));
+        assertEquals(0xFF00FF00, unevenPage.getRGB(23,3));
+        var unevenJson = com.google.gson.JsonParser.parseString(new String(uneven.files.get("twilight/text-layout.json"), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+        var divisibleJson = com.google.gson.JsonParser.parseString(new String(divisible.files.get("twilight/text-layout.json"), java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+        var unevenEntries = unevenJson.getAsJsonObject("fonts").getAsJsonObject("minecraft:default");
+        var divisibleEntries = divisibleJson.getAsJsonObject("fonts").getAsJsonObject("minecraft:default");
+        for (String code : List.of("E000", "E001")) {
+            // Eight inked columns at scale one advance by nine units.
+            assertEquals(9f, unevenEntries.getAsJsonArray(code).get(4).getAsFloat());
+            assertEquals(divisibleEntries.getAsJsonArray(code).get(4).getAsFloat(), unevenEntries.getAsJsonArray(code).get(4).getAsFloat());
+        }
+    }
+
+    @Test
+    void rejectsBitmapSmallerThanItsGrid() throws Exception {
+        addGrid(gridImage(1));
+        var output = compile();
+        assertEquals(0, output.result.glyphs());
+        assertTrue(output.result.problems().stream().anyMatch(p -> p.contains("bitmap textures are smaller than their glyph grids")));
+        assertFalse(output.files.containsKey("font/glyph_E0.png"));
+    }
+
+    @Test
+    void divisibleBitmapGridAddsNoNotice() throws Exception {
+        addGrid(gridImage(16));
+        var output = compile();
+        assertEquals(2, output.result.glyphs());
+        assertTrue(output.result.problems().isEmpty());
+        assertTrue(output.result.notices().isEmpty(), output.result.notices().toString());
+    }
+
+    private BufferedImage gridImage(int width) {
+        BufferedImage image = new BufferedImage(width,8,BufferedImage.TYPE_INT_ARGB);
+        for (int y=0;y<8;y++) for (int x=0;x<width;x++) {
+            image.setRGB(x,y,x<8 ? 0xFFFF0000 : 0xFF00FF00);
+        }
+        return image;
+    }
+
+    private void addGrid(BufferedImage image) throws Exception {
+        addGridTexture(image);
+        JsonObject provider = new JsonObject();
+        provider.addProperty("type","bitmap");
+        provider.addProperty("file","test:grid.png");
+        provider.addProperty("height",8);
+        provider.addProperty("ascent",8);
+        JsonArray chars = new JsonArray();
+        chars.add("\uE000\uE001");
+        provider.add("chars",chars);
+        providers.add(provider);
+    }
+
+    private void addGridTexture(BufferedImage image) throws Exception {
+        Path path = root.resolve("assets/test/textures/grid.png");
+        Files.createDirectories(path.getParent());
+        ImageIO.write(image,"PNG",path.toFile());
+    }
+
     private void add(int codePoint,int sourceSize,int height,int ascent,int visibleStart,int visibleEnd) throws Exception {
         BufferedImage image=new BufferedImage(sourceSize,sourceSize,BufferedImage.TYPE_INT_ARGB);
         for(int y=visibleStart;y<visibleEnd;y++) for(int x=0;x<sourceSize;x++) image.setRGB(x,y,0xFFFF0000);

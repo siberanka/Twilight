@@ -76,11 +76,91 @@ class ResourceIndexOverlayTest {
     }
 
     @Test void rejectsTraversalInOverlayDirectory() throws Exception {
+        Files.createDirectories(root.resolve(ASSET).getParent());
+        Files.writeString(root.resolve(ASSET), "base");
         for (String name : List.of("../escape", ".", "..", "", "nested/path", "C:escape")) {
             Files.writeString(root.resolve("pack.mcmeta"),
                     "{\"overlays\":{\"entries\":[{\"directory\":\"" + name + "\",\"formats\":88}]}}");
-            assertThrows(java.io.IOException.class, () -> ResourceIndex.build(sources(root), config(),
-                    ignored -> new ResourceIndex.PackFormat(88,0)), name);
+            try (ResourceIndex index = ResourceIndex.build(sources(root), config(),
+                    ignored -> new ResourceIndex.PackFormat(88,0))) {
+                assertTrue(index.find(ASSET).isEmpty(), name);
+                assertEquals(1, index.metadataProblems().size());
+                assertTrue(index.metadataProblems().getFirst().contains("overlays.entries[0]: directory"));
+            }
+        }
+    }
+
+    @Test void singleElementArrayEndpointsMeanMajorVersions() throws Exception {
+        Files.createDirectories(root.resolve(ASSET).getParent());
+        Files.createDirectories(root.resolve("o").resolve(ASSET).getParent());
+        Files.writeString(root.resolve(ASSET), "base");
+        Files.writeString(root.resolve("o").resolve(ASSET), "overlay");
+        Files.writeString(root.resolve("pack.mcmeta"), "{\"overlays\":{\"entries\":[{\"directory\":\"o\",\"min_format\":[75],\"max_format\":[75]}]}}");
+        for (var sample : Map.of(new ResourceIndex.PackFormat(75,0), "overlay", new ResourceIndex.PackFormat(75,9), "overlay",
+                new ResourceIndex.PackFormat(76,0), "base", new ResourceIndex.PackFormat(74,2147483647), "base").entrySet()) {
+            try (ResourceIndex index = ResourceIndex.build(sources(root), config(), ignored -> sample.getKey())) {
+                assertEquals(sample.getValue(), index.find(ASSET).orElseThrow().readUtf8());
+            }
+        }
+    }
+
+    @Test void exactTwoElementEndpointsCompareMinor() throws Exception {
+        Files.createDirectories(root.resolve(ASSET).getParent());
+        Files.createDirectories(root.resolve("o").resolve(ASSET).getParent());
+        Files.writeString(root.resolve(ASSET), "base");
+        Files.writeString(root.resolve("o").resolve(ASSET), "overlay");
+        Files.writeString(root.resolve("pack.mcmeta"), "{\"overlays\":{\"entries\":[{\"directory\":\"o\",\"min_format\":[75,2],\"max_format\":[75,4]}]}}");
+        for (var sample : Map.of(1, "base", 2, "overlay", 4, "overlay", 5, "base").entrySet()) {
+            try (ResourceIndex index = ResourceIndex.build(sources(root), config(), ignored -> new ResourceIndex.PackFormat(75, sample.getKey()))) {
+                assertEquals(sample.getValue(), index.find(ASSET).orElseThrow().readUtf8());
+            }
+        }
+    }
+
+    @Test void nonIntegerEndpointsAreRejectedWithTheirLocation() throws Exception {
+        Files.createDirectories(root.resolve(ASSET).getParent());
+        Files.writeString(root.resolve(ASSET), "base");
+        for (String value : List.of("75.5", "\"75\"", "true", "-1", "2147483648", "[75,1,2]", "[]")) {
+            Files.writeString(root.resolve("pack.mcmeta"), "{\"overlays\":{\"entries\":[{\"directory\":\"a\",\"formats\":1},{\"directory\":\"o\",\"min_format\":1,\"max_format\":" + value + "}]}}");
+            try (ResourceIndex index = ResourceIndex.build(sources(root), config(), ignored -> new ResourceIndex.PackFormat(75,0))) {
+                assertTrue(index.find(ASSET).isEmpty(), value);
+                assertEquals(1, index.metadataProblems().size());
+                assertTrue(index.metadataProblems().getFirst().contains("overlays.entries[1]: max_format"), value);
+            }
+        }
+    }
+
+    @Test void oneSidedRangeNamesTheMissingEndpoint() throws Exception {
+        Files.writeString(root.resolve("pack.mcmeta"), "{\"overlays\":{\"entries\":[{\"directory\":\"o\",\"min_format\":75}]}}");
+        try (ResourceIndex index = ResourceIndex.build(sources(root), config(), ignored -> new ResourceIndex.PackFormat(75,0))) {
+            assertEquals(1, index.metadataProblems().size());
+            assertTrue(index.metadataProblems().getFirst().contains("overlays.entries[0]: missing max_format"));
+        }
+    }
+
+    @Test void anInvalidSourceDoesNotHideOtherSources() throws Exception {
+        Path first = root.resolve("first"), second = root.resolve("second");
+        Files.createDirectories(first.resolve(ASSET).getParent());
+        Files.createDirectories(second.resolve(ASSET).getParent());
+        Files.writeString(first.resolve(ASSET), "first");
+        Files.writeString(second.resolve(ASSET), "second");
+        Files.writeString(second.resolve("pack.mcmeta"), "{\"overlays\":{\"entries\":[{\"directory\":\"../x\",\"formats\":1}]}}");
+        List<ContentSource> packs = List.of(new ContentSource("first", ContentSource.Kind.RESOURCE_PACK, first, 1),
+                new ContentSource("second", ContentSource.Kind.RESOURCE_PACK, second, 1));
+        try (ResourceIndex index = ResourceIndex.build(packs, config(), ignored -> new ResourceIndex.PackFormat(75,0))) {
+            assertEquals("first", index.find(ASSET).orElseThrow().readUtf8());
+            assertEquals(1, index.metadataProblems().size());
+        }
+    }
+
+    @Test void longValuesAreShortenedInTheMessage() throws Exception {
+        String name = "a".repeat(200) + "/x";
+        Files.writeString(root.resolve("pack.mcmeta"), "{\"overlays\":{\"entries\":[{\"directory\":\"" + name + "\",\"formats\":1}]}}");
+        try (ResourceIndex index = ResourceIndex.build(sources(root), config(), ignored -> new ResourceIndex.PackFormat(75,0))) {
+            assertEquals(1, index.metadataProblems().size());
+            String message = index.metadataProblems().getFirst();
+            assertTrue(message.contains("..."));
+            assertTrue(message.length() < 400);
         }
     }
 

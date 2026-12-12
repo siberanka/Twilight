@@ -5,6 +5,22 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.siberanka.twilight.compiler.BuildResult;
+import java.nio.file.Path;
+import java.util.List;
+
+class BuildSuccessDecisionTest {
+    @Test void recordsOnlyCompleteBuilds() {
+        assertTrue(TwilightPlugin.recordAsSuccessful(result(false)));
+        assertFalse(TwilightPlugin.recordAsSuccessful(result(true)));
+    }
+
+    private BuildResult result(boolean incomplete) {
+        return new BuildResult(Path.of("pack"), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                List.of(), "", List.of(), incomplete);
+    }
+}
+
 class RestartRequestTest {
     @Test void repeatedBuildsOnlyAnnounceNewReasonsAndARevertedModelClearsTheRequest() {
         var idle = new TwilightPlugin.RestartRequest(false, false, 0);

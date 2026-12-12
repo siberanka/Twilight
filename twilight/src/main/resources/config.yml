@@ -3,6 +3,9 @@ vanilla-override: false
 
 generation:
   strict: true
+  # Converted items without a Java name show their base item's name on Bedrock (in the player's language
+  # where Bedrock has one) instead of their Bedrock identifier. Names on Java items still win.
+  vanilla-item-names: true
   # Startup and supported provider reload events trigger a debounced conversion.
   auto-build-on-startup: true
   sync-provider-changes: true
@@ -11,7 +14,8 @@ generation:
   provider-command-delay-ticks: 100
   maximum-source-bytes: 1073741824
   maximum-archive-entries: 100000
-  # Hash-verified Mojang client/asset caches resolve explicit vanilla dependencies.
+  # Downloads hash-verified Mojang Java client assets (Minecraft EULA) on this server, only for vanilla files your
+  # own packs reference. Twilight itself contains no Mojang files. See NOTICE.
   download-vanilla-assets: true
   # Animated textures (.png.mcmeta). Blocks play as Bedrock flipbooks, held items and item displays through
   # extra texture states that Bedrock cycles; every state is a copy of the whole texture, so this is what makes
@@ -22,6 +26,38 @@ generation:
   #   off:    animated textures show their first frame (the pack is as without animation support).
   # Changing it needs a rebuild.
   animated-textures: full
+  # Optional mobile cap for animated model atlas frames (0 = original, 64..2048).
+  # Inventory sprite icons and glyphs are not resized. Rebuild after changing.
+  max-animated-texture-frame: 0
+  # Optional pack conversions. Rebuild after changing these settings.
+  # Static item and display discovery includes recognized literal commands and macro placements.
+  datapack-discovery: false
+  # With datapack-discovery: also analyse functions (macros with literal arguments, function tags,
+  # summon/setblock/fill/data NBT) and structure files with full grammar parsers. Rebuild after changing.
+  datapack-static-analysis: false
+  multipart-blocks: false
+  biome-ambience: false
+  # Local Geyser only. Restart after changing how vanilla biome IDs are handled.
+  vanilla-biome-overrides: false
+  item-display-contexts: false
+  held-weapons: false
+  # Downloads files made by Mojang (Minecraft EULA) on this server when enabled and uses them in the Bedrock pack
+  # it builds. Twilight itself contains no Mojang files. See NOTICE and the wiki before enabling.
+  player-weapon-animations: false
+  # Optional actor selection needs a local Geyser and server-side access to the projectile's item.
+  trident-projectiles: false
+  animated-equipment: false
+  wearable-rigs: false
+  provider-wearables: false
+  offhand-cosmetics: false
+  emissive-items: false
+  pack-texture-deduplication: false
+  placed-furniture: false
+  horse-armor-slots: false
+  # Layered item models whose layers change (conditions, selects, ranges) follow Java on Bedrock.
+  dynamic-composite-items: false
+  # Animations with more frames than Bedrock can hold play sampled frames over the same cycle instead of freezing.
+  animation-sampling: false
 
 models:
   # How ModelEngine and BetterModel models reach Bedrock players.
@@ -117,12 +153,29 @@ geyser:
   # With Geyser on a proxy, set this on the backends: twilight-proxy reads each session's wings table from the pack
   # that session loaded (a session keeps it until it rejoins, so switch servers with a transfer).
   elytra-per-player: false
-  # Player heads show their skins on Bedrock (menus, hands, armour stands, holograms) instead of Steve's:
+  # Use a separate interaction box for item frames to reduce their rendered shadow. Restart after changing.
+  frame-shadow-hitbox: false
+  # Show custom 3D items in visible item frames as their Java model in Java's frame pose (Bedrock otherwise turns
+  # and resizes them). The frame block stays; costs one extra entity per such frame. Restart after changing.
+  # Set false to keep Bedrock's own frame drawing.
+  visible-frame-models: true
+  # Player heads show their skins on Bedrock (menus, carried and placed heads, armour stands, holograms):
   # Twilight learns the heads this server shows and reads the ones its plugins' configurations name
   # (textures, skin URLs, user names, HeadDatabase ids), and Geyser registers them as custom skulls when it
   # starts, so new heads need a restart, like new items. Heads in displays get a model with their skin,
   # downloaded from Mojang's texture server.
   player-heads: true
+  # Extra static datapack loot heads when generation.datapack-discovery is enabled.
+  # 0 = only active/configured and entity heads; 4096 = eager discovery (slow Geyser startup).
+  datapack-head-limit: 0
+  # Convert vanilla entity texture replacements (dragon, eyes, shulkers, projectiles).
+  # Downloads files made by Mojang (Minecraft EULA) on this server when enabled and uses them in the Bedrock pack
+  # it builds. Twilight itself contains no Mojang files. See NOTICE and the wiki before enabling.
+  entity-textures: false
+  # Conditional native mob skins (requires full Geyser restart after first build).
+  # Downloads files made by Mojang (Minecraft EULA) on this server when enabled and uses them in the Bedrock pack
+  # it builds. Twilight itself contains no Mojang files. See NOTICE and the wiki before enabling.
+  entity-texture-variants: false
   # Also the skins of this many most recent players (0: none): menus often show a player's own head or other
   # players' heads (head-%player_name%, top lists), which no configuration names. New players never start a
   # build or ask for a restart; their skins come with the next build and Geyser's next start.
@@ -175,8 +228,8 @@ ui:
   # moved vertically to fit instead, and menu art no longer lines up with the slots. Changing it
   # requires a rebuild.
   max-glyph-cell: 512
-  # Chest screens on Bedrock's pocket UI profile (the default on phones and tablets). Bedrock shows them
-  # as two scrolling columns with the title in a header bar, where a Java menu image ends up behind the
+  # Chest, hopper, dispenser and dropper screens on Bedrock's pocket UI profile (phones and tablets).
+  # Bedrock shows them as two scrolling columns with the title in a header bar, where a Java menu image ends up behind the
   # slots. java: the same Java layout as on desktop, so menu art fits its slots on phones too;
   # bedrock: Bedrock's own pocket screens. Needs ui.java-container-layout; changing it needs a rebuild.
   pocket-container-layout: java
