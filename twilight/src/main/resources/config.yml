@@ -153,8 +153,9 @@ geyser:
   # With Geyser on a proxy, set this on the backends: twilight-proxy reads each session's wings table from the pack
   # that session loaded (a session keeps it until it rejoins, so switch servers with a transfer).
   elytra-per-player: false
-  # Use a separate interaction box for item frames to reduce their rendered shadow. Restart after changing.
-  frame-shadow-hitbox: false
+  # Invisible item frames that show a model cast no round shadow; a separate interaction box keeps them clickable.
+  # Set false to keep Geyser's own frame box. Restart after changing.
+  frame-shadow-hitbox: true
   # Show custom 3D items in visible item frames as their Java model in Java's frame pose (Bedrock otherwise turns
   # and resizes them). The frame block stays; costs one extra entity per such frame. Restart after changing.
   # Set false to keep Bedrock's own frame drawing.
@@ -342,6 +343,14 @@ integrations:
     #   twilight = Twilight always registers them; the other extension then depends on the load order.
     #   other    = Twilight never registers them.
     display-entities: auto
+    # CraftEngine's own Geyser extension (craft-engine-geyser-extension) converts CraftEngine content for Bedrock from a craftengine.cedata
+    # that CraftEngine's generate_bedrock_pack workflow step writes. It cannot share the shared text and menu surfaces with Twilight.
+    #   auto     = when the extension has usable data, Twilight leaves CraftEngine's items, blocks, furniture, fonts and menus to it and
+    #              converts everything else; without data Twilight converts CraftEngine as before.
+    #   twilight = Twilight always converts CraftEngine; with an active extension a warning lists the clashes.
+    #   other    = Twilight leaves CraftEngine's items and the menu/text layout to the extension even without data
+    #              (warns when the extension has no usable data).
+    craftengine-extension: auto
     # Other tools' mapping files in Geyser's custom_mappings that map the same Java items as Twilight does
     # (java2bedrock.sh, Rainbow, hand-written files).
     #   report = log each overlapping file (at most max-notices), change nothing.

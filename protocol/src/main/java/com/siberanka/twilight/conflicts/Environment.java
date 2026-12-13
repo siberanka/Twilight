@@ -24,7 +24,14 @@ import java.util.stream.Collectors;
  * @param proxyShowsDisplays backend only: the proxy in front shows item displays too
  */
 public record Environment(boolean proxy, String platform, Set<String> plugins, Set<String> extensions, boolean geyserHere,
-                          String geyserVersion, boolean folia, int peerVersionCode, boolean proxyShowsDisplays) {
+                          String geyserVersion, boolean folia, int peerVersionCode, boolean proxyShowsDisplays,
+                          CraftEngineExtension.State craftEngine, boolean proxyCraftEngine) {
+    /** Keeps the original defaults for existing callers. */
+    public Environment(boolean proxy, String platform, Set<String> plugins, Set<String> extensions, boolean geyserHere,
+                       String geyserVersion, boolean folia, int peerVersionCode, boolean proxyShowsDisplays) {
+        this(proxy, platform, plugins, extensions, geyserHere, geyserVersion, folia, peerVersionCode, proxyShowsDisplays,
+                CraftEngineExtension.State.absent(), false);
+    }
     public Environment {
         plugins = lower(plugins);
         extensions = lower(extensions);

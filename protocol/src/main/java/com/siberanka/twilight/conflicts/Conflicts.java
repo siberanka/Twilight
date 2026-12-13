@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Detects other Bedrock content tools that would show the same thing as Twilight, and decides who does.
@@ -46,8 +47,19 @@ public final class Conflicts {
      * @param showModelBones   whether Twilight's display bridge shows ModelEngine/BetterModel bones
      * @param registerDisplays whether Twilight's display bridge registers Geyser's display entities at all
      */
-    public record Assessment(List<Finding> findings, boolean showModelBones, boolean registerDisplays) {
+    public record Assessment(List<Finding> findings, boolean showModelBones, boolean registerDisplays, CraftEngineYield craftEngine) {
+        /** Keeps the original defaults for existing callers. */
+        public Assessment(List<Finding> findings, boolean showModelBones, boolean registerDisplays) {
+            this(findings, showModelBones, registerDisplays, CraftEngineYield.NONE);
+        }
         public static final Assessment NONE = new Assessment(List.of(), true, true);
+    }
+
+    /** Content delegated to CraftEngine's extension. */
+    public record CraftEngineYield(boolean active, boolean items, boolean blocks, boolean displays, boolean surfaces,
+                                   Set<String> itemKeys, Set<String> blockStates, Set<String> displayKeys, String fingerprint) {
+        public static final CraftEngineYield NONE = new CraftEngineYield(false, false, false, false, false,
+                Set.of(), Set.of(), Set.of(), "");
     }
 
     private Conflicts() {}
@@ -121,6 +133,50 @@ public final class Conflicts {
                     "Set integrations.conflicts.display-entities to auto."));
         }
 
+        CraftEngineExtension.State state = env.craftEngine();
+        boolean active = state.presence() == CraftEngineExtension.Presence.ACTIVE || env.proxyCraftEngine();
+        boolean yielding = settings.craftEngine() == Owner.OTHER || (settings.craftEngine() == Owner.AUTO && active);
+        boolean proxyOnly = env.proxyCraftEngine() && state.presence() != CraftEngineExtension.Presence.ACTIVE;
+        CraftEngineYield craftEngine = yielding && proxyOnly ? new CraftEngineYield(true, false, false, true, true,
+                Set.of(), Set.of(), Set.of(), "proxy") : yielding ? new CraftEngineYield(true, true, true, true, true,
+                state.itemKeys(), state.blockStates(), state.displayKeys(), state.dataSha256()) : CraftEngineYield.NONE;
+        if (yielding) register = false;
+        if (settings.craftEngine() == Owner.OTHER && !active) {
+            add(findings, new Finding("craftengine-extension-missing", Level.WARN,
+                    "integrations.conflicts.craftengine-extension is other, but CraftEngine's Geyser extension has no usable data: CraftEngine content is not shown to Bedrock players.",
+                    "Install the extension with a generated craftengine.cedata, or set the option to auto."));
+        } else if (active && settings.craftEngine() == Owner.TWILIGHT) {
+            add(findings, new Finding("craftengine-extension-both", Level.WARN,
+                    "CraftEngine's Geyser extension has data and Twilight is set to convert CraftEngine too (integrations.conflicts.craftengine-extension: twilight): expect duplicate items, two layouts for titles and menus, and clashing UI and font files.",
+                    "Remove the extension or its data, or set craftengine-extension to auto."));
+        } else if (active && settings.craftEngine() == Owner.AUTO && proxyOnly) {
+            add(findings, new Finding("craftengine-extension-proxy", Level.INFO,
+                    "The proxy's Geyser runs CraftEngine's Geyser extension with data: this server leaves the Java menu/text layout to it; the proxy leaves it CraftEngine's items and block states.",
+                    "Set craftengine-extension to twilight to keep Twilight's layout."));
+        } else if (active && settings.craftEngine() == Owner.AUTO) {
+            add(findings, new Finding("craftengine-extension", Level.INFO,
+                    "CraftEngine's own Geyser extension is installed and has Bedrock data (" + state.dataFileName() + ": " + state.items() + " items, " + state.blocks() + " blocks): Twilight leaves CraftEngine's items, block states, furniture models, display entities and the Java menu/text layout to it (integrations.conflicts.craftengine-extension: auto).",
+                    "To let Twilight convert CraftEngine too, remove the extension or its data and set integrations.conflicts.craftengine-extension to twilight."));
+        } else if (settings.craftEngine() != Owner.OTHER && state.presence() == CraftEngineExtension.Presence.IDLE) {
+            add(findings, new Finding("craftengine-extension-idle", Level.INFO,
+                    "CraftEngine's Geyser extension is installed but has no Bedrock data (extensions/craftengine/data/" + state.dataFileName() + " is missing), so it converts nothing; Twilight converts CraftEngine content. The extension still handles text display entities for Bedrock clients.",
+                    "Remove the extension, or add the generate_bedrock_pack step to CraftEngine's workflow and restart Geyser if you want it to own CraftEngine content."));
+        } else if (settings.craftEngine() == Owner.AUTO && state.presence() == CraftEngineExtension.Presence.BROKEN) {
+            add(findings, new Finding("craftengine-extension-broken", Level.WARN,
+                    "CraftEngine's Geyser extension has a Bedrock data file Twilight cannot use (" + state.problem() + "): the extension cannot start with it, and Twilight keeps converting CraftEngine content.",
+                    "Regenerate the file with CraftEngine's generate_bedrock_pack workflow step and restart Geyser."));
+        }
+        if (yielding && (env.hasPlugin("itemsadder") || env.hasPlugin("nexo") || env.hasPlugin("oraxen"))) {
+            add(findings, new Finding("craftengine-extension-providers", Level.WARN,
+                    "Twilight yields displays to CraftEngine's extension, which only knows what is in CraftEngine's merged resource pack: other providers' content outside that pack may not show on Bedrock.",
+                    "Merge those packs into CraftEngine, or remove the extension and set craftengine-extension to twilight."));
+        }
+        if (yielding && (modelPlugin || env.hasPlugin("modelengine") || env.hasPlugin("bettermodel"))) {
+            add(findings, new Finding("craftengine-extension-models", Level.WARN,
+                    "ModelEngine/BetterModel bones are not drawn while Twilight yields displays to CraftEngine's extension unless bedrock.custom-entity.integrations is enabled in CraftEngine's config.",
+                    "Enable it there, or set craftengine-extension to twilight."));
+        }
+
         for (String sender : PACK_SENDERS) {
             if (env.hasPlugin(sender)) {
                 add(findings, new Finding("pack-sender-" + sender, Level.WARN,
@@ -136,7 +192,7 @@ public final class Conflicts {
                             + " Bedrock players connect to only one of them; the other one's Twilight runtime stays idle.",
                     "Normal for a test setup; in production run Geyser in one place."));
         }
-        return new Assessment(List.copyOf(findings.values()), showBones, register);
+        return new Assessment(List.copyOf(findings.values()), showBones, register, craftEngine);
     }
 
     /** A finding when the two Twilight halves differ in major or minor version; null when they match or the peer is unknown. */

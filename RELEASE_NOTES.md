@@ -1,6 +1,50 @@
-# Twilight 1.0.4 - stable
+# Twilight 1.0.5 - stable
 
 > Türkçe: [aşağıda](#türkçe)
+
+**CraftEngine's Geyser extension.** CraftEngine 26.11 ships its own Geyser extension. When it is installed and
+has generated its `craftengine.cedata`, Twilight now leaves the CraftEngine items and block states the extension
+registers, its display entities and the Java menu/text layout to it, and converts everything else. Before, both
+registered the same items and Geyser rejected the duplicates (94 item variants in our test). The new setting
+`integrations.conflicts.craftengine-extension` (`auto`, `twilight` or `other`, default `auto`) exists on the
+backend and on twilight-proxy; `/twilight diagnose` shows the decision. With Geyser on a proxy, twilight-proxy
+leaves the extension's items and block states out of its registrations and tells the backends.
+
+**Usable items from content plugins.** Items from ItemsAdder, Nexo, Oraxen, CraftEngine and other plugins that
+carry Java's `consumable` or `food` component now get it in their Geyser mapping, as datapack items already did.
+Before, a Bedrock tap with such an item could leave the Java "using" state running for seconds, so right-click
+items fired repeatedly.
+
+**Item frame shadows.** `frame-shadow-hitbox` is now on by default: invisible item frames that show a model cast
+no round shadow on Bedrock and still take hits and clicks.
+
+**Upgrade.** Replace both JARs with 1.0.5. The next build changes the item mappings of consumable items; restart
+the server or proxy running Geyser when Twilight's log asks for it. Configurations written by 1.0.3 or 1.0.4 keep
+`frame-shadow-hitbox: false` (backend `geyser.`, proxy `bedrock.`); set it to `true` by hand. With CraftEngine's
+extension installed nothing else is needed: `auto` decides by the extension's data.
+
+**Tested.** 1197 tests across 166 suites passed. The final regression on the release candidate passed on Paper 26.4, 26.3 and 1.21.4
+and Folia 26.3 (start, builds, reloads, restarts), on Velocity and BungeeCord with Geyser on the proxy,
+with Bedrock 26.70 joins, the pocket UI check and the Stellarity/Terralith datapack check. Velocity's Java join
+check failed once on a test-bot timeout and passed in three reruns. CraftEngine 26.11 with its extension on Leaf
+26.3: Geyser rejected none of CraftEngine's item variants (94 before), with Geyser on the server and on Velocity,
+where the backend learned the proxy's decision after a Bedrock join and rebuilt. Invisible item frames showed no
+shadow with the new default and kept hits, rotation and maps. Two plugin-style consumable items on Paper 26.3 with Geyser 2.12.2: a Bedrock tap now ends the Java use after
+2 ticks (before: still running after 6 seconds), a 2-second hold counts 40 ticks, and the edible item was eaten
+after its 1.6 seconds (food 0 to 2), as on Java.
+
+The [JARs and SHA-256 files](artifacts/) were built locally under siberanka using Java 25. Both JARs carry
+`LICENSE` and `NOTICE` in `META-INF`. No hosted CI was run.
+
+Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom content enabled;
+for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer.
+The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.4 - stable
 
 **Invisible item frames.** Plain vanilla items and player heads in invisible item frames, as Stellarity and
 furniture datapacks use them, are now learned by display discovery and shown on Bedrock as floating display
@@ -582,6 +626,52 @@ Geyser 2.11.3; other Geyser core versions require validation.
 ---
 
 ## Türkçe
+
+### Twilight 1.0.5 - kararlı sürüm
+
+**CraftEngine'in Geyser uzantısı.** CraftEngine 26.11 kendi Geyser uzantısıyla gelir. Uzantı kuruluysa ve
+`craftengine.cedata` dosyasını ürettiyse Twilight artık uzantının kaydettiği CraftEngine eşyalarını ve blok
+durumlarını, görüntü varlıklarını ve Java menü/yazı yerleşimini ona bırakır, geri kalan her şeyi dönüştürür.
+Önceden ikisi aynı eşyaları kaydediyordu ve Geyser kopyaları reddediyordu (testimizde 94 eşya varyantı). Yeni
+`integrations.conflicts.craftengine-extension` ayarı (`auto`, `twilight` veya `other`, varsayılan `auto`) arka uçta
+ve twilight-proxy'de bulunur; `/twilight diagnose` kararı gösterir. Geyser proxy'deyken twilight-proxy uzantının
+eşyalarını ve blok durumlarını kendi kayıtlarının dışında bırakır ve arka uçlara bildirir.
+
+**İçerik eklentilerinin kullanılabilir eşyaları.** ItemsAdder, Nexo, Oraxen, CraftEngine ve diğer eklentilerin
+Java `consumable` veya `food` bileşeni taşıyan eşyaları artık bunu, veri paketi eşyalarında olduğu gibi Geyser
+eşlemelerine taşır. Önceden böyle bir eşyayla Bedrock'ta tek dokunuş Java'daki "kullanma" durumunu saniyelerce
+açık bırakabiliyor, sağ tık eşyaları tekrar tekrar tetikleniyordu.
+
+**Eşya çerçevesi gölgeleri.** `frame-shadow-hitbox` artık varsayılan olarak açık: model gösteren görünmez eşya
+çerçeveleri Bedrock'ta yuvarlak gölge bırakmaz ve vuruş ile tıklamaları almaya devam eder.
+
+**Güncelleme.** İki JAR'ı da 1.0.5 ile değiştirin. Sonraki derleme tüketilebilir eşyaların eşlemelerini değiştirir;
+Twilight günlüğü istediğinde Geyser'ın çalıştığı sunucuyu veya proxy'yi yeniden başlatın. 1.0.3 veya 1.0.4'ün
+yazdığı yapılandırmalar `frame-shadow-hitbox: false` değerini korur (arka uçta `geyser.`, proxy'de `bedrock.`);
+elle `true` yapın. CraftEngine uzantısı kuruluysa başka bir şey gerekmez: `auto`, uzantının verisine göre karar verir.
+
+**Test edildi.** 166 paketteki 1197 test geçti. Sürüm adayındaki son regresyon Paper 26.4, 26.3 ve 1.21.4 ile Folia
+26.3'te (başlatma, derlemeler, yeniden yüklemeler, yeniden başlatmalar), Geyser proxy'deyken Velocity ve
+BungeeCord'da, Bedrock 26.70 bağlantıları, cep arayüzü denetimi ve Stellarity/Terralith veri paketi denetimiyle
+geçti. Velocity'nin Java bağlantı denetimi bir kez test botunun zaman aşımıyla başarısız oldu ve üç tekrarda geçti.
+Leaf 26.3'te uzantısıyla CraftEngine 26.11: Geyser sunucudayken ve Velocity'deyken Geyser CraftEngine'in hiçbir eşya
+varyantını reddetmedi (önceden 94); Velocity'de arka uç, bir Bedrock bağlantısından sonra proxy'nin kararını öğrenip
+yeniden derledi. Görünmez eşya çerçeveleri yeni varsayılanla gölge göstermedi; vuruş, döndürme ve haritalar
+çalışmaya devam etti. Paper 26.3 ve Geyser 2.12.2 üzerinde eklenti tarzı iki tüketilebilir eşya: Bedrock'ta tek dokunuş Java'daki
+kullanmayı artık 2 tickte bitirir (önceden 6 saniye sonra hâlâ sürüyordu), 2 saniyelik basılı tutma 40 tick sayar ve
+yenebilir eşya 1,6 saniyesinin ardından yendi (açlık 0'dan 2'ye), Java'daki gibi.
+
+[JAR'lar ve SHA-256 dosyaları](artifacts/) siberanka tarafından Java 25 ile yerel olarak derlendi. İki JAR da
+`META-INF` içinde `LICENSE` ve `NOTICE` taşır. Barındırılan CI çalıştırılmadı.
+
+Çalışma gereksinimleri: Java 21+, Paper/Folia/Spigot 1.21.4+, özel içeriği açık Geyser; twilight-proxy için
+Geyser'ın proxy'de çalıştığı Velocity veya BungeeCord. Varlık modelleri Geyser 2.11.3 veya daha yenisini
+gerektirir. Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler; diğer Geyser çekirdek
+sürümleri doğrulama gerektirir.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
 
 ### Twilight 1.0.4 - kararlı sürüm
 

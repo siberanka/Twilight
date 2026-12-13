@@ -21,6 +21,15 @@ final class ItemCandidateCollector {
     private final boolean dynamicComposites;
     private final List<String> problems = new ArrayList<>();
     private final List<String> notices = new ArrayList<>();
+    private com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield craftEngineYield = com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield.NONE;
+    private int yieldedItems;
+
+    ItemCandidateCollector withCraftEngineYield(com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield value) {
+        craftEngineYield = value;
+        return this;
+    }
+
+    int yieldedItems() { return yieldedItems; }
 
     List<String> problems() { return List.copyOf(problems); }
     List<String> notices() { return List.copyOf(notices); }
@@ -53,6 +62,15 @@ final class ItemCandidateCollector {
                 .thenComparing(CustomItemDescriptor::provider)
                 .thenComparing(item -> item.displayName() == null ? "" : item.displayName()));
         for (CustomItemDescriptor item : ordered) {
+            // The extension registers these Java item + model pairs itself. The same item also reaches Twilight
+            // through recipe results and player inventories under another source name, so match the pair, not the
+            // provider; only a yield without the extension's key list falls back to CraftEngine's own registry items.
+            if (craftEngineYield.items() && (item.itemModel().isPresent() && craftEngineYield.itemKeys().contains(
+                    item.baseItem() + "|" + JavaModelResolver.qualified(item.itemModel().get(), "minecraft"))
+                    || craftEngineYield.itemKeys().isEmpty() && item.provider().equals("CraftEngine"))) {
+                yieldedItems++;
+                continue;
+            }
             if (item.itemModel().isEmpty()) continue;
             String mappingModel = JavaModelResolver.qualified(item.itemModel().get(), "minecraft");
             try {

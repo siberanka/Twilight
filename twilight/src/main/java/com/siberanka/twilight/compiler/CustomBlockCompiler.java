@@ -105,6 +105,15 @@ final class CustomBlockCompiler {
     private final JsonObject terrain = new JsonObject();
     private Map<String, Integer> lights = Map.of();
     private boolean multipart;
+    private java.util.Set<String> yieldedStates = java.util.Set.of();
+    private int yieldedCount;
+
+    CustomBlockCompiler withYieldedStates(java.util.Set<String> states) {
+        yieldedStates = states;
+        return this;
+    }
+
+    int yieldedCount() { return yieldedCount; }
 
     CustomBlockCompiler withMultipart(boolean enabled) {
         multipart = enabled;
@@ -232,6 +241,11 @@ final class CustomBlockCompiler {
             }
             Map<Variant, Look> looks = new LinkedHashMap<>();
             for (Map.Entry<String, Variant> state : states.entrySet()) {
+                String javaState = "minecraft:" + block.getKey() + "[" + state.getKey() + "]";
+                if (yieldedStates.contains(com.siberanka.twilight.conflicts.CraftEngineExtension.blockKey(javaState))) {
+                    yieldedCount++;
+                    continue;
+                }
                 Variant variant = state.getValue();
                 Look look = looks.get(variant);
                 if (look == null && !looks.containsKey(variant)) {
@@ -239,7 +253,6 @@ final class CustomBlockCompiler {
                     looks.put(variant, look);
                 }
                 if (look == null) continue;
-                String javaState = "minecraft:" + block.getKey() + "[" + state.getKey() + "]";
                 String name = name(block.getKey(), javaState);
                 blocks.add(entry(block.getKey(), state.getKey(), javaState, name, look, variant, geometries));
                 String item = itemModels.get(JavaModelResolver.qualified(variant.model(), "minecraft"));
@@ -247,6 +260,7 @@ final class CustomBlockCompiler {
                 if (item != null && !items.has(item)) items.addProperty(item, name);
             }
         }
+        if (yieldedCount > 0) notices.add(yieldedCount + " block state(s) left to CraftEngine's Geyser extension");
         if (!skipped.isEmpty()) {
             notices.add(skipped.size() + " block state(s) name properties or values the Java block does not have; Java ignores them too, e.g. "
                     + skipped.subList(0, Math.min(3, skipped.size())));

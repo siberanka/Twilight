@@ -63,22 +63,32 @@ public final class ProxyFeatures {
         return has(PackChannel.ITEM_DISPLAYS, now);
     }
 
+    /** Whether the proxy yields to CraftEngine's Geyser extension. */
+    public boolean craftEngineExtension(long now) {
+        return has(PackChannel.CRAFTENGINE_EXTENSION, now);
+    }
+
     private boolean has(int flag, long now) {
         long age = now - confirmed;
         return (flags & flag) == flag && age >= 0 && age <= MAX_AGE_MILLIS;
     }
 
     /** What changed with a new statement. */
-    public record Update(boolean itemDisplaysChanged, boolean save) {}
+    public record Update(boolean itemDisplaysChanged, boolean save, boolean craftEngineChanged) {
+        public Update(boolean itemDisplaysChanged, boolean save) {
+            this(itemDisplaysChanged, save, false);
+        }
+    }
 
     /** Takes a verified statement from the proxy. */
     public synchronized Update accept(PackChannel.Capabilities capabilities, long now) {
         boolean before = itemDisplays(now);
+        boolean craftEngineBefore = craftEngineExtension(now);
         boolean changed = capabilities.flags() != flags;
         boolean save = changed || now - confirmed >= REFRESH_MILLIS;
         flags = capabilities.flags();
         confirmed = now;
-        return new Update(before != itemDisplays(now), save);
+        return new Update(before != itemDisplays(now), save, craftEngineBefore != craftEngineExtension(now));
     }
 
     /** Writes the statement (atomically, so a crash leaves the previous one). */

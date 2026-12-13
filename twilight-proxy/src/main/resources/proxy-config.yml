@@ -103,8 +103,8 @@ bedrock:
   # pack with their models. Also applies Java's rule that a ridden mob shows no name. Takes effect on restart.
   item-displays: true
   # Invisible item frames that show a model cast no round shadow; a separate interaction box keeps them clickable.
-  # Takes effect on restart.
-  frame-shadow-hitbox: false
+  # Set false to keep Geyser's own frame box. Takes effect on restart.
+  frame-shadow-hitbox: true
   # Show custom 3D items in visible item frames as their Java model in Java's frame pose (Bedrock otherwise turns
   # and resizes them). The frame block stays; costs one extra entity per such frame. The backend servers need the
   # same switch (geyser.visible-frame-models) so their packs carry these models. Takes effect on restart.
@@ -190,6 +190,16 @@ integrations:
     # Who registers Geyser's item and block display entities: auto (Twilight stays off when GeyserDisplayEntity or
     # ScaffoldingExtension is installed), twilight or other.
     display-entities: auto
+    # CraftEngine's own Geyser extension (craft-engine-geyser-extension) converts CraftEngine content for Bedrock from a craftengine.cedata
+    # that CraftEngine's generate_bedrock_pack workflow step writes. It cannot share the shared text and menu surfaces with Twilight.
+    #   auto     = when the extension has usable data, Twilight leaves CraftEngine's items, blocks, furniture, fonts and menus to it and
+    #              converts everything else; without data Twilight converts CraftEngine as before.
+    #   twilight = Twilight always converts CraftEngine; with an active extension a warning lists the clashes.
+    #   other    = Twilight leaves CraftEngine's items and the menu/text layout to the extension even without data
+    #              (warns when the extension has no usable data).
+    # With proxy Geyser, put the extension in plugins/Geyser-Velocity/extensions/ and its craftengine.cedata
+    # in that folder's craftengine/data/ directory; the proxy informs the backends.
+    craftengine-extension: auto
     # Other tools' mapping files in Geyser's custom_mappings that map what Twilight maps: report (log, change
     # nothing), retire (move them to plugins/twilight-proxy/retired/ before Geyser reads them) or off.
     foreign-mappings: report

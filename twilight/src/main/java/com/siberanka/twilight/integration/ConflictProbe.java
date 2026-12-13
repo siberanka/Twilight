@@ -5,6 +5,7 @@
 package com.siberanka.twilight.integration;
 
 import com.siberanka.twilight.conflicts.Environment;
+import com.siberanka.twilight.conflicts.CraftEngineExtension;
 import com.siberanka.twilight.conflicts.GeyserFolder;
 import org.bukkit.Server;
 import org.bukkit.plugin.Plugin;
@@ -23,12 +24,19 @@ public final class ConflictProbe {
      * @param proxyShowsDisplays whether twilight-proxy reports showing item displays
      */
     public static Environment environment(Server server, Path geyserFolder, int proxyVersionCode, boolean proxyShowsDisplays) {
+        return environment(server, geyserFolder, proxyVersionCode, proxyShowsDisplays, false);
+    }
+
+    /** Reads the backend environment including the proxy's extension capability. */
+    public static Environment environment(Server server, Path geyserFolder, int proxyVersionCode, boolean proxyShowsDisplays,
+                                          boolean proxyCraftEngine) {
         Plugin geyser = server.getPluginManager().getPlugin("Geyser-Spigot");
         String version = geyser == null ? "" : "Geyser-Spigot " + geyser.getDescription().getVersion()
                 + (geyser.isEnabled() ? "" : " (not started)");
         var plugins = Arrays.stream(server.getPluginManager().getPlugins()).map(Plugin::getName).collect(Collectors.toSet());
         return new Environment(false, server.getName() + " " + com.siberanka.twilight.TwilightPlugin.minecraftVersion(server.getBukkitVersion()) + " (" + server.getVersion() + ")",
-                plugins, GeyserFolder.extensions(geyserFolder), geyser != null && geyser.isEnabled(), version, folia(), proxyVersionCode, proxyShowsDisplays);
+                plugins, GeyserFolder.extensions(geyserFolder), geyser != null && geyser.isEnabled(), version, folia(), proxyVersionCode, proxyShowsDisplays,
+                CraftEngineExtension.probe(geyserFolder, null), proxyCraftEngine);
     }
 
     private static boolean folia() {

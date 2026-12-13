@@ -74,11 +74,12 @@ final class ProxyRuntime implements AutoCloseable {
                               Supplier<Collection<Path>> packs, CustomBlocks registered, EarlyDisplays earlyDisplays,
                               com.siberanka.twilight.geyser.CustomSkulls registeredSkulls) {
         Logger logger = logger(platform);
+        var decision = ProxyConflicts.assess(platform.dataDirectory(), platform, config.conflicts());
         GeyserTextLayoutBridge text = null;
         GeyserLanguageBridge language = null;
         LoadingGuard guard = null;
         try {
-            if (config.textLayout()) text = GeyserTextLayoutBridge.create(owner, new SessionLayouts(packOf), logger, true);
+            if (config.textLayout() && !decision.craftEngine().surfaces()) text = GeyserTextLayoutBridge.create(owner, new SessionLayouts(packOf), logger, true);
         } catch (RuntimeException | LinkageError failure) {
             platform.warn("Java text layout is unavailable for this Geyser build; custom font glyphs keep Bedrock's layout.", failure);
         }
@@ -107,7 +108,8 @@ final class ProxyRuntime implements AutoCloseable {
         }
         try {
             if (registered != null) runtime.blocks = registered;
-            else if (config.customBlocks()) runtime.blocks = CustomBlocks.start(owner, packs, platform::info, platform::warn);
+            else if (config.customBlocks()) runtime.blocks = CustomBlocks.start(owner, packs, platform::info, platform::warn,
+                    state -> CraftEngineFilter.keepBlock(decision.craftEngine(), state));
         } catch (RuntimeException | LinkageError failure) {
             platform.warn("Custom blocks are unavailable for this Geyser build; they keep the vanilla look on Bedrock.", failure);
         }
@@ -118,7 +120,6 @@ final class ProxyRuntime implements AutoCloseable {
         } catch (RuntimeException | LinkageError failure) {
             platform.warn("Player head skins are unavailable for this Geyser build; Bedrock shows Steve's head.", failure);
         }
-        var decision = ProxyConflicts.assess(platform.dataDirectory(), platform, config.conflicts());
         runtime.assessment = decision;
         for (var finding : decision.findings()) {
             if (finding.level() == com.siberanka.twilight.conflicts.Conflicts.Level.WARN) platform.warn("Conflict: " + finding.text(), null);
@@ -206,7 +207,9 @@ final class ProxyRuntime implements AutoCloseable {
         layers.add(layer("model bones (ModelEngine, BetterModel)", showsItemDisplays() && assessment.showModelBones(),
                 "shown through the item-display bridge", !assessment.showModelBones()
                         ? "GeyserModelEngine renders them (integrations.conflicts.model-bones)" : "needs the item-display bridge"));
-        layers.add(layer("Java text layout", text != null, "custom font glyphs and menu titles", "off (bedrock.text-layout) or unavailable"));
+        layers.add(layer("Java text layout", text != null, "custom font glyphs and menu titles", assessment.craftEngine().surfaces()
+                ? "CraftEngine's Geyser extension owns menus and text (integrations.conflicts.craftengine-extension)"
+                : "off (bedrock.text-layout) or unavailable"));
         layers.add(layer("resource-pack translations", language != null, "Java language files for Bedrock", "off (bedrock.translations) or unavailable"));
         layers.add(layer("loading protection", guard != null, "keeps clients alive while packs load", "unavailable for this Geyser build"));
         layers.add(layer("custom blocks", blocks != null, "note block / tripwire / mushroom blocks", "off (bedrock.custom-blocks) or unavailable"));

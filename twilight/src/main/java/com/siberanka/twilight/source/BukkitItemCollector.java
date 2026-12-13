@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.OptionalDouble;
+import java.util.Locale;
 import java.util.Set;
 
 public final class BukkitItemCollector {
@@ -213,8 +215,49 @@ public final class BukkitItemCollector {
         String base = stack.getType().getKey().toString();
         String display = legacyDisplayName(meta, base);
         String key = base + '|' + model.orElse("") + '|' + (customModelData.isPresent() ? customModelData.getAsInt() : "");
-        output.putIfAbsent(key, new CustomItemDescriptor(provider, base, model, customModelData, display,
-                equipment(stack, meta)));
+        CustomItemDescriptor descriptor = new CustomItemDescriptor(provider, base, model, customModelData, display,
+                equipment(stack, meta), use(stack, meta));
+        output.merge(key, descriptor, (first, next) -> first.use().isPresent() || next.use().isEmpty() ? first
+                : new CustomItemDescriptor(first.provider(), first.baseItem(), first.itemModel(), first.customModelData(),
+                        first.displayName(), first.equipment(), next.use()));
+    }
+
+    static Optional<CustomItemDescriptor.Use> use(ItemStack stack, ItemMeta meta) {
+        try {
+            Object consumable = useComponent(stack, meta, "CONSUMABLE", "hasConsumable", "getConsumable");
+            Object food = useComponent(stack, meta, "FOOD", "hasFood", "getFood");
+            if (consumable == null && food == null) return Optional.empty();
+            return Optional.of(convertUse(consumable, food));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return Optional.empty();
+        }
+    }
+
+    private static Object useComponent(ItemStack stack, ItemMeta meta, String type, String has, String get) {
+        try {
+            Object component = paperData(stack, type);
+            if (component != null) return component;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            // Older servers may only expose the metadata API.
+        }
+        try {
+            return meta != null && Boolean.TRUE.equals(firstResult(meta, has)) ? firstResult(meta, get) : null;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            return null;
+        }
+    }
+
+    static CustomItemDescriptor.Use convertUse(Object consumable, Object food) throws ReflectiveOperationException {
+        Object seconds = consumable == null ? null : firstResult(consumable, "consumeSeconds", "getConsumeSeconds");
+        Object animation = consumable == null ? null : firstResult(consumable, "animation", "getAnimation");
+        Object nutrition = food == null ? null : firstResult(food, "nutrition", "getNutrition");
+        Object saturation = food == null ? null : firstResult(food, "saturation", "getSaturation");
+        Object always = food == null ? null : firstResult(food, "canAlwaysEat", "isCanAlwaysEat");
+        return new CustomItemDescriptor.Use(seconds instanceof Number n ? OptionalDouble.of(n.doubleValue()) : OptionalDouble.empty(),
+                animation instanceof Enum<?> e ? Optional.of(e.name().toLowerCase(Locale.ROOT)) : Optional.empty(),
+                nutrition instanceof Number n ? OptionalInt.of(n.intValue()) : OptionalInt.empty(),
+                saturation instanceof Number n ? OptionalDouble.of(n.doubleValue()) : OptionalDouble.empty(),
+                Boolean.TRUE.equals(always), consumable != null, food != null);
     }
 
     /**

@@ -5,6 +5,7 @@
 package com.siberanka.twilight.proxy;
 
 import com.siberanka.twilight.conflicts.ConflictSettings;
+import com.siberanka.twilight.conflicts.CraftEngineExtension;
 import com.siberanka.twilight.conflicts.Conflicts;
 import com.siberanka.twilight.conflicts.Environment;
 import com.siberanka.twilight.conflicts.GeyserFolder;
@@ -47,7 +48,8 @@ final class ProxyConflicts {
         String label = platform == null ? "proxy" : (platform.velocity() ? "Velocity" : "BungeeCord") + " (twilight-proxy " + version + ")";
         String geyserVersion = platform == null ? "" : platform.geyserPlugin().orElse("");
         return new Environment(true, label, plugins, GeyserFolder.extensions(geyser.orElse(null)),
-                geyser.isPresent() || !geyserVersion.isEmpty(), geyserVersion, false, 0, false);
+                geyser.isPresent() || !geyserVersion.isEmpty(), geyserVersion, false, 0, false,
+                CraftEngineExtension.probe(geyser.orElse(null), null), false);
     }
 
     static Conflicts.Assessment assess(Path dataDirectory, Platform platform, ConflictSettings settings) {

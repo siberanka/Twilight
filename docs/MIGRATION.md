@@ -22,7 +22,17 @@ at start and resolves them (below), but the cleanest setup removes what Twilight
 4. After the changes below, start once, run `/twilight diagnose` (`/twilightproxy diagnose` on a proxy) and read
    the findings. They name the setting that changes each decision.
 
+New configurations default to `geyser.frame-shadow-hitbox: true` on the backend and
+`bedrock.frame-shadow-hitbox: true` on the proxy. Invisible frames showing a model cast no shadow and still take
+hits and clicks. Configurations created by 1.0.3 or 1.0.4 keep their saved `false`; set it to `true` by hand.
+
 ## Coming from
+
+### CraftEngine's Geyser extension
+
+Keep both with `integrations.conflicts.craftengine-extension: auto`. With usable `craftengine.cedata`, Twilight
+leaves the extension its CraftEngine content and the shared menu/text layout. Without data Twilight converts
+CraftEngine as before. Remove the extension to let Twilight convert everything; see [conflicts](../WIKI.md#conflicts-with-other-bedrock-content-tools) for the limits and proxy setup.
 
 ### java2bedrock.sh (or any converter that writes a pack and mappings by hand)
 
@@ -145,7 +155,19 @@ Twilight'ın yerini aldığı şeyleri kaldırmaktır.
 4. Aşağıdaki değişikliklerden sonra bir kez başlatın, `/twilight diagnose` (proxy'de `/twilightproxy diagnose`)
    çalıştırın ve bulguları okuyun. Her karar için değiştiren ayarı söylerler.
 
+Yeni yapılandırmalarda arka uçta `geyser.frame-shadow-hitbox: true`, proxy'de
+`bedrock.frame-shadow-hitbox: true` varsayılandır. Model gösteren görünmez çerçeveler gölge bırakmaz, vuruş ve
+tıklamaları almaya devam eder. 1.0.3 veya 1.0.4 ile oluşturulan yapılandırmalar kayıtlı `false` değerini korur;
+elle `true` yapın.
+
 #### Nereden geliyorsunuz
+
+##### CraftEngine'in Geyser uzantısı
+
+İkisini `integrations.conflicts.craftengine-extension: auto` ile birlikte tutun. Kullanılabilir
+`craftengine.cedata` varsa Twilight CraftEngine içeriğini ve ortak menü/yazı yerleşimini uzantıya bırakır. Veri
+yoksa Twilight CraftEngine'i eskisi gibi dönüştürür. Her şeyi Twilight'ın dönüştürmesi için uzantıyı kaldırın;
+sınırlar ve proxy kurulumu için [çakışmalara](../WIKI.md#diğer-bedrock-içerik-araçlarıyla-çakışmalar) bakın.
 
 ##### java2bedrock.sh (ya da elle paket ve eşleme yazan herhangi bir dönüştürücü)
 

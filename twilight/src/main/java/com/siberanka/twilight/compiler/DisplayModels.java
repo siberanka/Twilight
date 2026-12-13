@@ -58,6 +58,7 @@ final class DisplayModels {
             }
             String[] parts=path.split("/",4);
             String id=parts[1]+":"+parts[3].substring(0,parts[3].length()-5);
+            if (claimedModels.contains(id)) continue;
             try {
                 if(addItem(id,displays,notices,DisplayEntityResources.Section.MODEL)) {
                     count++;

@@ -141,6 +141,22 @@ final class ItemMappings {
         return new Merge(merged, count, List.copyOf(conflicts), invalid, optionDifferences);
     }
 
+    /** Removes mappings owned by CraftEngine after merging the backend selectors. */
+    static Merge filter(Merge merged, com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield yield) {
+        JsonObject root = merged.mappings().deepCopy();
+        int kept = 0;
+        for (var item : root.getAsJsonObject("items").entrySet()) {
+            JsonArray mappings = item.getValue().getAsJsonArray();
+            for (int index = mappings.size() - 1; index >= 0; index--) {
+                JsonObject mapping = mappings.get(index).getAsJsonObject();
+                String model = mapping.has("model") ? mapping.get("model").getAsString() : null;
+                if (!CraftEngineFilter.keepItem(yield, item.getKey(), model)) mappings.remove(index);
+                else kept++;
+            }
+        }
+        return new Merge(root, kept, merged.conflicts(), merged.invalid(), merged.optionDifferences());
+    }
+
     private record Seen(String server, JsonObject mapping) {}
 
     /** A copy with only the keys Geyser's version 2 item mappings use, or null when anything is off. */

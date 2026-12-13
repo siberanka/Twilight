@@ -18,6 +18,22 @@ class TwilightConfigTest {
     }
 
     @Test
+    void yieldedSurfacesPreserveOtherSettings() {
+        TwilightConfig original = config("hidden");
+        TwilightConfig yielded = original.withYieldedSurfaces();
+        assertFalse(yielded.javaContainerLayout());
+        assertFalse(yielded.javaTextLayout());
+        assertFalse(yielded.javaTextSurfaces());
+        assertFalse(yielded.javaGlyphTint());
+        assertFalse(yielded.javaTextLayers());
+        assertEquals(original.strict(), yielded.strict());
+        assertEquals(original.bedrockBiomeMatching(), yielded.bedrockBiomeMatching());
+        assertEquals(original.javaTranslations(), yielded.javaTranslations());
+        assertEquals(original.providerSources(), yielded.providerSources());
+        assertEquals(original.nametagBackground(), yielded.nametagBackground());
+    }
+
+    @Test
     void defaultsNeedNoSetup() {
         TwilightConfig shortForm = new TwilightConfig(false, true, true, true, 40, 100, 1_073_741_824L, 100_000, true,
                 true, List.of(), "auto", true, true, 3);

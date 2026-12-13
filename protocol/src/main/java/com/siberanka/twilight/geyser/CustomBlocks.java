@@ -66,16 +66,18 @@ public final class CustomBlocks implements AutoCloseable {
     private final Supplier<Collection<Path>> packs;
     private final Consumer<String> info;
     private final BiConsumer<String, Throwable> warn;
+    private final java.util.function.Predicate<String> keepState;
     private volatile Merged registered;
     /** Bedrock block name -> identifier Geyser gave it. */
     private final Map<String, String> identifiers = new LinkedHashMap<>();
 
     private CustomBlocks(Object owner, Supplier<Collection<Path>> packs, Consumer<String> info,
-                         BiConsumer<String, Throwable> warn) {
+                         BiConsumer<String, Throwable> warn, java.util.function.Predicate<String> keepState) {
         this.registrar = EventRegistrar.of(owner);
         this.packs = packs;
         this.info = info;
         this.warn = warn;
+        this.keepState = keepState;
     }
 
     /**
@@ -84,7 +86,13 @@ public final class CustomBlocks implements AutoCloseable {
      */
     public static CustomBlocks start(Object owner, Supplier<Collection<Path>> packs, Consumer<String> info,
                                      BiConsumer<String, Throwable> warn) {
-        CustomBlocks blocks = new CustomBlocks(owner, packs, info, warn);
+        return start(owner, packs, info, warn, state -> true);
+    }
+
+    /** Subscribes with a filter for Java block states. */
+    public static CustomBlocks start(Object owner, Supplier<Collection<Path>> packs, Consumer<String> info,
+                                     BiConsumer<String, Throwable> warn, java.util.function.Predicate<String> keepState) {
+        CustomBlocks blocks = new CustomBlocks(owner, packs, info, warn, keepState);
         // After Geyser's own integrated pack, which overrides every mushroom block state with its six-face model;
         // the last override of a state wins, so content plugins' mushroom blocks must come later.
         GeyserEvents.subscribeLast(blocks.registrar, GeyserDefineCustomBlocksEvent.class, blocks::defineBlocks);
@@ -105,9 +113,14 @@ public final class CustomBlocks implements AutoCloseable {
     private void defineBlocks(GeyserDefineCustomBlocksEvent event) {
         Merged merged = read(packs.get());
         int count = 0, failed = 0;
+        int skipped = 0;
         synchronized (identifiers) {
             identifiers.clear();
             for (JsonObject block : merged.blocks()) {
+                if (!keepState.test(block.get("state").getAsString())) {
+                    skipped++;
+                    continue;
+                }
                 try {
                     CustomBlockData data = data(block);
                     event.register(data);
@@ -120,6 +133,7 @@ public final class CustomBlocks implements AutoCloseable {
             }
         }
         registered = merged;
+        if (skipped > 0) info.accept("Left " + skipped + " block state(s) to CraftEngine's Geyser extension.");
         if (count > 0 || failed > 0) {
             info.accept("Registered " + count + " custom block(s) for Bedrock players"
                     + (failed > 0 ? "; " + failed + " could not be registered" : "")

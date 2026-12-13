@@ -17,6 +17,33 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ConflictsTest {
+    @Test
+    void proxyCraftEngineYieldAndLocalPrecedence() {
+        var absent = CraftEngineExtension.State.absent();
+        var env = new Environment(false, "Paper", Set.of(), Set.of(), false, "", false, 0, false, absent, true);
+        var assessment = Conflicts.assess(env, ConflictSettings.DEFAULTS);
+        var yield = assessment.craftEngine();
+        assertTrue(yield.active());
+        assertFalse(yield.items());
+        assertFalse(yield.blocks());
+        assertTrue(yield.displays());
+        assertTrue(yield.surfaces());
+        assertEquals("proxy", yield.fingerprint());
+        assertEquals(Level.INFO, find(assessment, "craftengine-extension-proxy").level());
+        var active = new CraftEngineExtension.State(CraftEngineExtension.Presence.ACTIVE, "", "", "hash", 1, 1,
+                true, true, Set.of("minecraft:paper|example:item"), Set.of("minecraft:stone"), Set.of(), "");
+        var local = new Environment(false, "Paper", Set.of(), Set.of(), true, "", false, 0, false, active, true);
+        var full = Conflicts.assess(local, ConflictSettings.DEFAULTS).craftEngine();
+        assertTrue(full.items());
+        assertTrue(full.blocks());
+        assertTrue(full.displays());
+        assertTrue(full.surfaces());
+        assertEquals("hash", full.fingerprint());
+        var settings = new ConflictSettings(true, Owner.AUTO, Owner.AUTO, ConflictSettings.Foreign.REPORT, 10, Owner.TWILIGHT);
+        var forced = Conflicts.assess(env, settings);
+        assertFalse(forced.craftEngine().active());
+        assertEquals(Level.WARN, find(forced, "craftengine-extension-both").level());
+    }
     private static Environment backend(Set<String> plugins, Set<String> extensions) {
         return new Environment(false, "Paper 1.21.4", plugins, extensions, true, "Geyser-Spigot 2.11", false, 0, false);
     }
@@ -170,5 +197,59 @@ final class ConflictsTest {
         assertThrows(IllegalArgumentException.class, () -> ConflictSettings.parse(Map.<String, Object>of("model-bones", "both")::get));
         assertThrows(IllegalArgumentException.class, () -> ConflictSettings.parse(Map.<String, Object>of("max-notices", 0)::get));
         assertThrows(IllegalArgumentException.class, () -> ConflictSettings.parse(Map.<String, Object>of("foreign-mappings", "delete")::get));
+    }
+
+    @Test
+    void craftEngineOwnerMatrixAndIdleFinding() {
+        for (CraftEngineExtension.Presence presence : CraftEngineExtension.Presence.values()) {
+            var state = new CraftEngineExtension.State(presence, "26.11", "craftengine.cedata", "hash", 1, 1,
+                    true, true, Set.of("minecraft:paper|example:item"), Set.of(), Set.of(), "invalid");
+            var env = new Environment(false, "Paper", Set.of(), Set.of(), true, "", false, 0, false, state, false);
+            for (Owner owner : Owner.values()) {
+                var settings = new ConflictSettings(true, Owner.AUTO, Owner.AUTO, ConflictSettings.Foreign.REPORT, 10, owner);
+                var assessment = Conflicts.assess(env, settings);
+                boolean yields = owner == Owner.OTHER || (owner == Owner.AUTO && presence == CraftEngineExtension.Presence.ACTIVE);
+                assertEquals(yields, assessment.craftEngine().active());
+                assertEquals(!yields, assessment.registerDisplays());
+                assertTrue(assessment.showModelBones());
+                if (presence == CraftEngineExtension.Presence.IDLE && owner == Owner.AUTO) {
+                    assertEquals(1, assessment.findings().size());
+                    assertEquals(Level.INFO, find(assessment, "craftengine-extension-idle").level());
+                }
+            }
+        }
+        assertEquals(Owner.AUTO, ConflictSettings.parse(key -> null).craftEngine());
+        assertEquals(Owner.OTHER, ConflictSettings.parse(Map.<String, Object>of("craftengine-extension", "OTHER")::get).craftEngine());
+        assertEquals("integrations.conflicts.craftengine-extension must be auto, twilight or other",
+                assertThrows(IllegalArgumentException.class,
+                        () -> ConflictSettings.parse(Map.<String, Object>of("craftengine-extension", "banana")::get)).getMessage());
+    }
+
+    @Test
+    void craftEngineProbeReportsIdleActiveAndBroken(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) throws Exception {
+        var extensions = java.nio.file.Files.createDirectories(folder.resolve("extensions"));
+        try (var zip = new java.util.zip.ZipOutputStream(java.nio.file.Files.newOutputStream(extensions.resolve("craftengine.jar")))) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("extension.yml"));
+            zip.write(("id: craftengine\nname: CraftEngine\nmain: example.CraftEngineGeyserExtension\nversion: 26.11\n")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        assertEquals(CraftEngineExtension.Presence.IDLE, CraftEngineExtension.probe(folder, null).presence());
+        var data = java.nio.file.Files.createDirectories(extensions.resolve("craftengine/data")).resolve("craftengine.cedata");
+        try (var zip = new java.util.zip.ZipOutputStream(java.nio.file.Files.newOutputStream(data))) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("craftengine/fonts.json"));
+            zip.write("{}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("client.mcpack"));
+            zip.closeEntry();
+            zip.putNextEntry(new java.util.zip.ZipEntry("craftengine/client.sha256"));
+            // SHA-256 of the empty client pack.
+            zip.write("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        assertEquals(CraftEngineExtension.Presence.ACTIVE, CraftEngineExtension.probe(folder, null).presence());
+        assertEquals(CraftEngineExtension.Presence.BROKEN, CraftEngineExtension.probe(folder, false).presence());
+        assertEquals("minecraft:note_block[instrument=harp,note=0,powered=false]",
+                CraftEngineExtension.blockKey("minecraft:note_block[powered=false,instrument=harp,note=0]"));
     }
 }

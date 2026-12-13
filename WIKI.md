@@ -91,7 +91,8 @@ Geyser instead of Geyser's slower in-game transfer, with the [pack host](#pack-h
    through public APIs, so items that exist only at runtime are converted too. When ModelEngine's
    registry cannot be read, its bone items come from the pack it generates. ModelEngine and BetterModel
    bones only ever appear in item displays: they get a display model and no Bedrock item of their own,
-   and without display models they are left out.
+   and without display models they are left out. An item's Java `consumable` and `food` components go into
+   its Geyser mapping, so Bedrock eats and uses it as Java does.
 3. **Compilation.** Item models, textures, fonts, sounds, translations, biome looks and UI files are
    converted. Content that Java itself shows broken (a missing texture or model, a screen-sized
    overlay glyph) is converted the way Java shows it and reported as a notice. Content that cannot be
@@ -248,7 +249,7 @@ See the [datapack and custom content guide](docs/DATAPACK_DISCOVERY.md) for setu
 | `custom-blocks` | `true` | Content plugins' custom blocks (ItemsAdder's and CraftEngine's ores and blocks on note blocks, mushroom blocks and tripwire) get their own Bedrock look instead of the vanilla block, and the items that place them show the block in 3D in the inventory and when dropped. Geyser registers blocks when it starts: a build that changes them needs a restart, like item changes ([custom blocks](#custom-blocks)) |
 | `elytra-override` | `false` | Custom elytras on Bedrock. Other players' custom elytras are always drawn with their own wings, standing and gliding. A player's own custom elytra still looks vanilla to that player, because the Bedrock client only glides with the vanilla elytra. `true` redraws the vanilla elytra itself with the custom wings, for servers whose only elytra is one custom skin; it then changes every worn elytra on Bedrock, vanilla ones too, so leave it off on servers with vanilla elytras. Needs one distinct wings texture among the custom elytras |
 | `elytra-per-player` | `false` | Experimental. Shows a player's own custom elytra with its wings to that player, and several different custom elytras at once: the vanilla elytra's attachable picks its wings texture from a `twilight:elytra` entity property of the wearer, which Twilight sets from the item each player wears (viewers keep their custom items, vanilla elytras stay vanilla). Takes precedence over `elytra-override`. Works with Geyser on the backend server and with Geyser on the proxy (twilight-proxy reads the wings table of the pack each Bedrock session loaded, so every backend keeps its own; set the option on the backends only, the proxy needs no setting). A session keeps the pack it loaded when it joined, so after switching servers without a transfer it still uses the first backend's wings table until it rejoins. Geyser registers entity properties when it starts, so the first build that contains custom elytras needs a Geyser restart |
-| `frame-shadow-hitbox` | `false` | Uses a separate interaction box for item frames to reduce their rendered shadow. Restart after changing |
+| `frame-shadow-hitbox` | `true` | Invisible item frames that show a model cast no round shadow; a separate interaction box keeps them clickable. Set `false` to keep Geyser's own frame box. Restart after changing |
 | `datapack-head-limit` | `0` | Maximum extra static datapack loot heads when `generation.datapack-discovery` is enabled, clamped to 0–4096. `0` keeps only active/configured and entity heads; `4096` enables eager discovery, which slows Geyser startup |
 
 ### Mojang material
@@ -396,7 +397,7 @@ bedrock:                 # see "Bedrock runtime on the proxy"
 | `bedrock.player-heads` | Register the player heads the servers' packs list with the proxy's Geyser, so they show their skins ([player heads](#player-heads)) |
 | `bedrock.entity-models` | Enable entity models on the proxy's Geyser (default `true`). Takes effect on restart. See [Entity models](#entity-models). |
 | `bedrock.item-displays` | Show Java item displays with the servers' models: furniture, ModelEngine and BetterModel models, the mobs and NPCs built from them ([item displays](#item-displays)); also applies Java's rule that a ridden mob shows no name |
-| `bedrock.frame-shadow-hitbox` | Invisible item frames showing a model cast no round shadow; a separate interaction box keeps them clickable (default `false`) |
+| `bedrock.frame-shadow-hitbox` | Invisible item frames showing a model cast no round shadow; a separate interaction box keeps them clickable (default `true`) |
 | `bedrock.visible-frame-models` | Show custom display models in visible item frames (default `true`); takes effect on restart. Backends also need `geyser.visible-frame-models` enabled |
 | `bedrock-network.*` | The [Bedrock network](#bedrock-network) layer on the proxy's Geyser, with the same keys as on a backend; `threads: auto` = a quarter of the processors (1-4) |
 
@@ -929,6 +930,7 @@ Signals Twilight reads: the plugins of the server or proxy, the extensions in Ge
 | GeyserModelEngineExtension (with GeyserModelEngine and GeyserUtils) | It draws ModelEngine/BetterModel mobs as Bedrock entities; Twilight's item-display bridge draws the same models: players may see models twice. It can also draw nothing for a model (a model that was not exported for it, or a ModelEngine version it does not support), so Twilight does not yield by default | Twilight keeps drawing and logs one warning at every start with the fix: remove GeyserModelEngine, its extension and GeyserUtils ([migration guide](docs/MIGRATION.md)), or set `model-bones: other` to leave models to it (Twilight then shows and builds no bones); `model-bones: twilight` is the explicit "Twilight draws" choice (warning without the removal hint) |
 | GeyserModelEngine plugin without its extension or GeyserUtils | It draws nothing | Warning; Twilight keeps showing the bones |
 | GeyserDisplayEntity, ScaffoldingExtension | Geyser lets one translator own `item_display`; whichever loads first wins | Twilight's display bridge stays off (`display-entities: twilight` makes it register anyway, with a warning) |
+| CraftEngine's Geyser extension (`craft-engine-geyser-extension`, CraftEngine 26.11 build 1130) | It also converts CraftEngine content and handles the shared Java menu/text layout | With usable data, `craftengine-extension: auto` leaves its content and the layout to it; without data Twilight keeps converting |
 | Mapping files in `custom_mappings/` (java2bedrock.sh, Rainbow, hand-written) that map the same Java item (custom model data or item model) as Twilight | Geyser keeps the mapping it reads first (name order) and drops the other; players may get the other tool's item | Warning once per file (first `max-notices`, then one summary line); `foreign-mappings: retire` moves them to `retired/` |
 | A pack in `packs/` with Twilight's pack id | Bedrock treats both as one pack | Warning |
 | BedrockBundler, Rainbow plugins | A second pack sender | Warning |
@@ -953,8 +955,32 @@ settings for the next check.
 | `mode` | `auto` | `auto` detects and resolves; `off` does no detection (the layer report of `diagnose` still works) |
 | `model-bones` | `auto` | Who shows ModelEngine/BetterModel models: `auto` (Twilight keeps drawing them and warns when a GeyserModelEngine extension is installed), `twilight` (the same, as an explicit choice: the warning has no removal hint), `other` (Twilight never draws them, for GeyserModelEngine users) |
 | `display-entities` | `auto` | Who registers Geyser's item and block display entities: `auto` (Twilight stays off when GeyserDisplayEntity or ScaffoldingExtension is installed), `twilight`, `other` |
+| `craftengine-extension` | `auto` | `auto` yields when the extension has usable data; `twilight` always converts CraftEngine; `other` leaves its items and menu/text layout to the extension even without data |
 | `foreign-mappings` | `report` | Other tools' overlapping mapping files: `report` (log, change nothing), `retire` (move to `retired/<time>/` before Geyser reads them, never delete), `off` |
 | `max-notices` | `10` | Overlap notices per check (1-100); the rest is one summary line |
+
+With `auto`, put the extension in Geyser's `extensions/` and generate `craftengine.cedata` with CraftEngine's
+`generate_bedrock_pack` workflow step. Twilight leaves the items the extension converts (matched by base item and
+item model), its mapped block states, furniture and display entities, and the shared Java menu/text layout to it.
+Twilight builds no glyph pages, chest/HUD screen files or text layout then. Other providers, datapacks, biomes,
+sounds, heads, entity models and hosting stay with Twilight. Other plugins' fonts and menus are not laid out by
+Twilight while the extension owns the layout. The extension may not show other providers' content outside
+CraftEngine's merged pack (`craftengine-extension-providers`, WARN). ModelEngine/BetterModel bones need
+`bedrock.custom-entity.integrations` enabled in CraftEngine while it owns displays (`craftengine-extension-models`, WARN).
+
+The identifiers below name findings; the log and diagnose print their messages, not these identifiers.
+Without data the extension converts nothing: Twilight keeps converting and logs INFO `craftengine-extension-idle`
+("CraftEngine's Geyser extension is installed but has no Bedrock data");
+the extension still handles text display entities. Unusable data produces WARN `craftengine-extension-broken`;
+Twilight keeps converting. Regenerate the data and restart Geyser. With `twilight`, an active extension produces
+WARN `craftengine-extension-both`: expect duplicate items, two title/menu layouts and clashing UI and font files.
+With `other` and no usable data, WARN `craftengine-extension-missing` says CraftEngine content is not shown to
+Bedrock players; install generated data or use `auto`.
+
+With Geyser on Velocity, put the extension in `plugins/Geyser-Velocity/extensions/` and the data copy in
+`extensions/craftengine/data/` within that Geyser folder. twilight-proxy leaves the extension's items and block
+states out of its registrations, keeps its text layout off, and informs the backends. They build without the
+menu/text layout (INFO `craftengine-extension-proxy`) and rebuild when the decision changes.
 
 ### Diagnostics
 
@@ -982,7 +1008,7 @@ Sample (a backend with GeyserModelEngine installed and another tool's mapping fi
 [Twilight]   [on ] model bones (ModelEngine, BetterModel) - shown through the item-display bridge
 [Twilight]   [off] pack hosting - off (pack-host.enabled: false) or Geyser absent
 [Twilight]   ... (the other layers)
-[Twilight] Conflict handling: auto (model-bones=auto, display-entities=auto, foreign-mappings=report); Twilight shows model bones: true, registers displays: true
+[Twilight] Conflict handling: auto (model-bones=auto, display-entities=auto, foreign-mappings=report, craftengine-extension=auto); Twilight shows model bones: true, registers displays: true; Twilight yields CraftEngine: false
 [Twilight] Findings:
 [Twilight]   [WARN] GeyserModelEngine is installed: Bedrock players may see models twice (Twilight shows ModelEngine/BetterModel models too). Remove GeyserModelEngine, its Geyser extension and GeyserUtils (see docs/MIGRATION.md), or set integrations.conflicts.model-bones: other to leave models to it.
 [Twilight]   [WARN] custom_mappings/geyser_mappings.json maps 2 Java item selector(s) that Twilight maps too (for example minecraft:apple|cmd=10000, minecraft:apple|cmd=10001): Geyser keeps the one it reads first (files are read in name order) and logs "Not registering custom item definition" for the other, so Bedrock players may get the other tool's item instead of Twilight's. Remove the file, or set integrations.conflicts.foreign-mappings: retire to let Twilight move it out.
@@ -1307,6 +1333,7 @@ the receiver's clock; messages larger than 30128 bytes are dropped unread.
 |---|---|
 | Bedrock players see every ModelEngine or BetterModel model twice | GeyserModelEngine and Twilight both draw it: `/twilight diagnose`. Remove GeyserModelEngine, its extension and GeyserUtils ([migration guide](docs/MIGRATION.md)), or set `integrations.conflicts.model-bones: other` to leave models to it ([conflicts](#conflicts-with-other-bedrock-content-tools)) |
 | Furniture or model bones are invisible although Twilight built them | `/twilight diagnose` shows "item-display bridge: off" with the reason: another display extension (GeyserDisplayEntity, ScaffoldingExtension) or `display-entities: other` |
+| CraftEngine content or other providers' displays are missing, or menus clash | Check the CraftEngine extension findings in `/twilight diagnose`, the data and the ownership choices above |
 | Some custom items show another tool's icon | Mapping files of java2bedrock.sh, Rainbow or by hand map the same item: the log and `/twilight diagnose` name them ([migration guide](docs/MIGRATION.md)) |
 | Bedrock players get no pack | `/twilight status`; `plugins/Twilight/logs/`; `geyser.send-pack-to-bedrock` |
 | Geyser shuts down at startup; Bedrock players cannot join | Geyser 2.12.2 needs `client.discovery.minecraft-services.net` and `authorization.franchise.minecraft-services.net` at startup. A firewall or JVM hosts file blocking them shuts Geyser down; this is Geyser's own requirement |
@@ -1450,7 +1477,8 @@ yavaş oyun içi aktarımı yerine Geyser'ı çalıştıran sunucudan HTTP ile i
    genel API'ler üzerinden okunur; böylece yalnızca çalışma zamanında var olan eşyalar da dönüştürülür.
    ModelEngine'in kaydı okunamadığında kemik eşyaları ürettiği paketten gelir. ModelEngine ve BetterModel
    kemikleri yalnızca eşya görüntülerinde görünür: bir görüntü modeli alırlar, kendi Bedrock eşyaları
-   olmaz; görüntü modelleri olmadan dışarıda bırakılırlar.
+   olmaz; görüntü modelleri olmadan dışarıda bırakılırlar. Bir eşyanın Java `consumable` ve `food` bileşenleri
+   Geyser eşlemesine yazılır; böylece Bedrock onu Java'daki gibi yer ve kullanır.
 3. **Derleme.** Eşya modelleri, dokular, fontlar, sesler, çeviriler, biyom görünümleri ve arayüz dosyaları
    dönüştürülür. Java'nın kendisinin bozuk gösterdiği içerik (eksik bir doku veya model, ekran boyutunda bir
    kaplama glifi) Java'nın gösterdiği şekilde dönüştürülür ve bildirim olarak raporlanır. Güvenle temsil
@@ -1610,7 +1638,7 @@ Kurulum ve sınırlar için [veri paketi ve özel içerik rehberine](docs/DATAPA
 | `custom-blocks` | `true` | İçerik eklentilerinin özel blokları (ItemsAdder'ın ve CraftEngine'in nota blokları, mantar blokları ve tuzak teli üzerindeki madenleri ve blokları) vanilla blok yerine kendi Bedrock görünümlerini alır; onları yerleştiren eşyalar bloğu envanterde ve yere düştüğünde 3B gösterir. Geyser blokları açılışta kaydeder: blokları değiştiren bir derleme, eşya değişiklikleri gibi yeniden başlatma gerektirir ([özel bloklar](#özel-bloklar)) |
 | `elytra-override` | `false` | Bedrock'ta özel elytralar. Diğer oyuncuların özel elytraları her zaman kendi kanatlarıyla, dururken ve süzülürken çizilir. Bir oyuncunun kendi özel elytrası, Bedrock istemcisi yalnızca vanilla elytra ile süzülebildiği için o oyuncuya hâlâ vanilla görünür. `true` değeri vanilla elytrayı özel kanatlarla yeniden çizer; tek elytrası tek bir özel görünüm olan sunucular içindir ve Bedrock'ta giyilen her elytrayı, vanilla olanlar dahil, değiştirir; vanilla elytrası olan sunucularda kapalı bırakın. Özel elytralar arasında tek ve ayrı bir kanat dokusu gerekir |
 | `elytra-per-player` | `false` | Deneysel. Bir oyuncunun kendi özel elytrasını o oyuncuya kanatlarıyla ve birden çok farklı özel elytrayı aynı anda gösterir: vanilla elytranın attachable'ı kanat dokusunu giyen oyuncunun `twilight:elytra` varlık özelliğinden seçer; Twilight bu özelliği her oyuncunun giydiği eşyadan ayarlar (izleyiciler özel eşyalarını korur, vanilla elytralar vanilla kalır). `elytra-override` üzerinde önceliklidir. Arka uç sunucudaki Geyser ile ve proxy'deki Geyser ile çalışır (twilight-proxy her Bedrock oturumunun yüklediği paketin kanat tablosunu okur, böylece her arka uç kendi tablosunu korur; seçeneği yalnızca arka uçlarda açın, proxy'de ayar gerekmez). Oturum, katıldığında yüklediği paketi korur; transfer olmadan sunucu değiştirilirse yeniden katılana kadar ilk arka ucun kanat tablosu kullanılır. Geyser varlık özelliklerini başlarken kaydeder; özel elytra içeren ilk derleme için Geyser yeniden başlatılmalıdır |
-| `frame-shadow-hitbox` | `false` | Eşya çerçevelerinin çizilen gölgesini azaltmak için ayrı bir etkileşim kutusu kullanır. Değiştirdikten sonra yeniden başlatın |
+| `frame-shadow-hitbox` | `true` | Model gösteren görünmez eşya çerçeveleri yuvarlak gölge bırakmaz; ayrı bir etkileşim kutusu onları tıklanabilir tutar. Geyser'ın kendi çerçeve kutusu için `false` yapın. Değiştirdikten sonra yeniden başlatın |
 | `datapack-head-limit` | `0` | `generation.datapack-discovery` etkinken ek statik veri paketi ganimet kafalarının üst sınırı; 0–4096 aralığına sınırlanır. `0` yalnızca etkin/yapılandırılmış ve varlık kafalarını tutar; `4096` Geyser'ın açılışını yavaşlatan kapsamlı keşfi açar |
 
 ##### Mojang materyali
@@ -1758,7 +1786,7 @@ bedrock:                 # "Proxy'de Bedrock çalışma zamanı" bölümüne bak
 | `bedrock.player-heads` | Sunucuların paketlerinin listelediği oyuncu kafalarını proxy'deki Geyser'a kaydeder; böylece kendi skinleriyle görünürler ([oyuncu kafaları](#oyuncu-kafaları)) |
 | `bedrock.entity-models` | Proxy'deki Geyser'da varlık modellerini etkinleştirir (varsayılan `true`). Yeniden başlatınca uygulanır. [Varlık modellerine](#varlık-modelleri) bakın. |
 | `bedrock.item-displays` | Java eşya görüntülerini sunucuların modelleriyle gösterir: mobilyalar, ModelEngine ve BetterModel modelleri, onlardan yapılan moblar ve NPC'ler ([eşya görüntüleri](#eşya-görüntüleri)); ayrıca binilen bir mobun ad göstermediği Java kuralını uygular |
-| `bedrock.frame-shadow-hitbox` | Model gösteren görünmez eşya çerçeveleri yuvarlak gölge bırakmaz; ayrı bir etkileşim kutusu onları tıklanabilir tutar (varsayılan `false`) |
+| `bedrock.frame-shadow-hitbox` | Model gösteren görünmez eşya çerçeveleri yuvarlak gölge bırakmaz; ayrı bir etkileşim kutusu onları tıklanabilir tutar (varsayılan `true`) |
 | `bedrock.visible-frame-models` | Görünür eşya çerçevelerinde özel görüntü modellerini gösterir (varsayılan `true`); yeniden başlatınca uygulanır. Arka uçlarda da `geyser.visible-frame-models` açık olmalıdır |
 | `bedrock-network.*` | Proxy'nin Geyser'ındaki [Bedrock ağı](#bedrock-ağı) katmanı, arka uçtakiyle aynı anahtarlarla; `threads: auto` = işlemcilerin dörtte biri (1-4) |
 
@@ -2305,6 +2333,7 @@ yere bir şey gönderilmez.
 | GeyserModelEngineExtension (GeyserModelEngine ve GeyserUtils ile) | ModelEngine/BetterModel moblarını Bedrock varlıkları olarak çizer; Twilight'ın eşya görüntüsü köprüsü aynı modelleri çizer: oyuncular modelleri iki kez görebilir. Bir model için hiçbir şey çizmeyebilir de (ona göre dışa aktarılmamış model ya da desteklemediği ModelEngine sürümü); bu yüzden Twilight varsayılan olarak yol vermez | Twilight çizmeye devam eder ve her başlangıçta çözümle birlikte tek uyarı yazar: GeyserModelEngine'i, uzantısını ve GeyserUtils'i kaldırın ([geçiş rehberi](docs/MIGRATION.md)) ya da modelleri ona bırakmak için `model-bones: other` yapın (Twilight o zaman kemik göstermez ve derlemez); `model-bones: twilight` "Twilight çizer" seçiminin açık halidir (kaldırma ipucu olmayan uyarı) |
 | Uzantısı ya da GeyserUtils olmayan GeyserModelEngine eklentisi | Hiçbir şey çizmez | Uyarı; Twilight kemikleri göstermeye devam eder |
 | GeyserDisplayEntity, ScaffoldingExtension | Geyser `item_display` için tek çevirmene izin verir; önce yüklenen kazanır | Twilight'ın görüntü köprüsü kapalı kalır (`display-entities: twilight` yine de kaydettirir, uyarıyla) |
+| CraftEngine'in Geyser uzantısı (`craft-engine-geyser-extension`, CraftEngine 26.11 derleme 1130) | CraftEngine içeriğini de dönüştürür ve ortak Java menü/yazı yerleşimini yönetir | Kullanılabilir veriyle `craftengine-extension: auto` uzantının içeriğini ve yerleşimi ona bırakır; veri yoksa Twilight dönüştürmeye devam eder |
 | `custom_mappings/` içinde Twilight ile aynı Java eşyayı (özel model verisi ya da eşya modeli) eşleyen dosyalar (java2bedrock.sh, Rainbow, elle yazılmış) | Geyser önce okuduğu eşlemeyi tutar (ad sırası) ve ötekini atar; oyuncular öteki aracın eşyasını alabilir | Dosya başına bir kez uyarı (ilk `max-notices`, sonra tek özet satırı); `foreign-mappings: retire` onları `retired/` içine taşır |
 | `packs/` içinde Twilight'ın paket kimliğini taşıyan paket | Bedrock ikisini tek paket sayar | Uyarı |
 | BedrockBundler, Rainbow eklentileri | İkinci bir paket gönderici | Uyarı |
@@ -2329,8 +2358,34 @@ varsayılanlarını korur. Model ve görüntü kararları başlangıçta verilir
 | `mode` | `auto` | `auto` algılar ve çözer; `off` algılama yapmaz (`diagnose` katman raporu yine çalışır) |
 | `model-bones` | `auto` | ModelEngine/BetterModel modellerini kim gösterir: `auto` (Twilight çizmeye devam eder; GeyserModelEngine uzantısı kuruluysa uyarır), `twilight` (aynısı, açık seçim olarak: uyarıda kaldırma ipucu yoktur), `other` (Twilight hiç çizmez; GeyserModelEngine kullanıcıları için) |
 | `display-entities` | `auto` | Geyser'ın eşya ve blok görüntü varlıklarını kim kaydeder: `auto` (GeyserDisplayEntity ya da ScaffoldingExtension kuruluysa Twilight kapalı kalır), `twilight`, `other` |
+| `craftengine-extension` | `auto` | `auto` uzantının kullanılabilir verisi varsa ona bırakır; `twilight` CraftEngine'i her zaman dönüştürür; `other` veri olmasa bile eşyalarını ve menü/yazı yerleşimini uzantıya bırakır |
 | `foreign-mappings` | `report` | Diğer araçların çakışan eşleme dosyaları: `report` (günlüğe yaz, değiştirme), `retire` (Geyser okumadan önce `retired/<zaman>/` içine taşı, asla silme), `off` |
 | `max-notices` | `10` | Denetim başına çakışma bildirimi sayısı (1-100); kalanı tek özet satırıdır |
+
+`auto` için uzantıyı Geyser'ın `extensions/` klasörüne koyun ve CraftEngine'in `generate_bedrock_pack` iş akışı
+adımıyla `craftengine.cedata` üretin. Twilight, uzantının dönüştürdüğü eşyaları (temel eşya ve eşya modeliyle
+eşlenir), eşlediği blok durumlarını, mobilyaları ve görüntü varlıklarını ve ortak Java menü/yazı yerleşimini ona
+bırakır. Twilight o zaman glif sayfaları, sandık/HUD ekran dosyaları veya yazı yerleşimi üretmez. Diğer
+sağlayıcılar, datapack'ler, biyomlar, sesler, kafalar, varlık modelleri ve paket sunumu Twilight'ta kalır. Uzantı
+yerleşimi üstlenirken Twilight diğer eklentilerin fontlarını ve menülerini yerleştirmez. Uzantı, CraftEngine'in
+birleştirilmiş paketi dışındaki diğer sağlayıcı içeriklerini göstermeyebilir (`craftengine-extension-providers`, WARN).
+Görüntüler uzantıdayken ModelEngine/BetterModel kemikleri için CraftEngine'de `bedrock.custom-entity.integrations`
+açılmalıdır (`craftengine-extension-models`, WARN).
+
+Aşağıdaki kimlikler bulguları adlandırır; günlük ve tanılama bu kimlikleri değil, ileti metinlerini yazdırır.
+Veri yoksa uzantı hiçbir şey dönüştürmez: Twilight dönüştürmeye devam eder ve INFO `craftengine-extension-idle`
+("CraftEngine's Geyser extension is installed but has no Bedrock data") yazar; uzantı metin görüntüsü varlıklarını
+yönetmeye devam eder. Kullanılamayan veri WARN
+`craftengine-extension-broken` üretir; Twilight dönüştürmeye devam eder. Veriyi yeniden üretip Geyser'ı yeniden
+başlatın. `twilight` ile etkin uzantı WARN `craftengine-extension-both` üretir: yinelenen eşyalar, iki başlık/menü
+yerleşimi ve çakışan arayüz ve font dosyaları beklenir. `other` ile kullanılabilir veri yoksa WARN
+`craftengine-extension-missing`, CraftEngine içeriğinin Bedrock oyuncularına gösterilmediğini söyler; üretilmiş
+veriyi kurun veya `auto` kullanın.
+
+Geyser Velocity'deyse uzantıyı `plugins/Geyser-Velocity/extensions/` içine, veri kopyasını aynı Geyser
+klasöründeki `extensions/craftengine/data/` içine koyun. twilight-proxy uzantının eşyalarını ve blok durumlarını
+kayıtlarının dışında tutar, kendi yazı yerleşimini kapatır ve arka uçlara bildirir. Arka uçlar menü/yazı yerleşimi
+olmadan derler (INFO `craftengine-extension-proxy`) ve karar değiştiğinde yeniden derler.
 
 ##### Tanılama
 
@@ -2343,7 +2398,7 @@ kapsam başına (yerel veya arka uç başına) bağlı kemik sayılarını, yön
 sayılarını, her ret nedeninin sayacını ve en fazla son sekiz tıklama hedefini gösterir. Geyser proxy'deyse arka uç,
 proxy'ye gönderdiği kemik bağlantılarını ve proxy'nin etkileşim desteği bildirip bildirmediğini raporlar.
 
-Örnek (GeyserModelEngine kurulu ve başka bir aracın eşleme dosyası olan bir arka uç; Leaf 1.21.11, Geyser 2.12): günlük satırları aynıdır (yukarıdaki İngilizce örneğe bakın; ileti metinleri İngilizcedir).
+Örnek (GeyserModelEngine kurulu ve başka bir aracın eşleme dosyası olan bir arka uç; Leaf 1.21.11, Geyser 2.12): günlük satırları aynıdır (yukarıdaki İngilizce örneğe bakın; ileti metinleri İngilizcedir). Çakışma yönetimi satırı `craftengine-extension=<ayar>` değerini de gösterir.
 
 `model-bones: other` ile başlangıç günlüğü `Conflict resolved: GeyserModelEngine renders ModelEngine/BetterModel models on Bedrock (integrations.conflicts.model-bones: other): Twilight's item-display bridge leaves their bones to it ...` der ve tanılama katman satırı `[off] model bones (ModelEngine, BetterModel) - GeyserModelEngine renders them` olur; `foreign-mappings: retire` ile `Moved custom_mappings/geyser_mappings.json -> retired/<zaman>/custom_mappings/geyser_mappings.json: another tool's mapping file that overlapped Twilight's mappings.` yazar.
 
@@ -2664,6 +2719,7 @@ içinde olmalıdır; 30128 bayttan büyük mesajlar okunmadan atılır.
 |---|---|
 | Bedrock oyuncuları her ModelEngine ya da BetterModel modelini iki kez görüyor | GeyserModelEngine ve Twilight ikisi de çiziyor: `/twilight diagnose`. GeyserModelEngine'i, uzantısını ve GeyserUtils'i kaldırın ([geçiş rehberi](docs/MIGRATION.md)) ya da modelleri ona bırakmak için `integrations.conflicts.model-bones: other` yapın ([çakışmalar](#diğer-bedrock-içerik-araçlarıyla-çakışmalar)) |
 | Twilight derlemiş olsa da mobilya ya da model kemikleri görünmüyor | `/twilight diagnose` "item-display bridge: off" ve nedenini gösterir: başka bir görüntü uzantısı (GeyserDisplayEntity, ScaffoldingExtension) ya da `display-entities: other` |
+| CraftEngine içeriği veya diğer sağlayıcıların görüntüleri eksik ya da menüler çakışıyor | `/twilight diagnose` içindeki CraftEngine uzantısı bulgularını, veriyi ve yukarıdaki sahiplik seçeneklerini denetleyin |
 | Bazı özel eşyalar başka bir aracın simgesini gösteriyor | java2bedrock.sh, Rainbow ya da elle yazılmış eşleme dosyaları aynı eşyayı eşliyor: günlük ve `/twilight diagnose` onları adıyla söyler ([geçiş rehberi](docs/MIGRATION.md)) |
 | Bedrock oyuncuları paket almıyor | `/twilight status`; `plugins/Twilight/logs/`; `geyser.send-pack-to-bedrock` |
 | Geyser açılışta kapanıyor; Bedrock oyuncuları katılamıyor | Geyser 2.12.2 açılışta `client.discovery.minecraft-services.net` ve `authorization.franchise.minecraft-services.net` adreslerine ihtiyaç duyar. Güvenlik duvarı veya JVM hosts dosyası bunları engellerse Geyser kapanır; bu Geyser'ın kendi gereksinimidir |

@@ -17,7 +17,11 @@ import java.util.function.Function;
  * @param maxNotices      overlap notices logged per check; the rest is summed up in one line
  */
 public record ConflictSettings(boolean enabled, Owner modelBones, Owner displayEntities, Foreign foreignMappings,
-                               int maxNotices) {
+                               int maxNotices, Owner craftEngine) {
+    /** Keeps the original defaults for existing callers. */
+    public ConflictSettings(boolean enabled, Owner modelBones, Owner displayEntities, Foreign foreignMappings, int maxNotices) {
+        this(enabled, modelBones, displayEntities, foreignMappings, maxNotices, Owner.AUTO);
+    }
     /** What happens to a foreign mapping file that overlaps Twilight's mappings. */
     public enum Foreign { OFF, REPORT, RETIRE }
 
@@ -42,7 +46,8 @@ public record ConflictSettings(boolean enabled, Owner modelBones, Owner displayE
         }
         if (notices < 1 || notices > 100) throw new IllegalArgumentException("integrations.conflicts.max-notices must be a number from 1 to 100");
         return new ConflictSettings(mode.equals("auto"), Owner.parse(key.apply("model-bones"), "integrations.conflicts.model-bones"),
-                Owner.parse(key.apply("display-entities"), "integrations.conflicts.display-entities"), policy, notices);
+                Owner.parse(key.apply("display-entities"), "integrations.conflicts.display-entities"), policy, notices,
+                Owner.parse(key.apply("craftengine-extension"), "integrations.conflicts.craftengine-extension"));
     }
 
     private static String text(Object value, String fallback) {

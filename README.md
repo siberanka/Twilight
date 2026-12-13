@@ -20,12 +20,14 @@ Twilight is a server-side Java-to-Bedrock custom-content compiler for Geyser. It
 
 ## Status and compatibility
 
-**Twilight 1.0.4 is the stable release.** Read this section before
+**Twilight 1.0.5 is the stable release.** Read this section before
 installing, keep backups, and [report problems](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
-1.0.4 shows plain vanilla items and player heads in invisible item frames as floating models on Bedrock,
-as Java draws them. It builds on 1.0.3, which adds support for datapack content such as Stellarity and Terralith, custom weapons, mob textures,
+1.0.5 leaves CraftEngine content to CraftEngine's own Geyser extension when that extension has generated its
+data, gives items from content plugins their Java eating and use behaviour on Bedrock, and, in new configurations,
+removes the round shadow under invisible item frames that show a model. 1.0.4 shows plain vanilla items and player
+heads in invisible item frames as floating models on Bedrock, as Java draws them. Both build on 1.0.3, which adds support for datapack content such as Stellarity and Terralith, custom weapons, mob textures,
 blocks, furniture and animated equipment through new settings that are off by default
 ([release notes](RELEASE_NOTES.md), [changelog](CHANGELOG.md)). Much of this builds on work by Karlo_W
 ([engrkarlo](https://github.com/engrkarlo)), reimplemented and extended in Twilight.
@@ -35,17 +37,17 @@ See the [datapack and custom content guide](docs/DATAPACK_DISCOVERY.md) for setu
 | Component | Supported | Notes |
 |---|---|---|
 | Java | 21 or newer | Built with Java 25 for release 21 |
-| Server | Paper, Folia, Spigot 1.21.4 or newer, and their forks | Tested on Paper 26.3 and 26.2, Folia 26.3, Leaf 26.3, 1.21.11, 1.21.8 and 1.21.4. On Paper 26.4 Twilight starts and builds packs, but Geyser 2.12.2 does not start there yet |
+| Server | Paper, Folia, Spigot 1.21.4 or newer, and their forks | Tested on Paper 26.3 and 26.2, Folia 26.3, Leaf 26.3, 1.21.11, 1.21.8 and 1.21.4. Paper 26.4 works behind Velocity with Geyser on the proxy; Geyser 2.12.2 itself does not start on Paper 26.4 |
 | Geyser | 2.x with `enable-custom-content: true` (Geyser's default) | The runtime layers (text layout, translations, biomes, item displays, loading protection) target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2. 1.0.3 was tested with Geyser 2.12.2 (build 1333); see the [model test coverage](docs/COMPATIBILITY.md#geyser-deployment). On another Geyser build, a layer that cannot attach turns itself off with a warning; packs and item mappings still work |
 | Bedrock clients | The current release | Tested with 26.70 and 1.26.5203 on Windows. Phones and consoles are not tested live; large packs load slowly on phones |
 | Java clients | What the server supports | Tested with 26.2 and 1.21.4 |
 | Proxy (optional) | Velocity; BungeeCord, Waterfall and FlameCord, with Geyser on the proxy and `TwilightProxy.jar` | Floodgate on the proxy and on the backends is supported; tested on Velocity 4.2.0, BungeeCord 26.1 and Waterfall 1.21 |
-| Content | ItemsAdder, CraftEngine, Nexo, Oraxen, BetterModel, ModelEngine, RealisticSeasons, CustomNameplates, datapacks and resource packs | Read from their generated files and public APIs; ItemsAdder 5.0.0-beta-2, CraftEngine 26.9 and Oraxen 1.220 are tested on 26.3 and 1.21.4, ItemsAdder 4.0.18, CraftEngine 26.7 and BetterModel 3.3.0 and 3.4.2 on 1.21.11; see [compatibility](docs/COMPATIBILITY.md) |
+| Content | ItemsAdder, CraftEngine, Nexo, Oraxen, BetterModel, ModelEngine, RealisticSeasons, CustomNameplates, datapacks and resource packs | Read from their generated files and public APIs; ItemsAdder 5.0.0-beta-2, CraftEngine 26.9 and Oraxen 1.220 are tested on 26.3 and 1.21.4, ItemsAdder 4.0.18, CraftEngine 26.7 and BetterModel 3.3.0 and 3.4.2 on 1.21.11. Oraxen 1.222.1 was tested on Paper 26.4 behind Velocity and Leaf 26.3; BetterModel 3.8.0 on Paper 26.2 and 26.3; CraftEngine 26.11 with its Geyser extension on Leaf 26.3, with Geyser on the server and on Velocity. CraftEngine 26.12-SNAPSHOT and BetterModel 3.9.0-SNAPSHOT-560 do not enable on Paper 26.4; see [compatibility](docs/COMPATIBILITY.md) |
 
 Before installing:
 
 - Install the same version of `Twilight.jar` (backends) and `TwilightProxy.jar` (proxy).
-- Rebuild the pack when upgrading to 1.0.4. Restart the server or proxy running Geyser after the first
+- Rebuild the pack when upgrading to 1.0.5. Restart the server or proxy running Geyser after the first
   build or a build that adds or changes custom items, blocks, player heads or entity models.
 - Settings added in 1.0.3 are off by default, except `generation.vanilla-item-names` and
   `geyser.visible-frame-models`. Turn on what you need in `config.yml`, then run `/twilight convert`
@@ -370,12 +372,15 @@ sunucunun paketini verir.
 
 #### Durum ve uyumluluk
 
-**Twilight 1.0.4 kararlı sürümdür.** Kurmadan önce bu bölümü okuyun,
+**Twilight 1.0.5 kararlı sürümdür.** Kurmadan önce bu bölümü okuyun,
 yedek alın ve [sorunları bildirin](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
-1.0.4, görünmez eşya çerçevelerindeki sade vanilla eşyaları ve oyuncu kafalarını Bedrock'ta Java'daki gibi
-havada duran modeller olarak gösterir. 1.0.3 üzerine kuruludur; 1.0.3, varsayılan olarak kapalı yeni ayarlarla Stellarity ve Terralith gibi veri paketi içerikleri, özel
+1.0.5, CraftEngine'in kendi Geyser uzantısı verisini ürettiğinde CraftEngine içeriğini o uzantıya bırakır, içerik
+eklentilerinin eşyalarına Bedrock'ta Java'daki yeme ve kullanma davranışını verir ve yeni yapılandırmalarda model
+gösteren görünmez eşya çerçevelerinin altındaki yuvarlak gölgeyi kaldırır. 1.0.4, görünmez eşya çerçevelerindeki
+sade vanilla eşyaları ve oyuncu kafalarını Bedrock'ta Java'daki gibi havada duran modeller olarak gösterir. İkisi de
+1.0.3 üzerine kuruludur; 1.0.3, varsayılan olarak kapalı yeni ayarlarla Stellarity ve Terralith gibi veri paketi içerikleri, özel
 silahlar, mob dokuları, bloklar, mobilyalar ve animasyonlu ekipman için destek ekler
 ([sürüm notları](RELEASE_NOTES.md#türkçe), [değişiklik günlüğü](CHANGELOG.md#türkçe)). Bunun önemli bir bölümü
 Karlo_W'nun ([engrkarlo](https://github.com/engrkarlo)) çalışmalarına dayanır ve Twilight'ta yeniden
@@ -386,17 +391,17 @@ Kurulum ve sınırlar için [veri paketi ve özel içerik rehberine](docs/DATAPA
 | Bileşen | Desteklenen | Notlar |
 |---|---|---|
 | Java | 21 veya daha yeni | Java 25 ile release 21 için derlenir |
-| Sunucu | Paper, Folia, Spigot 1.21.4 veya daha yeni ve bunların türevleri | Paper 26.3 ve 26.2, Folia 26.3, Leaf 26.3, 1.21.11, 1.21.8 ve 1.21.4 üzerinde test edildi. Paper 26.4'te Twilight açılır ve paket derler, ancak Geyser 2.12.2 orada henüz başlamaz |
+| Sunucu | Paper, Folia, Spigot 1.21.4 veya daha yeni ve bunların türevleri | Paper 26.3 ve 26.2, Folia 26.3, Leaf 26.3, 1.21.11, 1.21.8 ve 1.21.4 üzerinde test edildi. Paper 26.4, Geyser proxy'deyken Velocity arkasında çalışır; Geyser 2.12.2 kendisi Paper 26.4'te başlamaz |
 | Geyser | `enable-custom-content: true` ile 2.x (Geyser'ın varsayılanı) | Çalışma zamanı katmanları (yazı yerleşimi, çeviriler, biyomlar, eşya görüntüleri, yükleme koruması) Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler. 1.0.3, Geyser 2.12.2 (derleme 1333) ile test edildi; [model testlerinin kapsamına](docs/COMPATIBILITY.md#geyser-dağıtımı) bakın. Başka bir Geyser derlemesinde bağlanamayan bir katman uyarıyla kendini kapatır; paketler ve eşya eşlemeleri yine çalışır |
 | Bedrock istemcileri | Güncel sürüm | Windows'ta 26.70 ve 1.26.5203 ile test edildi. Telefonlar ve konsollar canlı test edilmedi; büyük paketler telefonlarda yavaş yüklenir |
 | Java istemcileri | Sunucunun desteklediği sürümler | 26.2 ve 1.21.4 ile test edildi |
 | Proxy (isteğe bağlı) | Velocity; BungeeCord, Waterfall ve FlameCord; proxy'de Geyser ve `TwilightProxy.jar` ile | Proxy'de ve arka uçlarda Floodgate desteklenir; Velocity 4.2.0, BungeeCord 26.1 ve Waterfall 1.21 üzerinde test edildi |
-| İçerik | ItemsAdder, CraftEngine, Nexo, Oraxen, BetterModel, ModelEngine, RealisticSeasons, CustomNameplates, datapack'ler ve kaynak paketleri | Ürettikleri dosyalardan ve herkese açık API'lerinden okunur; ItemsAdder 5.0.0-beta-2, CraftEngine 26.9 ve Oraxen 1.220, 26.3 ve 1.21.4 üzerinde; ItemsAdder 4.0.18, CraftEngine 26.7 ve BetterModel 3.3.0 ile 3.4.2, 1.21.11 üzerinde test edildi; [uyumluluk](docs/COMPATIBILITY.md) belgesine bakın |
+| İçerik | ItemsAdder, CraftEngine, Nexo, Oraxen, BetterModel, ModelEngine, RealisticSeasons, CustomNameplates, datapack'ler ve kaynak paketleri | Ürettikleri dosyalardan ve herkese açık API'lerinden okunur; ItemsAdder 5.0.0-beta-2, CraftEngine 26.9 ve Oraxen 1.220, 26.3 ve 1.21.4 üzerinde; ItemsAdder 4.0.18, CraftEngine 26.7 ve BetterModel 3.3.0 ile 3.4.2, 1.21.11 üzerinde test edildi. Oraxen 1.222.1, Velocity arkasındaki Paper 26.4 ve Leaf 26.3'te; BetterModel 3.8.0, Paper 26.2 ve 26.3'te; CraftEngine 26.11, Geyser uzantısıyla, Geyser sunucudayken ve Velocity'deyken Leaf 26.3'te test edildi. CraftEngine 26.12-SNAPSHOT ve BetterModel 3.9.0-SNAPSHOT-560, Paper 26.4'te etkinleşmez; [uyumluluk](docs/COMPATIBILITY.md) belgesine bakın |
 
 Kurmadan önce:
 
 - `Twilight.jar` (arka uçlar) ve `TwilightProxy.jar` (proxy) için aynı sürümü kurun.
-- 1.0.4'e yükseltirken paketi yeniden derleyin. İlk derlemeden veya özel eşya, blok, oyuncu kafası ya da
+- 1.0.5'e yükseltirken paketi yeniden derleyin. İlk derlemeden veya özel eşya, blok, oyuncu kafası ya da
   model varlığı ekleyen veya değiştiren bir derlemeden sonra Geyser'ın çalıştığı sunucuyu veya proxy'yi yeniden başlatın.
 - 1.0.3'te eklenen ayarlar, `generation.vanilla-item-names` ve `geyser.visible-frame-models` dışında,
   varsayılan olarak kapalıdır. İhtiyacınız olanları `config.yml` içinde açın ve `/twilight convert` çalıştırın

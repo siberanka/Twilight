@@ -53,6 +53,13 @@ public final class BedrockPackCompiler {
     private Map<String, Map<String, ?>> serverBiomes = Map.of();
     private Set<String> currentBiomes = Set.of();
     private boolean nameplatePlugin;
+    private com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield craftEngineYield = com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield.NONE;
+
+    /** Leaves overlapping content to CraftEngine's Geyser extension. */
+    public BedrockPackCompiler withCraftEngineYield(com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield value) {
+        craftEngineYield = java.util.Objects.requireNonNull(value);
+        return this;
+    }
 
     public BedrockPackCompiler(Path dataDirectory, TwilightConfig config) {
         this(dataDirectory, config, null);
@@ -348,7 +355,8 @@ public final class BedrockPackCompiler {
             }
             displayedOwn = own;
         }
-        ItemCandidateCollector collector = new ItemCandidateCollector(resources, heldWeapons, enabled(ExperimentalFeature.DYNAMIC_COMPOSITE_ITEMS));
+        ItemCandidateCollector collector = new ItemCandidateCollector(resources, heldWeapons, enabled(ExperimentalFeature.DYNAMIC_COMPOSITE_ITEMS))
+                .withCraftEngineYield(craftEngineYield);
         List<ItemCandidate> candidates = collector.collect(liveItems);
         JavaModelResolver resolver = new JavaModelResolver(resources, vanillaAssets);
         JavaItemDefinitionResolver contextResolver = new JavaItemDefinitionResolver(resources, enabled(ExperimentalFeature.DYNAMIC_COMPOSITE_ITEMS));
@@ -374,6 +382,7 @@ public final class BedrockPackCompiler {
         // Precompile actual placed furniture model IDs before ordinary item
         // displays consume the bounded animation budget.
         Set<String> claimedModels = new java.util.TreeSet<>();
+        if (craftEngineYield.displays()) claimedModels.addAll(craftEngineYield.displayKeys());
         int furnitureModels = itemDisplays && enabled(ExperimentalFeature.PLACED_FURNITURE) ? displayModels.addFurniture(displays, notices, claimedModels) : 0;
         Set<String> visibleOffhand = new java.util.TreeSet<>();
         int converted = 0, threeDimensional = 0, displayOnly = 0, offhandCosmetics = 0;
@@ -381,6 +390,7 @@ public final class BedrockPackCompiler {
         Map<String, String> itemModels = new LinkedHashMap<>();
 
         Map<String, CustomItemDescriptor.Equipment> worn = equipmentBySelector(liveItems);
+        Map<String, CustomItemDescriptor.Use> uses = useBySelector(liveItems);
         Set<String> liveSelectors = liveSelectors(liveItems);
         ProviderWearables providerWearables = enabled(ExperimentalFeature.PROVIDER_WEARABLES)
                 ? new ProviderWearables(resources) : null;
@@ -671,12 +681,13 @@ public final class BedrockPackCompiler {
                 String componentKey = candidate.baseItem() + "|" + candidate.mappingModel();
                 Map<String, DatapackLootEvaluator.Decision> decisions = candidate.customModelData().isPresent()
                         ? Map.of() : datapack.components().getOrDefault(componentKey, Map.of());
+                CustomItemDescriptor.Use use = uses.get(selectorKey(candidate));
                 if (!decisions.isEmpty() && foreignSelectors.contains(componentKey)) {
                     componentNotice(notices, "datapack discovery: ambiguous " + componentKey + " live item");
                     decisions = Map.of();
                 }
                 addMapping(mappedItems, candidate, identifier, iconKey, model.handheld(), equipment, offhandVisible,
-                        decisions, notices, vanillaAssets);
+                        decisions, notices, vanillaAssets, use);
                 claimedModels.add(candidate.mappingModel());
                 if (offhandVisible) visibleOffhand.add(identifier);
                 if (providerLook != null && providerLook.sprite() != null) {
@@ -767,10 +778,14 @@ public final class BedrockPackCompiler {
             packFiles.put(com.siberanka.twilight.geyser.CustomSkulls.PLAYERS_PATH, jsonBytes(players));
         }
         CustomBlockCompiler.Result blocks = new CustomBlockCompiler.Result(0, 0, null);
+        int yieldedBlockStates = 0;
         if (customBlocks) {
             try {
-                blocks = new CustomBlockCompiler(resources, resolver, vanillaAssets, config.vanillaOverride(), packFiles, notices)
-                        .withLights(blockLights).withMultipart(enabled(ExperimentalFeature.MULTIPART_BLOCKS)).compile(itemModels);
+                CustomBlockCompiler blockCompiler = new CustomBlockCompiler(resources, resolver, vanillaAssets, config.vanillaOverride(), packFiles, notices)
+                        .withLights(blockLights).withMultipart(enabled(ExperimentalFeature.MULTIPART_BLOCKS))
+                        .withYieldedStates(craftEngineYield.blocks() ? craftEngineYield.blockStates() : Set.of());
+                blocks = blockCompiler.compile(itemModels);
+                yieldedBlockStates = blockCompiler.yieldedCount();
             } catch (IOException | RuntimeException failure) {
                 problems.add("custom blocks: " + failure.getMessage());
             }
@@ -792,7 +807,10 @@ public final class BedrockPackCompiler {
         // Text layout metrics serve every text surface; only chest titles also need the container layout.
         boolean textLayout = config.javaTextLayout();
         SoundCompiler.Result sounds;
-        if (vanillaAssets == null) {
+        if (craftEngineYield.surfaces()) {
+            fonts = new BitmapFontCompiler.Result(0, 0, 0, 0, 0, 0, null, List.of(), List.of());
+            sounds = new SoundCompiler(resources, config.vanillaOverride(), vanillaAssets).compile(packFiles);
+        } else if (vanillaAssets == null) {
             fonts = new BitmapFontCompiler(resources, null, config.vanillaOverride(), textLayout, config.javaGlyphTint())
                     .maxCell(maxGlyphCell).compile(packFiles);
             sounds = new SoundCompiler(resources, config.vanillaOverride(), null).compile(packFiles);
@@ -960,6 +978,8 @@ public final class BedrockPackCompiler {
         report.addProperty("provider_worn_armour_textures", packFiles.keySet().stream().filter(p -> p.startsWith("textures/twilight/equipment/provider_")).count());
         report.addProperty("three_dimensional", threeDimensional);
         report.addProperty("custom_blocks", blocks.blocks());
+        report.addProperty("craftengine_yielded_items", collector.yieldedItems());
+        report.addProperty("craftengine_yielded_block_states", yieldedBlockStates);
         report.addProperty("block_items", blocks.items());
         report.addProperty("display_variants", displays.size());
         report.addProperty("player_heads", headSkins.size() + headNames.size());
@@ -2384,7 +2404,7 @@ public final class BedrockPackCompiler {
     private void addMapping(JsonObject mappedItems, ItemCandidate candidate, String identifier, String iconKey,
                             boolean displayHandheld, CustomItemDescriptor.Equipment equipment, boolean offhandVisible,
                             Map<String, DatapackLootEvaluator.Decision> decisions, List<String> notices,
-                            VanillaAssetCache vanillaAssets) {
+                            VanillaAssetCache vanillaAssets, CustomItemDescriptor.Use use) {
         JsonArray definitions = mappedItems.has(candidate.baseItem()) ? mappedItems.getAsJsonArray(candidate.baseItem()) : new JsonArray();
         JsonObject mapping = new JsonObject();
         if (candidate.customModelData().isPresent()) { mapping.addProperty("type", "legacy"); mapping.addProperty("custom_model_data", candidate.customModelData().getAsInt()); }
@@ -2462,7 +2482,36 @@ public final class BedrockPackCompiler {
                 }
             }
         }
+        // Datapack decisions and removals take precedence over the live component.
+        if (use != null) {
+            JsonObject components = mapping.has("components") ? mapping.getAsJsonObject("components") : new JsonObject();
+            if (use.consumable()) {
+                JsonObject value = new JsonObject();
+                use.consumeSeconds().ifPresent(number -> value.addProperty("consume_seconds", number));
+                use.animation().ifPresent(animation -> value.addProperty("animation", animation));
+                addLiveUse(components, "minecraft:consumable", value, decisions, key, notices);
+            }
+            if (use.food()) {
+                JsonObject value = new JsonObject();
+                use.nutrition().ifPresent(number -> value.addProperty("nutrition", number));
+                use.saturation().ifPresent(number -> value.addProperty("saturation", number));
+                value.addProperty("can_always_eat", use.canAlwaysEat());
+                addLiveUse(components, "minecraft:food", value, decisions, key, notices);
+            }
+            if (!components.isEmpty()) mapping.add("components", components);
+        }
         definitions.add(mapping); mappedItems.add(candidate.baseItem(), definitions);
+    }
+
+    private static void addLiveUse(JsonObject components, String name, JsonObject value,
+                                   Map<String, DatapackLootEvaluator.Decision> decisions, String key, List<String> notices) {
+        if (decisions.containsKey(name) || components.has(name) || components.has("!" + name)) {
+            if (components.has("!" + name) || components.has(name) && !components.get(name).equals(value)) {
+                componentNotice(notices, "datapack discovery: ambiguous " + key + " " + name);
+            }
+            return;
+        }
+        components.add(name, value);
     }
 
     private static void componentNotice(List<String> notices, String notice) {
@@ -2576,6 +2625,24 @@ public final class BedrockPackCompiler {
                     + JavaModelResolver.qualified(model, "minecraft"), item.equipment().get()));
             if (item.customModelData().isPresent()) {
                 result.putIfAbsent(item.baseItem() + "|legacy|" + item.customModelData().getAsInt(), item.equipment().get());
+            }
+        }
+        return result;
+    }
+
+    /** The live use components indexed by the selector Geyser matches. */
+    static Map<String, CustomItemDescriptor.Use> useBySelector(List<CustomItemDescriptor> liveItems) {
+        Map<String, CustomItemDescriptor.Use> result = new java.util.TreeMap<>();
+        List<CustomItemDescriptor> ordered = new ArrayList<>(liveItems == null ? List.of() : liveItems);
+        ordered.sort(java.util.Comparator.comparing(CustomItemDescriptor::provider).thenComparing(CustomItemDescriptor::baseItem)
+                .thenComparing(item -> item.itemModel().orElse(""))
+                .thenComparingInt(item -> item.customModelData().orElse(Integer.MIN_VALUE)));
+        for (CustomItemDescriptor item : ordered) {
+            if (item.use().isEmpty()) continue;
+            item.itemModel().ifPresent(model -> result.putIfAbsent(item.baseItem() + "|definition|"
+                    + JavaModelResolver.qualified(model, "minecraft"), item.use().get()));
+            if (item.customModelData().isPresent()) {
+                result.putIfAbsent(item.baseItem() + "|legacy|" + item.customModelData().getAsInt(), item.use().get());
             }
         }
         return result;

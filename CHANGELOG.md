@@ -4,6 +4,41 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.5 - 2026-12-13
+
+### Added
+
+- CraftEngine's own Geyser extension (CraftEngine 26.11) is detected, with the new setting
+  `integrations.conflicts.craftengine-extension: auto | twilight | other` (default `auto`) on the backend and on
+  twilight-proxy. With `auto` and the extension's generated `craftengine.cedata`, Twilight leaves the CraftEngine
+  items and block states the extension registers, its display entities and the Java menu/text layout to it and
+  converts everything else. Before, both registered the same items: in our test Geyser rejected 94 of CraftEngine's
+  item variants; now none. Without data the extension converts nothing and Twilight converts CraftEngine as
+  before. With Geyser on a proxy, twilight-proxy filters what it registers and tells the backends, which then build
+  without the menu/text layout. `/twilight diagnose` shows the setting and every decision is logged once.
+
+### Changed
+
+- `frame-shadow-hitbox` is now on by default (backend `geyser.frame-shadow-hitbox`, proxy
+  `bedrock.frame-shadow-hitbox`): invisible item frames that show a model cast no round shadow on Bedrock and still
+  take hits and clicks. Configurations written by 1.0.3 or 1.0.4 keep their `false`; set it to `true` by hand.
+
+### Fixed
+
+- Provider and inventory items (ItemsAdder, Nexo, Oraxen, CraftEngine and others) that carry Java's `consumable`
+  or `food` component now get it in their Geyser mapping, as datapack items already did, so Bedrock treats them as
+  usable or edible. Before, a Bedrock tap with such an item could leave the Java "using" state running for seconds,
+  so right-click items fired repeatedly.
+- A Geyser `extensions` folder with a very large number of files no longer costs unbounded memory when Twilight
+  reads the installed extensions; file names read from other tools' files are cleaned before they are logged.
+
+### Compatibility
+
+- Tested live with Bedrock: Oraxen 1.222.1 on Paper 26.4 behind Velocity (Geyser on the proxy, ViaVersion and
+  ViaBackwards 5.13.0 on the backend) and on Leaf 26.3; BetterModel 3.8.0 on Paper 26.2 and 26.3; CraftEngine 26.11
+  with its Geyser extension on Leaf 26.3. CraftEngine 26.12-SNAPSHOT and BetterModel 3.9.0-SNAPSHOT do not enable on
+  Paper 26.4 yet (provider side).
+
 ## 1.0.4 - 2026-12-12
 
 ### Fixed
@@ -457,6 +492,42 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.5 - 2026-12-13
+
+##### Eklenenler
+
+- CraftEngine'in kendi Geyser uzantısı (CraftEngine 26.11) artık algılanır; arka uçta ve twilight-proxy'de yeni
+  `integrations.conflicts.craftengine-extension: auto | twilight | other` ayarı vardır (varsayılan `auto`). `auto`
+  ile ve uzantının ürettiği `craftengine.cedata` varken Twilight, uzantının kaydettiği CraftEngine eşyalarını ve
+  blok durumlarını, görüntü varlıklarını ve Java menü/yazı yerleşimini ona bırakır; geri kalan her şeyi dönüştürür.
+  Önceden ikisi aynı eşyaları kaydediyordu: testimizde Geyser CraftEngine'in 94 eşya varyantını reddetti; artık hiç
+  reddetmiyor. Veri yoksa uzantı hiçbir şey dönüştürmez ve Twilight CraftEngine'i eskisi gibi dönüştürür. Geyser
+  proxy'deyken twilight-proxy kaydettiklerini süzer ve arka uçlara bildirir; arka uçlar da menü/yazı yerleşimi olmadan
+  derler. `/twilight diagnose` ayarı gösterir ve her karar bir kez günlüğe yazılır.
+
+##### Değişenler
+
+- `frame-shadow-hitbox` artık varsayılan olarak açık (arka uçta `geyser.frame-shadow-hitbox`, proxy'de
+  `bedrock.frame-shadow-hitbox`): model gösteren görünmez eşya çerçeveleri Bedrock'ta yuvarlak gölge bırakmaz ve
+  vuruş ile tıklamaları almaya devam eder. 1.0.3 veya 1.0.4'ün yazdığı yapılandırmalar `false` değerini korur; elle
+  `true` yapın.
+
+##### Düzeltmeler
+
+- Java'nın `consumable` veya `food` bileşenini taşıyan sağlayıcı ve envanter eşyaları (ItemsAdder, Nexo, Oraxen,
+  CraftEngine ve diğerleri) artık bunu, veri paketi eşyalarında olduğu gibi Geyser eşlemelerine taşır; böylece
+  Bedrock bunları kullanılabilir veya yenebilir sayar. Önceden böyle bir eşyayla Bedrock'ta tek dokunuş Java'daki
+  "kullanma" durumunu saniyelerce açık bırakabiliyor, sağ tık eşyaları tekrar tekrar tetikleniyordu.
+- Çok sayıda dosya içeren bir Geyser `extensions` klasörü, Twilight kurulu uzantıları okurken artık sınırsız bellek
+  harcatmaz; başka araçların dosyalarından okunan dosya adları günlüğe yazılmadan önce temizlenir.
+
+##### Uyumluluk
+
+- Bedrock ile canlı test edildi: Oraxen 1.222.1, Velocity arkasındaki Paper 26.4'te (Geyser proxy'de, arka uçta
+  ViaVersion ve ViaBackwards 5.13.0) ve Leaf 26.3'te; BetterModel 3.8.0, Paper 26.2 ve 26.3'te; CraftEngine 26.11
+  Geyser uzantısıyla Leaf 26.3'te. CraftEngine 26.12-SNAPSHOT ve BetterModel 3.9.0-SNAPSHOT henüz Paper 26.4'te
+  etkinleşmiyor (sağlayıcı tarafı).
 
 #### 1.0.4 - 2026-12-12
 

@@ -12,6 +12,23 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProxyFeaturesTest {
     @TempDir Path root;
 
+    @Test void craftEngineCapabilityRoundTripsChangesAndExpires() {
+        long now = 1_000_000_000_000L;
+        var key = PackChannel.Key.derive("a sufficiently long shared secret");
+        int flags = PackChannel.withVersion(PackChannel.CRAFTENGINE_EXTENSION, 10203);
+        var message = PackChannel.capabilities(key, now, flags);
+        var capability = assertInstanceOf(PackChannel.Capabilities.class, PackChannel.read(message, java.util.List.of(key), now));
+        assertTrue(capability.has(PackChannel.CRAFTENGINE_EXTENSION));
+        assertEquals(10203, PackChannel.versionOf(capability.flags()));
+        var features = ProxyFeatures.load(root.resolve("features.properties"));
+        assertTrue(features.accept(capability, now).craftEngineChanged());
+        assertFalse(features.accept(capability, now + 1).craftEngineChanged());
+        assertTrue(features.craftEngineExtension(now + 1 + ProxyFeatures.MAX_AGE_MILLIS));
+        assertFalse(features.craftEngineExtension(now + 2 + ProxyFeatures.MAX_AGE_MILLIS));
+        assertTrue(features.accept(new PackChannel.Capabilities(now, 0), now + 2).craftEngineChanged());
+        assertFalse(features.accept(new PackChannel.Capabilities(now, 0), now + 3).craftEngineChanged());
+    }
+
     @Test void remembersWhatTheProxyShowsAcrossRestarts() throws Exception {
         Path file = root.resolve("proxy-features.properties");
         ProxyFeatures features = ProxyFeatures.load(file);

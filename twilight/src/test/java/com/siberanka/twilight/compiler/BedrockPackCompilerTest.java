@@ -326,6 +326,62 @@ class BedrockPackCompilerTest {
     }
 
     @Test
+    void yieldedPartialBlockVariantLeavesOtherStates() throws Exception {
+        Path source = root.resolve("yield-block-source");
+        write(source, "assets/minecraft/blockstates/note_block.json",
+                "{\"variants\":{\"instrument=basedrum,note=3\":{\"model\":\"demo:block/ruby\"}}}");
+        write(source, "assets/demo/models/block/ruby.json", cube("demo:block/ruby"));
+        png(source.resolve("assets/demo/textures/block/ruby.png"), Color.RED);
+        var yield = new com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield(true, false, true, false, false,
+                Set.of(), Set.of("minecraft:note_block[instrument=basedrum,note=3,powered=false]"), Set.of(), "");
+        var result = new BedrockPackCompiler(root.resolve("yield-block-data"), config()).withCraftEngineYield(yield)
+                .build(List.of(new ContentSource("test", ContentSource.Kind.RESOURCE_PACK, source, 1)), List.of());
+        try (ZipFile zip = new ZipFile(result.outputDirectory().resolve("pack.zip").toFile())) {
+            var blocks = read(zip, "twilight/geyser_blocks.json").getAsJsonArray("blocks");
+            Set<String> states = new java.util.HashSet<>();
+            for (var block : blocks) states.add(block.getAsJsonObject().get("state").getAsString());
+            assertFalse(states.contains("minecraft:note_block[instrument=basedrum,note=3,powered=false]"));
+            assertTrue(states.contains("minecraft:note_block[instrument=basedrum,note=3,powered=true]"));
+        }
+        String report = Files.readString(result.outputDirectory().resolve("build-report.json"));
+        assertTrue(report.contains("1 block state(s) left to CraftEngine's Geyser extension"));
+    }
+
+    @Test
+    void yieldedSurfacesOmitSharedFilesAndNoneIsUnchanged() throws Exception {
+        Path source = observedStatueSource();
+        write(source, "assets/minecraft/font/default.json",
+                "{\"providers\":[{\"type\":\"bitmap\",\"file\":\"demo:font/icon.png\",\"height\":8,\"ascent\":7,\"chars\":[\"\\uE120\"]}]}");
+        png(source.resolve("assets/demo/textures/font/icon.png"), Color.RED);
+        var inputs = List.of(new ContentSource("test", ContentSource.Kind.RESOURCE_PACK, source, 1));
+        Path data = root.resolve("yield-surfaces-data");
+        var first = new BedrockPackCompiler(data, config()).build(inputs, List.of());
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        try (var paths = Files.walk(first.outputDirectory())) {
+            for (Path path : paths.filter(Files::isRegularFile).toList()) {
+                files.put(first.outputDirectory().relativize(path).toString(), Files.readAllBytes(path));
+            }
+        }
+        var second = new BedrockPackCompiler(data, config())
+                .withCraftEngineYield(com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield.NONE).build(inputs, List.of());
+        try (var paths = Files.walk(second.outputDirectory())) {
+            var actual = paths.filter(Files::isRegularFile).toList();
+            assertEquals(files.size(), actual.size());
+            for (Path path : actual) assertArrayEquals(files.get(second.outputDirectory().relativize(path).toString()), Files.readAllBytes(path));
+        }
+        var yield = new com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield(true, false, false, false, true,
+                Set.of(), Set.of(), Set.of(), "");
+        var result = new BedrockPackCompiler(root.resolve("yield-surfaces-on"), config().withYieldedSurfaces())
+                .withCraftEngineYield(yield).build(inputs, List.of());
+        try (ZipFile zip = new ZipFile(result.outputDirectory().resolve("pack.zip").toFile())) {
+            assertNull(zip.getEntry("ui/chest_screen.json"));
+            assertNull(zip.getEntry("ui/hud_screen.json"));
+            assertNull(zip.getEntry("twilight/text_layout.json"));
+            assertFalse(zip.stream().anyMatch(entry -> entry.getName().startsWith("font/glyph_") && entry.getName().endsWith(".png")));
+        }
+    }
+
+    @Test
     void precompilesPlacedFurnitureModelWithoutInventoryRegistration() throws Exception {
         Path source=root.resolve("placed-furniture-source");
         write(source,"assets/oraxen/items/furniture/chest.json",

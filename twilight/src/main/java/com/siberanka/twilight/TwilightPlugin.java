@@ -140,6 +140,11 @@ public final class TwilightPlugin extends JavaPlugin {
     private volatile com.siberanka.twilight.conflicts.Conflicts.Assessment conflictAssessment =
             com.siberanka.twilight.conflicts.Conflicts.Assessment.NONE;
 
+    /** The build and bridge settings: the configured ones, minus the text surfaces CraftEngine's Geyser extension owns when Twilight yields to it. */
+    private TwilightConfig effectiveConfig() {
+        return conflictAssessment.craftEngine().surfaces() ? config.withYieldedSurfaces() : config;
+    }
+
     /** Reads {@code integrations.conflicts}; an invalid section keeps the previous settings. */
     private void readConflictSettings() {
         try {
@@ -173,7 +178,8 @@ public final class TwilightPlugin extends JavaPlugin {
         var features = proxyFeatures();
         long now = System.currentTimeMillis();
         return com.siberanka.twilight.integration.ConflictProbe.environment(getServer(), geyserFolderOrNull(),
-                features == null ? 0 : features.proxyVersionCode(now), features != null && features.itemDisplays(now) && behindProxy());
+                features == null ? 0 : features.proxyVersionCode(now), features != null && features.itemDisplays(now) && behindProxy(),
+                features != null && features.craftEngineExtension(now) && behindProxy());
     }
 
     /**
@@ -544,7 +550,7 @@ public final class TwilightPlugin extends JavaPlugin {
                             : new com.siberanka.twilight.integration.display.GeyserDisplayBridge(this, live::index, getLogger(),
                                     itemDisplayModels() || !live.index(null).isEmpty());
                     displayBridge = created.modelBones(conflictAssessment.showModelBones())
-                            .frameShadowHitbox(getConfig().getBoolean("geyser.frame-shadow-hitbox", false))
+                            .frameShadowHitbox(getConfig().getBoolean("geyser.frame-shadow-hitbox", true))
                             .visibleFrameModels(getConfig().getBoolean("geyser.visible-frame-models", true));
                 }
             } catch (Exception | LinkageError failure) {
@@ -613,13 +619,13 @@ public final class TwilightPlugin extends JavaPlugin {
             } catch (Exception | LinkageError failure) {
                 getLogger().log(Level.WARNING, "Loading protection is unavailable for this Geyser build.", failure);
             }
-            if (config.javaTextLayout()) {
+            if (effectiveConfig().javaTextLayout()) {
                 try {
                     textBridge = livePacks == null
                             ? com.siberanka.twilight.integration.text.GeyserTextLayoutBridge.create(this,
-                                    servedPack(), getLogger(), config.javaTextSurfaces())
+                                    servedPack(), getLogger(), effectiveConfig().javaTextSurfaces())
                             : com.siberanka.twilight.integration.text.GeyserTextLayoutBridge.create(this,
-                                    livePacks.layouts(), getLogger(), config.javaTextSurfaces());
+                                    livePacks.layouts(), getLogger(), effectiveConfig().javaTextSurfaces());
                 } catch (Exception | LinkageError failure) {
                     getLogger().log(Level.SEVERE, "Java text layout is unavailable; Bedrock chest titles of a pack "
                             + "built with the layout will be misplaced. Rebuild with ui.java-text-layout: false.", failure);
@@ -915,7 +921,8 @@ public final class TwilightPlugin extends JavaPlugin {
                 operationLog.info("source-discovery", sources);
                 WorldInputs world = buildRequested ? worldInputs(operationLog) : WorldInputs.NONE;
                 // Build options that change the pack without changing its sources.
-                String inputFingerprint = SourceFingerprint.compute(sources, liveItems, config) + world.fingerprint()
+                String inputFingerprint = SourceFingerprint.compute(sources, liveItems, effectiveConfig()) + world.fingerprint()
+                        + "|craftengine=" + conflictAssessment.craftEngine().fingerprint()
                         + "|displays=" + displays + "|shown=" + (shownItems == null ? "all"
                                 : Integer.toHexString(new java.util.TreeSet<>(shownItems).hashCode()))
                         + "|own=" + Integer.toHexString(new java.util.TreeSet<>(shownOwn).hashCode())
@@ -957,7 +964,8 @@ public final class TwilightPlugin extends JavaPlugin {
                 BuildResult build = null;
                 if (buildRequested && !unchanged) {
                     try {
-                        build = new BedrockPackCompiler(getDataFolder().toPath(), config, minecraftVersion)
+                        build = new BedrockPackCompiler(getDataFolder().toPath(), effectiveConfig(), minecraftVersion)
+                                .withCraftEngineYield(conflictAssessment.craftEngine())
                                 .withServerBiomes(world.biomes(), world.current())
                                 .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withDisplayedOwnModels(shownOwn)
                                 .withPlayerHeads(headSkins, headNames, getDataFolder().toPath().resolve("cache/skins"), playerHeadsEnabled())
@@ -982,7 +990,8 @@ public final class TwilightPlugin extends JavaPlugin {
                         getLogger().warning("Strict conversion found " + rejected.problems().size() + " problem(s) and no "
                                 + "Bedrock pack is deployed yet: deploying a first pack without that content. Later builds "
                                 + "stay strict. Details: " + operationLog.path());
-                        build = new BedrockPackCompiler(getDataFolder().toPath(), config.withStrict(false), minecraftVersion)
+                        build = new BedrockPackCompiler(getDataFolder().toPath(), effectiveConfig().withStrict(false), minecraftVersion)
+                                .withCraftEngineYield(conflictAssessment.craftEngine())
                                 .withServerBiomes(world.biomes(), world.current())
                                 .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withDisplayedOwnModels(shownOwn)
                                 .withPlayerHeads(headSkins, headNames, getDataFolder().toPath().resolve("cache/skins"), playerHeadsEnabled())
@@ -1218,6 +1227,10 @@ public final class TwilightPlugin extends JavaPlugin {
                 }
             });
         }
+        if (update.craftEngineChanged() && behindProxy()) scheduler.execute(() -> {
+            resolveConflicts();
+            scheduleBuild("a change in the proxy's CraftEngine extension", 20L);
+        });
         if (!update.itemDisplaysChanged()) return;
         String setting = getConfig().getString("geyser.item-display-models", "auto").strip().toLowerCase(java.util.Locale.ROOT);
         if (!setting.equals("auto")) return;

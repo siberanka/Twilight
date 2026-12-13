@@ -60,6 +60,7 @@ public final class ProxyCore implements TwilightProxyApi {
     private volatile Sessions geyser;
     /** Twilight's runtime on the proxy's Geyser (text layout, translations, loading protection), or null. */
     private volatile ProxyRuntime runtime;
+    private volatile int skippedCraftEngineItems;
     /** True with the proxy's real Geyser (not a test attacher): the runtime may start. */
     private final boolean realGeyser;
     private volatile boolean runtimeSettled;
@@ -309,9 +310,9 @@ public final class ProxyCore implements TwilightProxyApi {
             // Geyser is not loaded yet (or is hidden): the core prepares it when it attaches, as on Velocity.
             return;
         }
-        if (settings != null && !servers.isEmpty()) prepareMappingsEarly(dataDirectory, settings, servers, info, warn);
         var decision = ProxyConflicts.assess(dataDirectory, null,
                 settings == null ? com.siberanka.twilight.conflicts.ConflictSettings.DEFAULTS : settings.conflicts());
+        if (settings != null && !servers.isEmpty()) prepareMappingsEarly(dataDirectory, settings, servers, info, warn, decision.craftEngine());
         if ((settings == null || settings.itemDisplays()) && decision.registerDisplays()) {
             try {
                 ProxyRuntime.EarlyDisplays displays = new ProxyRuntime.EarlyDisplays();
@@ -343,7 +344,8 @@ public final class ProxyCore implements TwilightProxyApi {
         }
         if (settings != null && !settings.customBlocks()) return;
         try {
-            earlyBlocks = com.siberanka.twilight.geyser.CustomBlocks.start(owner, () -> earlyPacks.get(), info, warn);
+            earlyBlocks = com.siberanka.twilight.geyser.CustomBlocks.start(owner, () -> earlyPacks.get(), info, warn,
+                    state -> CraftEngineFilter.keepBlock(decision.craftEngine(), state));
         } catch (RuntimeException | LinkageError unavailable) {
             // The core subscribes when it attaches.
         }
@@ -385,7 +387,8 @@ public final class ProxyCore implements TwilightProxyApi {
     /** Stale Twilight files out of Geyser and the merged item mappings in, before Geyser reads custom_mappings. */
     private static void prepareMappingsEarly(Path dataDirectory, ProxyConfig settings, java.util.Collection<String> servers,
                                              java.util.function.Consumer<String> info,
-                                             java.util.function.BiConsumer<String, Throwable> warn) {
+                                             java.util.function.BiConsumer<String, Throwable> warn,
+                                             com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield yield) {
         try {
             var api = org.geysermc.geyser.api.GeyserApi.api();
             Path folder = api.configDirectory();
@@ -407,7 +410,7 @@ public final class ProxyCore implements TwilightProxyApi {
                 ItemMappings.read(pack).ifPresent(mappings -> packs.put(server, mappings));
             }
             if (packs.isEmpty()) return;
-            ItemMappings.Merge merge = ItemMappings.merge(packs);
+            ItemMappings.Merge merge = ItemMappings.filter(ItemMappings.merge(packs), yield);
             if (ItemMappings.write(folder.resolve("custom_mappings"), merge)) {
                 info.accept("Wrote item mappings for Geyser before it started: " + merge.count() + " item(s) from "
                         + String.join(", ", packs.keySet()) + ".");
@@ -613,6 +616,9 @@ public final class ProxyCore implements TwilightProxyApi {
     void beforeGeyserItems() {
         retireStaleFiles();
         writeItemMappings();
+        if (skippedCraftEngineItems > 0) {
+            platform.info("Left " + skippedCraftEngineItems + " item(s) to CraftEngine's Geyser extension.");
+        }
     }
 
     /**
@@ -787,7 +793,12 @@ public final class ProxyCore implements TwilightProxyApi {
                 platform.warn("Could not read the item mappings in " + server + "'s pack: " + unreadable.getMessage(), null);
             }
         }
-        ItemMappings.Merge merge = ItemMappings.merge(servers);
+        ItemMappings.Merge original = ItemMappings.merge(servers);
+        ProxyRuntime running = runtime;
+        var yield = running == null ? ProxyConflicts.assess(platform.dataDirectory(), platform, current.conflicts()).craftEngine()
+                : running.assessment.craftEngine();
+        ItemMappings.Merge merge = ItemMappings.filter(original, yield);
+        skippedCraftEngineItems = original.count() - merge.count();
         String conflicts = String.join("\n", merge.conflicts());
         if (!conflicts.isEmpty() && !conflicts.equals(reportedConflicts)) {
             platform.warn(merge.conflicts().size() + " Java item selector(s) are mapped differently by two servers; Geyser keeps"
@@ -1060,7 +1071,12 @@ public final class ProxyCore implements TwilightProxyApi {
         int flags = running != null && running.showsItemDisplays() ? PackChannel.ITEM_DISPLAYS : 0;
         ProxyModels shown = models;
         if (shown != null && shown.showsEntityModels()) flags |= PackChannel.ENTITY_MODELS;
+        flags = craftEngineCapability(flags, running != null && running.assessment.craftEngine().active());
         return PackChannel.withVersion(flags, com.siberanka.twilight.conflicts.Environment.versionCode(platform.version()));
+    }
+
+    static int craftEngineCapability(int flags, boolean yields) {
+        return yields ? flags | PackChannel.CRAFTENGINE_EXTENSION : flags & ~PackChannel.CRAFTENGINE_EXTENSION;
     }
 
     // --- Bedrock sessions --------------------------------------------------------------------

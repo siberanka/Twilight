@@ -34,6 +34,34 @@ class ItemCandidateCollectorTest {
                         "auto", false, false, 3));
     }
 
+    @Test void craftEngineYieldFiltersTheExtensionsItemsFromEverySource() throws Exception {
+        write("assets/default/items/topaz.json", "{\"model\":{\"type\":\"model\",\"model\":\"default:item/topaz\"}}");
+        write("assets/default/items/other.json", "{\"model\":{\"type\":\"model\",\"model\":\"default:item/other\"}}");
+        var items = List.of(
+                new CustomItemDescriptor("CraftEngine", "minecraft:paper", Optional.of("default:topaz"), OptionalInt.empty(), "topaz"),
+                new CustomItemDescriptor("CraftEngine", "minecraft:stick", Optional.of("default:other"), OptionalInt.empty(), "other"),
+                new CustomItemDescriptor("recipe", "minecraft:paper", Optional.of("default:topaz"), OptionalInt.empty(), "topaz"),
+                new CustomItemDescriptor("ItemsAdder", "minecraft:stick", Optional.of("default:other"), OptionalInt.empty(), "other"));
+        try (ResourceIndex index = index()) {
+            var selected = new com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield(true, true, false, false, false,
+                    java.util.Set.of("minecraft:paper|default:topaz"), java.util.Set.of(), java.util.Set.of(), "");
+            var collector = new ItemCandidateCollector(index).withCraftEngineYield(selected);
+            var candidates = collector.collect(items);
+            // CraftEngine's own entry and the same item found as a recipe result both stay with the extension.
+            assertEquals(1, candidates.size());
+            assertEquals("minecraft:stick", candidates.get(0).baseItem());
+            assertEquals(2, collector.yieldedItems());
+            var all = new com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield(true, true, false, false, false,
+                    java.util.Set.of(), java.util.Set.of(), java.util.Set.of(), "");
+            var provider = new ItemCandidateCollector(index).withCraftEngineYield(all);
+            // Without the extension's key list only CraftEngine's registry items are left to it.
+            var kept = provider.collect(items);
+            assertEquals(2, kept.size());
+            assertTrue(kept.stream().noneMatch(item -> item.source().equals("CraftEngine")));
+            assertEquals(2, provider.yieldedItems());
+        }
+    }
+
     @Test void invalidDefinitionDoesNotStopOtherItems() throws Exception {
         write("assets/demo/items/good.json", "{\"model\":{\"type\":\"model\",\"model\":\"demo:item/good\"}}");
         write("assets/demo/items/bad.json", "{\"model\":{\"type\":\"minecraft:bundle/selected_item\"}}");

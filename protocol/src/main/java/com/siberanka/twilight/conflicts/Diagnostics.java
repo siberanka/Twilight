@@ -70,7 +70,9 @@ public final class Diagnostics {
         for (Layer layer : layers) lines.add("  [" + (layer.active() ? "on " : "off") + "] " + layer.name() + " - " + layer.reason());
         lines.add("Conflict handling: " + (settings.enabled() ? "auto" : "off") + " (model-bones=" + name(settings.modelBones())
                 + ", display-entities=" + name(settings.displayEntities()) + ", foreign-mappings=" + settings.foreignMappings().name().toLowerCase(Locale.ROOT)
-                + "); Twilight shows model bones: " + assessment.showModelBones() + ", registers displays: " + assessment.registerDisplays());
+                + ", craftengine-extension=" + name(settings.craftEngine())
+                + "); Twilight shows model bones: " + assessment.showModelBones() + ", registers displays: " + assessment.registerDisplays()
+                + "; Twilight yields CraftEngine: " + assessment.craftEngine().active());
         List<Finding> all = Conflicts.merge(assessment.findings(), extra);
         if (all.isEmpty()) lines.add("Findings: none.");
         else {

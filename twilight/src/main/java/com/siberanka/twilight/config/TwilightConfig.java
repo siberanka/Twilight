@@ -169,6 +169,16 @@ public record TwilightConfig(
                 animatedTextures, modelsRender);
     }
 
+    /** The same configuration with shared menu and text surfaces yielded. */
+    public TwilightConfig withYieldedSurfaces() {
+        return new TwilightConfig(vanillaOverride, strict, autoBuildOnStartup, syncProviderChanges, startupDelayTicks,
+                providerCommandDelayTicks, maximumSourceBytes, maximumArchiveEntries, downloadVanillaAssets,
+                autoDiscoverSources, additionalSources, geyserDirectory, deployAfterBuild, reloadAfterDeploy, backupsToKeep,
+                false, false, false, bedrockBiomeMatching, false,
+                javaTranslations, false, nametagBackground, providerSources, datapackSources, sendPackToBedrock,
+                animatedTextures, modelsRender);
+    }
+
     /** The same configuration with another animated texture mode. */
     public TwilightConfig withAnimatedTextures(String value) {
         return new TwilightConfig(vanillaOverride, strict, autoBuildOnStartup, syncProviderChanges, startupDelayTicks,

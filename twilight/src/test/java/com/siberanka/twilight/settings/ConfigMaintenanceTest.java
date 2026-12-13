@@ -415,7 +415,7 @@ class ConfigMaintenanceTest {
                 assertFalse(yaml.getBoolean(key, true), key);
             }
         }
-        assertFalse(yaml.getBoolean("geyser.frame-shadow-hitbox", true));
+        assertTrue(yaml.getBoolean("geyser.frame-shadow-hitbox", false));
         assertTrue(yaml.getBoolean("geyser.visible-frame-models", false));
         assertFalse(yaml.getBoolean("geyser.entity-textures", true));
         assertFalse(yaml.getBoolean("geyser.entity-texture-variants", true));

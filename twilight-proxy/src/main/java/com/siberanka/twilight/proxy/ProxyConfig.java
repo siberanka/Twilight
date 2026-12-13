@@ -136,7 +136,7 @@ record ProxyConfig(PackSource defaultSource, Map<String, PackSource> servers, bo
                         .getOrDefault("loading-protection-seconds", "300"), "bedrock.loading-protection-seconds", 0, 1800),
                 bedrockSwitch(root.get("bedrock"), "custom-blocks"),
                 bedrockSwitch(root.get("bedrock"), "item-displays"),
-                bedrockSwitch(root.get("bedrock"), "frame-shadow-hitbox", false),
+                bedrockSwitch(root.get("bedrock"), "frame-shadow-hitbox", true),
                 bedrockSwitch(root.get("bedrock"), "visible-frame-models"),
                 bedrockSwitch(root.get("bedrock"), "player-heads"),
                 bedrockSwitch(root.get("bedrock"), "entity-models"),

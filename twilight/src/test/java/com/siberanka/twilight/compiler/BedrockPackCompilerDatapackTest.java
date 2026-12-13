@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.OptionalDouble;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,6 +25,40 @@ class BedrockPackCompilerDatapackTest {
     @TempDir Path root;
     private String baseItem = "minecraft:cookie";
     private Set<BedrockPackCompiler.ExperimentalFeature> extraFeatures = Set.of();
+
+    private CustomItemDescriptor liveUse() {
+        var use = new CustomItemDescriptor.Use(OptionalDouble.of(1000000), Optional.of("none"), OptionalInt.of(4),
+                OptionalDouble.of(2.4), true, true, true);
+        return new CustomItemDescriptor("test", baseItem, Optional.of("demo:food"), OptionalInt.empty(), "Food",
+                Optional.empty(), Optional.of(use));
+    }
+
+    @Test void writesLiveUseComponents() throws Exception {
+        var result = compile("live-use", "", "", false, false, List.of(liveUse()), false);
+        assertEquals(json("{\"minecraft:consumable\":{\"consume_seconds\":1000000,\"animation\":\"none\"},"
+                + "\"minecraft:food\":{\"nutrition\":4,\"saturation\":2.4,\"can_always_eat\":true}}"),
+                definition(result).getAsJsonObject("components"));
+    }
+
+    @Test void emptyUseLeavesMappingBytesUnchanged() throws Exception {
+        var old = new CustomItemDescriptor("test", baseItem, Optional.of("demo:food"), OptionalInt.empty(), "Food");
+        var empty = new CustomItemDescriptor("test", baseItem, Optional.of("demo:food"), OptionalInt.empty(), "Food",
+                Optional.empty(), Optional.empty());
+        var first = compile("old-constructor", "", "", false, false, List.of(old), false);
+        var second = compile("empty-use", "", "", false, false, List.of(empty), false);
+        assertArrayEquals(Files.readAllBytes(mapping(first)), Files.readAllBytes(mapping(second)));
+    }
+
+    @Test void liveItemReplacesAmbiguousDatapackDecisions() throws Exception {
+        // A provider item and a datapack item share the selector: the datapack's components may not describe the
+        // provider's item, so they are dropped as before and the live item's own components are written.
+        var result = compile("live-use-decision", "\"minecraft:food\":{\"nutrition\":3,\"saturation\":1},"
+                + "\"!minecraft:consumable\":{}", "", false, true, List.of(liveUse()), true);
+        assertEquals(json("{\"minecraft:consumable\":{\"consume_seconds\":1000000,\"animation\":\"none\"},"
+                + "\"minecraft:food\":{\"nutrition\":4,\"saturation\":2.4,\"can_always_eat\":true}}"),
+                definition(result).getAsJsonObject("components"));
+        assertTrue(notices(result).contains("datapack discovery: ambiguous minecraft:cookie|demo:food live item"));
+    }
 
     private static final String VALUES = """
             "minecraft:food":{"nutrition":5,"saturation":1.5,"can_always_eat":true},

@@ -9,12 +9,65 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 class SourceFingerprintTest {
     @TempDir Path root;
+
+    enum Animation { TOOT_HORN }
+
+    public static class Consumable {
+        public double consumeSeconds() { return 1000000; }
+        public Animation animation() { return Animation.TOOT_HORN; }
+    }
+
+    public static class Food {
+        public int getNutrition() { return 4; }
+        public double getSaturation() { return 2.4; }
+        public boolean canAlwaysEat() { return true; }
+    }
+
+    @Test void validatesUseFields() {
+        var good = new CustomItemDescriptor.Use(OptionalDouble.of(1000000), Optional.of("none"), OptionalInt.of(4),
+                OptionalDouble.of(2.4), true, true, true);
+        assertEquals(1000000, good.consumeSeconds().orElseThrow());
+        assertEquals("none", good.animation().orElseThrow());
+        assertEquals(4, good.nutrition().orElseThrow());
+        assertEquals(2.4, good.saturation().orElseThrow());
+        var bad = new CustomItemDescriptor.Use(OptionalDouble.of(Double.NaN), Optional.of("EAT"), OptionalInt.of(10001),
+                OptionalDouble.of(-1), false, true, true);
+        assertEquals(OptionalDouble.empty(), bad.consumeSeconds());
+        assertEquals(Optional.empty(), bad.animation());
+        assertEquals(OptionalInt.empty(), bad.nutrition());
+        assertEquals(OptionalDouble.empty(), bad.saturation());
+        assertEquals(OptionalDouble.empty(), new CustomItemDescriptor.Use(OptionalDouble.of(10000001), Optional.empty(),
+                OptionalInt.empty(), OptionalDouble.empty(), false, true, false).consumeSeconds());
+    }
+
+    @Test void convertsReflectedUseValues() throws Exception {
+        var use = BukkitItemCollector.convertUse(new Consumable(), new Food());
+        // Geyser's mappings do not accept the horn animation, so it is left to Geyser's default.
+        assertEquals(Optional.empty(), use.animation());
+        assertEquals(1000000, use.consumeSeconds().orElseThrow());
+        assertEquals(4, use.nutrition().orElseThrow());
+        assertEquals(2.4, use.saturation().orElseThrow());
+        assertEquals(true, use.canAlwaysEat());
+    }
+
+    @Test void liveUseChangesFingerprint() throws Exception {
+        var plain = new CustomItemDescriptor("test", "minecraft:cookie", Optional.of("demo:food"), OptionalInt.empty(), "Food");
+        var use = new CustomItemDescriptor.Use(OptionalDouble.of(2), Optional.of("eat"), OptionalInt.of(4),
+                OptionalDouble.of(2.4), true, true, true);
+        var usable = new CustomItemDescriptor("test", "minecraft:cookie", Optional.of("demo:food"), OptionalInt.empty(),
+                "Food", Optional.empty(), Optional.of(use));
+        assertNotEquals(SourceFingerprint.compute(List.of(), List.of(plain), config()),
+                SourceFingerprint.compute(List.of(), List.of(usable), config()));
+    }
 
     @Test
     void isDeterministicAndChangesWithBytesRatherThanOnlyMetadata() throws Exception {

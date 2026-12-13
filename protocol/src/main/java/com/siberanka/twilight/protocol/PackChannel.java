@@ -56,6 +56,8 @@ public final class PackChannel {
     public static final int ITEM_DISPLAYS = 1;
     /** Capability flag: the proxy's Geyser can show ModelEngine and BetterModel models as Bedrock entities (model protocol 1). */
     public static final int ENTITY_MODELS = 2;
+    /** Capability flag: the proxy yields to CraftEngine's Geyser extension. */
+    public static final int CRAFTENGINE_EXTENSION = 4;
     /** Capability bits 8..30 carry the proxy's version code (major * 10000 + minor * 100 + patch); 0 from older proxies. */
     public static final int VERSION_SHIFT = 8;
     public static final int MAX_VERSION_CODE = (1 << 23) - 1;
