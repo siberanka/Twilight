@@ -126,8 +126,13 @@ final class LayerLabels {
     }
 
     static JsonArray layerLabels(String prefix, JsonObject template, Source source, int firstBytes, int blockBytes) {
+        return layerLabels(prefix, template, source, firstBytes, blockBytes, LayeredTextLayout.MAX_LAYERS);
+    }
+
+    static JsonArray layerLabels(String prefix, JsonObject template, Source source, int firstBytes, int blockBytes,
+                                 int layerCount) {
         JsonArray controls = new JsonArray();
-        for (int layer = LayeredTextLayout.MAX_LAYERS - 1; layer >= 1; layer--) {
+        for (int layer = layerCount - 1; layer >= 1; layer--) {
             JsonObject label = template.deepCopy();
             label.addProperty("type", "label");
             showBlock(label, source, layer, firstBytes, blockBytes);

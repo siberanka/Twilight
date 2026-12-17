@@ -49,6 +49,7 @@ public final class TextLayoutTable {
     private final Map<Integer, Float> textAdvances;
     private final Map<Integer, Integer> shades;
     private final java.util.Set<String> layerSurfaces;
+    private Map<String, Integer> layerCounts = Map.of();
     private Map<String, Integer> nativeFonts = Map.of();
     private java.util.Set<String> hiddenBossBars = java.util.Set.of();
     private java.util.Set<String> styledBossBars = java.util.Set.of();
@@ -111,9 +112,11 @@ public final class TextLayoutTable {
 
     /** Same metrics for a pack whose chest title label does (or does not) start left of Java's origin. */
     public TextLayoutTable withContainerOrigin(int origin) {
-        return new TextLayoutTable(fonts, spacerFirst, spacerCount, origin, textAdvances, shades, layerSurfaces)
+        TextLayoutTable copy = new TextLayoutTable(fonts, spacerFirst, spacerCount, origin, textAdvances, shades, layerSurfaces)
                 .withNativeFonts(nativeFonts).withHiddenBossBars(hiddenBossBars)
                 .withStyledBossBars(styledBossBars).withPocketJavaLayout(pocketJavaLayout).withPlainTitles(plainTitles);
+        copy.layerCounts = layerCounts;
+        return copy;
     }
 
     /** Same metrics for a pack whose chest UI shows titles without custom characters in a label of their own. */
@@ -141,9 +144,15 @@ public final class TextLayoutTable {
 
     /** Same metrics for a pack whose UI shows layered text on these surfaces. */
     public TextLayoutTable withLayers(java.util.Set<String> surfaces) {
-        return new TextLayoutTable(fonts, spacerFirst, spacerCount, containerOrigin, textAdvances, shades, surfaces)
+        TextLayoutTable copy = new TextLayoutTable(fonts, spacerFirst, spacerCount, containerOrigin, textAdvances, shades, surfaces)
                 .withNativeFonts(nativeFonts).withHiddenBossBars(hiddenBossBars)
                 .withStyledBossBars(styledBossBars).withPocketJavaLayout(pocketJavaLayout).withPlainTitles(plainTitles);
+        Map<String, Integer> counts = new TreeMap<>();
+        for (String surface : surfaces) {
+            if (LayerEncoding.layers(surface) != 4) counts.put(surface, LayerEncoding.layers(surface));
+        }
+        copy.layerCounts = Map.copyOf(counts);
+        return copy;
     }
 
     /**
@@ -160,6 +169,7 @@ public final class TextLayoutTable {
         copy.styledBossBars = styledBossBars;
         copy.pocketJavaLayout = pocketJavaLayout;
         copy.plainTitles = plainTitles;
+        copy.layerCounts = layerCounts;
         return copy;
     }
 
@@ -207,6 +217,11 @@ public final class TextLayoutTable {
     /** Whether the pack's UI shows layered text on a surface. */
     public boolean layers(String surface) {
         return layerSurfaces.contains(surface);
+    }
+
+    /** Number of labels advertised by the pack, or four for older packs. */
+    public int layerCount(String surface) {
+        return layerCounts.getOrDefault(surface, 4);
     }
 
     /** The darkened copy of a Bedrock glyph for uncoloured container titles, or -1. */
@@ -304,6 +319,11 @@ public final class TextLayoutTable {
             new java.util.TreeSet<>(layerSurfaces).forEach(surface -> layers.addProperty(surface,
                     LayerEncoding.BLOCK_BYTES.get(surface)));
             root.add("layers", layers);
+            JsonObject counts = new JsonObject();
+            new java.util.TreeSet<>(layerSurfaces).forEach(surface -> {
+                if (layerCounts.containsKey(surface)) counts.addProperty(surface, layerCounts.get(surface));
+            });
+            if (!counts.isEmpty()) root.add("layer_counts", counts);
             root.addProperty("layer_format", LAYER_FORMAT);
         }
         if (pocketJavaLayout) root.addProperty("pocket_layout", "java");
@@ -364,11 +384,22 @@ public final class TextLayoutTable {
         if (root.has("native_fonts")) {
             for (var entry : root.getAsJsonObject("native_fonts").entrySet()) nativeFonts.put(entry.getKey(), entry.getValue().getAsInt());
         }
-        return new TextLayoutTable(fonts, root.get("spacer_first").getAsInt(), root.get("spacer_count").getAsInt(),
+        TextLayoutTable result = new TextLayoutTable(fonts, root.get("spacer_first").getAsInt(), root.get("spacer_count").getAsInt(),
                 origin, text, shades, layerSurfaces).withNativeFonts(nativeFonts)
                 .withHiddenBossBars(colours(root, "hidden_boss_bars")).withStyledBossBars(colours(root, "styled_boss_bars"))
                 .withPocketJavaLayout(root.has("pocket_layout") && "java".equals(root.get("pocket_layout").getAsString()))
                 .withPlainTitles(root.has("plain_titles") && root.get("plain_titles").getAsInt() == PLAIN_TITLE_BYTES);
+        Map<String, Integer> counts = new TreeMap<>();
+        if (root.has("layer_counts") && root.get("layer_counts").isJsonObject()) {
+            for (var entry : root.getAsJsonObject("layer_counts").entrySet()) {
+                int count = entry.getValue().getAsInt();
+                // The pack's own UI has this many labels; more than the generator ever writes is a damaged table.
+                if (layerSurfaces.contains(entry.getKey()) && count >= 1 && count <= LayerEncoding.layers(entry.getKey()))
+                    counts.put(entry.getKey(), count);
+            }
+        }
+        result.layerCounts = Map.copyOf(counts);
+        return result;
     }
 
     private static java.util.Set<String> colours(JsonObject root, String key) {

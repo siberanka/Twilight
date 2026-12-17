@@ -43,7 +43,11 @@ final class TextSurfaces {
      *                     or null when the surface's UI cannot show layers (see {@link LayeredTextLayout})
      */
     record Options(Function<String, String> translations, boolean title, Function<List<Object>, Object> layers,
-                   int linesPerUnit, boolean shadows) {
+                   int linesPerUnit, boolean shadows, int maxLayers) {
+        Options(Function<String, String> translations, boolean title, Function<List<Object>, Object> layers,
+                int linesPerUnit, boolean shadows) {
+            this(translations, title, layers, linesPerUnit, shadows, LayeredTextLayout.MAX_LAYERS);
+        }
         static final Options NONE = new Options(null, false, null, 1, false);
 
         Options(Function<String, String> translations, boolean title, Function<List<Object>, Object> layers) {
@@ -210,7 +214,7 @@ final class TextSurfaces {
             throws ReflectiveOperationException {
         if (options.layers() != null && mode != TextLayout.Mode.LEFT) {
             List<Object> layers = AdventureTextLayout.layered(table, component, mode, options.translations(), options.title(),
-                    options.linesPerUnit(), options.shadows());
+                    options.linesPerUnit(), options.shadows(), options.maxLayers());
             Object encoded = layers == null ? null : options.layers().apply(layers);
             if (encoded != null) return encoded;
         }

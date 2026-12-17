@@ -4,6 +4,16 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.1 - 2026-12-17
+
+### Fixed
+
+- Action bar HUDs drawn from overlapping glyphs, such as the spell hotbar of the Magic plugin, now show their
+  icons inside their frames on Bedrock. Such a HUD needed more stacked text layers than the action bar had, so the
+  layout fell back to drawing the glyphs side by side. The action bar now gets up to 6 layers (chest titles and boss
+  bars keep 4), and where no exact placement exists a glyph may move one pixel to the right into empty space. Packs
+  built by earlier versions keep 4 layers until the next build. Reported in [issue #4](https://github.com/siberanka/Twilight/issues/4).
+
 ## 1.0.5 - 2026-12-13
 
 ### Added
@@ -492,6 +502,17 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.1 - 2026-12-17
+
+##### Düzeltilenler
+
+- Üst üste binen gliflerle çizilen eylem çubuğu HUD'ları (örneğin Magic eklentisinin büyü çubuğu) Bedrock'ta artık
+  simgelerini çerçevelerinin içinde gösterir. Böyle bir HUD eylem çubuğunun sahip olduğundan fazla yazı katmanına
+  ihtiyaç duyuyordu; yerleşim de glifleri yan yana çizmeye dönüyordu. Eylem çubuğu artık 6 katmana kadar kullanır
+  (sandık başlıkları ve boss çubukları 4'te kalır) ve tam yerleşim yoksa bir glif boş alana bir piksel sağa
+  kayabilir. Önceki sürümlerin derlediği paketler bir sonraki derlemeye kadar 4 katmanla kalır.
+  [Sorun #4](https://github.com/siberanka/Twilight/issues/4) ile bildirildi.
 
 #### 1.0.5 - 2026-12-13
 

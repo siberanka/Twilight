@@ -244,7 +244,8 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
             layered[0] = encoded != null;
             return encoded;
         };
-        TextSurfaces.Options options = new TextSurfaces.Options(translations(session), false, tracked, 1, true);
+        TextSurfaces.Options options = new TextSurfaces.Options(translations(session), false, tracked, 1, true,
+                table.layerCount(TextLayoutTable.BOSS_LAYERS));
         ClientboundBossEventPacket laidOut = TextSurfaces.rewrite(packet, table, options, TextLayout.Mode.CENTERED, "Title");
         // Layered titles carry the marker in their first block; others get it in front.
         return lead.isEmpty() || layered[0] ? laidOut : TextSurfaces.prepend(laidOut, "Title", lead);
@@ -259,7 +260,8 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
         int lines = TextLayoutTable.ACTIONBAR_LAYERS.equals(surface) ? 2 : 1;
         Layout layout = source.layout(session);
         return new TextSurfaces.Options(translations(session), false,
-                layers(session, layout == null ? null : layout.table(), surface, ""), lines, true);
+                layers(session, layout == null ? null : layout.table(), surface, ""), lines, true,
+                layout == null ? 4 : layout.table().layerCount(surface));
     }
 
     /**
@@ -279,7 +281,7 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
             try {
                 List<String> legacy = new ArrayList<>();
                 for (Object layer : components) legacy.add(GeyserMessages.convert(layer, locale, false));
-                String encoded = LayerEncoding.encode(legacy, first, block, characters, lead);
+                String encoded = LayerEncoding.encode(legacy, first, block, characters, lead, current.layerCount(surface));
                 // Geyser escapes percent signs in boss bar names, which would move the block boundaries.
                 if (encoded == null || bossBar && encoded.indexOf('%') >= 0) return null;
                 Object candidate = AdventureTextLayout.plainText(components.getFirst(), encoded);

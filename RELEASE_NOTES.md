@@ -1,6 +1,32 @@
-# Twilight 1.0.5 - stable
+# Twilight 1.0.6-pre.1 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
+
+**Overlapping action bar HUDs.** Plugins that draw an action bar HUD from glyphs on top of each other, such as
+the spell hotbar of Magic, need more stacked text layers than Bedrock's action bar had. The layout then fell back
+to drawing the glyphs side by side, so the spell icons appeared next to their frames instead of inside them. The
+action bar now gets up to 6 layers (chest titles and boss bars keep 4), and where no exact placement exists a glyph
+may move one pixel to the right into empty space. Reported in [issue #4](https://github.com/siberanka/Twilight/issues/4).
+
+**Upgrade.** Replace both JARs with 1.0.6-pre.1. The next build writes the new text layout; packs built by earlier
+versions keep 4 action bar layers until then. No configuration changes are needed.
+
+**Tested.** 1206 tests passed (1114 backend, 92 proxy). On Paper 26.3 with Geyser 2.12.2 and a Bedrock client,
+Magic's hotbar lines for one spell, three spells and a spell on cooldown showed every icon inside its frame;
+1.0.5 split them as in the report. Mounts are unchanged in this prerelease.
+
+The [JARs and SHA-256 files](artifacts/) were built locally under siberanka using Java 25. Both JARs carry
+`LICENSE` and `NOTICE` in `META-INF`. No hosted CI was run.
+
+Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom content enabled;
+for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer.
+The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.5 - stable
 
 **CraftEngine's Geyser extension.** CraftEngine 26.11 ships its own Geyser extension. When it is installed and
 has generated its `craftengine.cedata`, Twilight now leaves the CraftEngine items and block states the extension
@@ -626,6 +652,33 @@ Geyser 2.11.3; other Geyser core versions require validation.
 ---
 
 ## Türkçe
+
+### Twilight 1.0.6-pre.1 - ön sürüm
+
+**Üst üste binen eylem çubuğu HUD'ları.** Magic'in büyü çubuğu gibi eylem çubuğu HUD'unu üst üste binen
+gliflerle çizen eklentiler, Bedrock eylem çubuğunun sahip olduğundan fazla yazı katmanına ihtiyaç duyar. Yerleşim
+bu durumda glifleri yan yana çizmeye dönüyordu; büyü simgeleri çerçevelerinin içinde değil yanında görünüyordu.
+Eylem çubuğu artık 6 katmana kadar kullanır (sandık başlıkları ve boss çubukları 4'te kalır) ve tam yerleşim yoksa
+bir glif boş alana bir piksel sağa kayabilir. [Sorun #4](https://github.com/siberanka/Twilight/issues/4) ile bildirildi.
+
+**Yükseltme.** İki JAR'ı da 1.0.6-pre.1 ile değiştirin. Bir sonraki derleme yeni yazı yerleşimini yazar; önceki
+sürümlerin derlediği paketler o zamana kadar 4 eylem çubuğu katmanıyla kalır. Yapılandırma değişikliği gerekmez.
+
+**Test edildi.** 1206 test geçti (1114 arka uç, 92 proxy). Paper 26.3, Geyser 2.12.2 ve bir Bedrock istemcisiyle
+Magic'in tek büyü, üç büyü ve bekleme süresindeki büyü çubuk satırları her simgeyi çerçevesinin içinde gösterdi;
+1.0.5 bunları bildirimdeki gibi ayırıyordu. Binekler bu ön sürümde değişmedi.
+
+[JAR'lar ve SHA-256 dosyaları](artifacts/) siberanka tarafından Java 25 ile yerelde derlendi. İki JAR da
+`META-INF` içinde `LICENSE` ve `NOTICE` taşır. Barındırılan CI çalıştırılmadı.
+
+Çalışma gereksinimleri: Java 21+, Paper/Folia/Spigot 1.21.4+, özel içeriği açık Geyser; twilight-proxy için
+Geyser'i proxy'de çalışan Velocity veya BungeeCord. Varlık modelleri Geyser 2.11.3 veya daha yenisini gerektirir.
+Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler; diğer Geyser çekirdek sürümleri
+doğrulama gerektirir.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
 
 ### Twilight 1.0.5 - kararlı sürüm
 

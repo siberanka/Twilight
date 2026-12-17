@@ -273,7 +273,8 @@ final class JavaHudUi {
         // Lower layers carry the text Java draws without a shadow; the top (vanilla) label keeps it.
         template.addProperty("shadow", false);
         // Lower layers first, the vanilla label with the top layer last (drawn on top).
-        JsonArray controls = LayerLabels.layerLabels(prefix, template, source, blockBytes);
+        JsonArray controls = LayerLabels.layerLabels(prefix, template, source, blockBytes, blockBytes,
+                LayerEncoding.layers(TextLayoutTable.ACTIONBAR_LAYERS));
         JsonObject control = new JsonObject();
         control.add(name, label);
         controls.add(control);

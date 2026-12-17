@@ -24,6 +24,14 @@ import java.util.Map;
  * leaves every byte in place.
  */
 public final class LayerEncoding {
+    /** Number of labels generated for each surface. */
+    public static final Map<String, Integer> LAYERS = Map.of(
+            TextLayoutTable.CHEST_LAYERS, 4, TextLayoutTable.ACTIONBAR_LAYERS, 6, TextLayoutTable.BOSS_LAYERS, 4);
+
+    /** Number of labels generated for a surface, defaulting to four. */
+    public static int layers(String surface) {
+        return LAYERS.getOrDefault(surface, 4);
+    }
     /** Block size of each surface in UTF-8 bytes. */
     public static final Map<String, Integer> BLOCK_BYTES = Map.of(
             TextLayoutTable.CHEST_LAYERS, 768, TextLayoutTable.ACTIONBAR_LAYERS, 768, TextLayoutTable.BOSS_LAYERS, 96);
@@ -87,7 +95,13 @@ public final class LayerEncoding {
      * @param blockBytes size of every further block
      */
     public static String encode(List<String> layers, int firstBytes, int blockBytes, int characters, String lead) {
-        if (layers.isEmpty() || layers.size() > LayeredTextLayout.MAX_LAYERS) return null;
+        return encode(layers, firstBytes, blockBytes, characters, lead, LayeredTextLayout.MAX_LAYERS);
+    }
+
+    /** Encodes at most the number of layers supported by the pack's surface. */
+    public static String encode(List<String> layers, int firstBytes, int blockBytes, int characters, String lead,
+                                int maxLayers) {
+        if (layers.isEmpty() || layers.size() > maxLayers) return null;
         StringBuilder out = new StringBuilder(lead);
         int block = 0;
         for (int index = layers.size() - 1; index >= 0; index--, block++) {

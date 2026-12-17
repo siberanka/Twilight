@@ -13,6 +13,14 @@ import static org.junit.jupiter.api.Assertions.*;
  * expressions ({@code '%.Ns' * t}, {@code t - prefix}) cut it back into the layers.
  */
 class LayerEncodingTest {
+    @Test
+    void surfaceLayerLimits() {
+        List<String> six = List.of("abc", "def", "ghi", "jkl", "mno", "pqr");
+        assertNotNull(LayerEncoding.encode(six, 768, 768, Integer.MAX_VALUE, "",
+                LayerEncoding.layers(TextLayoutTable.ACTIONBAR_LAYERS)));
+        assertNull(LayerEncoding.encode(six.subList(0, 5), 120, 96, Integer.MAX_VALUE, "",
+                LayerEncoding.layers(TextLayoutTable.BOSS_LAYERS)));
+    }
     private static final int BLOCK = LayerEncoding.BLOCK_BYTES.get(TextLayoutTable.CHEST_LAYERS);
 
     @Test

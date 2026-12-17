@@ -126,6 +126,12 @@ final class AdventureTextLayout {
     static List<Object> layered(TextLayoutTable table, Object component, TextLayout.Mode mode,
                                 Function<String, String> translations, boolean title, int linesPerUnit,
                                 boolean shadows) throws ReflectiveOperationException {
+        return layered(table, component, mode, translations, title, linesPerUnit, shadows, LayeredTextLayout.MAX_LAYERS);
+    }
+
+    static List<Object> layered(TextLayoutTable table, Object component, TextLayout.Mode mode,
+                                Function<String, String> translations, boolean title, int linesPerUnit,
+                                boolean shadows, int maxLayers) throws ReflectiveOperationException {
         Adventure adventure = Adventure.of(component);
         List<TextLayout.Segment> segments = new ArrayList<>(segments(adventure, component, translations, title));
         List<Object> styles = new ArrayList<>();
@@ -135,7 +141,7 @@ final class AdventureTextLayout {
                 segments.set(index, segments.get(index).withShadowless(adventure.shadowless(styles.get(index))));
             }
         }
-        LayeredTextLayout.Result result = LayeredTextLayout.layout(table, segments, mode, linesPerUnit, shadows);
+        LayeredTextLayout.Result result = LayeredTextLayout.layout(table, segments, mode, linesPerUnit, shadows, maxLayers);
         if (result == null) return null;
         List<Object> layers = new ArrayList<>();
         for (int index = 0; index < result.count(); index++) {

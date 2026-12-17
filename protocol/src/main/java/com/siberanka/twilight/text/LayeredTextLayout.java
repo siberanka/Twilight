@@ -14,10 +14,12 @@ import java.util.List;
  * <p>A Bedrock label only moves right, so {@link TextLayout} has to approximate such moves.
  * Bedrock surfaces whose UI Twilight generates (chest titles, the action bar, titles and
  * boss bars) instead draw one label per layer at the same origin, see {@link LayerEncoding}.
- * Every character keeps its Java position: it goes to the lowest layer whose pen can still
+ * Each character goes to the lowest layer whose pen can still
  * reach it without covering a character Java draws on top of it, so Java's drawing order is
  * kept wherever characters overlap. Spacers share the run of the character they lead to, except
  * before bold text, where they are unstyled (Bedrock widens bold spacers).
+ * When exact layering fails, a second pass may shift a character one unit right: Java's
+ * one-pixel glyph gap can be cancelled by a -1 space, but a Bedrock label cannot move left.
  *
  * <p>Centred layers all get the same Bedrock width, so Bedrock centres every label where Java
  * centres the line. Every layer's UTF-8 length is made a multiple of three (formatting codes
@@ -49,14 +51,16 @@ public final class LayeredTextLayout {
     private final TextLayoutTable table;
     private final int linesPerUnit;
     private final boolean shadows;
+    private final int maxLayers;
     private final List<Item> items = new ArrayList<>();
     private final List<StringBuilder> codes = new ArrayList<>();
     private double javaWidth;
 
-    private LayeredTextLayout(TextLayoutTable table, int linesPerUnit, boolean shadows) {
+    private LayeredTextLayout(TextLayoutTable table, int linesPerUnit, boolean shadows, int maxLayers) {
         this.table = table;
         this.linesPerUnit = linesPerUnit;
         this.shadows = shadows;
+        this.maxLayers = maxLayers;
     }
 
     /**
@@ -82,13 +86,20 @@ public final class LayeredTextLayout {
      */
     public static Result layout(TextLayoutTable table, List<TextLayout.Segment> segments, TextLayout.Mode mode,
                                 int linesPerUnit, boolean shadows) {
+        return layout(table, segments, mode, linesPerUnit, shadows, MAX_LAYERS);
+    }
+
+    /** Lays out a line with the label limit provided by the pack. */
+    public static Result layout(TextLayoutTable table, List<TextLayout.Segment> segments, TextLayout.Mode mode,
+                                int linesPerUnit, boolean shadows, int maxLayers) {
         if (mode == TextLayout.Mode.LEFT) return null;
         if (mode == TextLayout.Mode.CONTAINER && table.containerOrigin() == 0) return null;
         TextLayout.checkInput(segments);
-        LayeredTextLayout layout = new LayeredTextLayout(table, linesPerUnit, shadows);
+        LayeredTextLayout layout = new LayeredTextLayout(table, linesPerUnit, shadows, maxLayers);
         if (!layout.measure(segments)) return null;
         if (mode == TextLayout.Mode.CONTAINER) {
-            Placement placement = layout.place(table.containerOrigin(), -1);
+            Placement placement = layout.place(table.containerOrigin(), -1, false);
+            if (placement == null) placement = layout.place(table.containerOrigin(), -1, true);
             return placement == null || !placement.needed() ? null : placement.result();
         }
         int floorHalf = (int) Math.floor(layout.javaWidth / 2);
@@ -97,9 +108,11 @@ public final class LayeredTextLayout {
         for (Item item : layout.items) if (!item.code) minimum = Math.min(minimum, item.required);
         // Bedrock centres a label of width W at -W / 2, Java a line of width J at -floor(J / 2):
         // with every layer W = 2 * (origin + floor(J / 2)) wide, both put Java x = 0 at the same place.
-        for (int origin = (int) Math.ceil(-minimum); origin < -minimum + 64; origin++) {
-            Placement placement = layout.place(origin, 2 * (origin + floorHalf));
-            if (placement != null) return placement.needed() ? placement.result() : null;
+        for (boolean tolerant : new boolean[]{false, true}) {
+            for (int origin = (int) Math.ceil(-minimum); origin < -minimum + 64; origin++) {
+                Placement placement = layout.place(origin, 2 * (origin + floorHalf), tolerant);
+                if (placement != null) return placement.needed() ? placement.result() : null;
+            }
         }
         return null;
     }
@@ -175,6 +188,7 @@ public final class LayeredTextLayout {
         int bytes;
         int shift;
         boolean shadowless;
+        boolean shifted;
 
         boolean reachable(double target) {
             double gap = target - pen;
@@ -272,9 +286,10 @@ public final class LayeredTextLayout {
     /**
      * @param origin Bedrock label position of Java x = 0
      * @param width  common Bedrock width of every layer (centred surfaces), or -1
+     * @param tolerant allow a one-unit shift after exact placement fails
      * @return null when a character cannot reach its Java position or the layers do not fit
      */
-    private Placement place(int origin, int width) {
+    private Placement place(int origin, int width, boolean tolerant) {
         for (StringBuilder builder : codes) builder.setLength(0);
         Placement placement = new Placement();
         for (Item item : items) {
@@ -288,16 +303,18 @@ public final class LayeredTextLayout {
             Layer chosen = null;
             for (int index = 0; index < placement.layers.size() && chosen == null; index++) {
                 Layer layer = placement.layers.get(index);
-                if (layer.shift != item.shift || layer.shadowless != item.shadowless || !layer.reachable(target)) continue;
+                boolean shifted = tolerant && layer.pen == target + 1 && layer.right <= inkStart;
+                if (layer.shift != item.shift || layer.shadowless != item.shadowless
+                        || !layer.reachable(target) && !shifted) continue;
                 boolean covered = false;
                 for (int above = index + 1; above < placement.layers.size(); above++) {
-                    covered |= placement.layers.get(above).right > inkStart + 1e-9;
+                    covered |= placement.layers.get(above).right > inkStart + (shifted ? 1 : 0) + 1e-9;
                 }
                 if (!covered) chosen = layer;
             }
             if (chosen == null) {
                 // One label stays free for the shadowed top when shadowless text could take the last.
-                int limit = shadows && item.shadowless ? MAX_LAYERS - 1 : MAX_LAYERS;
+                int limit = shadows && item.shadowless ? maxLayers - 1 : maxLayers;
                 if (placement.layers.size() >= limit) return null;
                 chosen = new Layer();
                 chosen.shift = item.shift;
@@ -306,7 +323,10 @@ public final class LayeredTextLayout {
                 if (!chosen.reachable(target)) return null;
                 placement.layers.add(chosen);
             }
-            chosen.place(new Item(item.segment, item.text, item.javaX, inkStart, item.inkEnd + origin, target,
+            boolean shifted = tolerant && chosen.pen == target + 1 && chosen.right <= inkStart;
+            if (shifted) chosen.shifted = true;
+            chosen.place(new Item(item.segment, item.text, item.javaX, inkStart + (shifted ? 1 : 0),
+                    item.inkEnd + origin + (shifted ? 1 : 0), target + (shifted ? 1 : 0),
                     item.bedrockAdvance, item.wide, false, item.bytes, item.bold, item.shift, item.shadowless));
         }
         for (Layer layer : placement.layers) {
@@ -314,8 +334,12 @@ public final class LayeredTextLayout {
             int spaces = (3 - layer.bytes % 3) % 3;
             if (width >= 0) {
                 double end = width - 4 * spaces;
-                if (!layer.reachable(end)) return null;
-                layer.moveTo(end, -1, false);
+                if (tolerant && layer.shifted && layer.pen == end + 1) {
+                    // A shifted glyph can consume the final unit beyond the common width.
+                } else {
+                    if (!layer.reachable(end)) return null;
+                    layer.moveTo(end, -1, false);
+                }
             }
             if (spaces > 0) {
                 layer.append(-1, " ".repeat(spaces));

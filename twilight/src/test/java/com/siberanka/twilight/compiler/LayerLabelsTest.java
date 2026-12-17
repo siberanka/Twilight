@@ -3,6 +3,7 @@ package com.siberanka.twilight.compiler;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.siberanka.twilight.text.LayerEncoding;
+import com.siberanka.twilight.text.TextLayoutTable;
 import com.siberanka.twilight.text.LayeredTextLayout;
 import org.junit.jupiter.api.Test;
 
@@ -10,6 +11,25 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Generated chest and HUD labels for layered text (expression forms measured live on Bedrock). */
 class LayerLabelsTest {
+    @Test
+    void hudActionBarAndBossLayerCountsAndOffsets() {
+        JsonObject hud = JavaHudUi.hudScreen();
+        JsonArray action = hud.getAsJsonObject("hud_actionbar_text").getAsJsonArray("modifications")
+                .get(1).getAsJsonObject().getAsJsonArray("value");
+        assertEquals(6, action.size());
+        for (int layer = 1; layer <= 5; layer++) {
+            JsonObject label = action.get(5 - layer).getAsJsonObject().getAsJsonObject("twilight_actionbar_layer_" + layer);
+            assertNotNull(label);
+            assertTrue(label.getAsJsonArray("bindings").toString().contains("%." + (layer * 768) + "s"));
+        }
+        assertNotNull(action.get(5).getAsJsonObject().getAsJsonObject("actionbar_message"));
+        JsonArray boss = hud.getAsJsonObject("boss_name_panel").getAsJsonArray("modifications")
+                .get(1).getAsJsonObject().getAsJsonArray("value");
+        for (int layer = 1; layer <= 3; layer++) {
+            assertNotNull(boss.get(3 - layer).getAsJsonObject().getAsJsonObject("twilight_boss_name_layer_" + layer));
+        }
+        assertEquals(5, boss.size());
+    }
     @Test
     void blockExpressionsCutTheTextByBytes() {
         LayerLabels.Source title = LayerLabels.Source.variable("$container_title", LayerLabels.CHEST_EMPTY);
@@ -57,7 +77,7 @@ class LayerLabelsTest {
         JsonArray modifications = actionbar.getAsJsonArray("modifications");
         assertEquals("remove", modifications.get(0).getAsJsonObject().get("operation").getAsString());
         JsonArray inserted = modifications.get(1).getAsJsonObject().getAsJsonArray("value");
-        assertEquals(LayeredTextLayout.MAX_LAYERS, inserted.size());
+        assertEquals(LayerEncoding.layers(TextLayoutTable.ACTIONBAR_LAYERS), inserted.size());
         JsonObject vanilla = inserted.get(inserted.size() - 1).getAsJsonObject().getAsJsonObject("actionbar_message");
         assertEquals("$actionbar_text", vanilla.get("$twilight_text").getAsString());
         assertEquals(31, vanilla.get("layer").getAsInt());
