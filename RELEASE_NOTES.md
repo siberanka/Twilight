@@ -1,4 +1,22 @@
-# Twilight 1.0.6-pre.6 - prerelease
+# Twilight 1.0.6-pre.7 - prerelease
+
+> Türkçe: [aşağıda](#türkçe)
+
+2026-12-18.
+
+**Chat sprites.** Java 26.1+ chat can contain block or item object components, for example `{"type":"object","atlas":"minecraft:blocks","sprite":"block/stone"}` in tellraw or plugin messages. Geyser shows a name such as `[block/stone]`. When enabled on Paper with Geyser-Spigot, Twilight remembers up to 1024 used sprites in `plugins/Twilight/chat-sprites.txt` and schedules a pack build about a minute after a new one appears. The next pack draws them inline at Java size in Bedrock chat and other text surfaces using the text layout.
+
+**Known limits.** Until the new pack is built and the player has it, sprites show as names. Up to 512 sprites enter a pack; textures come from server resource packs or official vanilla assets downloaded when `generation.download-vanilla-assets` is on (default). Animated, non-square and missing textures are skipped and keep their names. Player head objects (`"object":"player"`) remain text such as `[Notch head]`; click and hover events are not shown because Bedrock chat has no clickable text, and `fallback` is not used. Sprites are not learned with Geyser on twilight-proxy, where chat is laid out on the proxy.
+
+**Upgrade.** On Paper backends with Geyser-Spigot, set `ui.java-chat-sprites: true`, enable `ui.java-text-layout` and restart. The setting defaults to `false`; when off, no file or extra pack content is created and chat stays as before.
+
+**Tested.** On Paper 26.3 with Geyser 2.12.2, a stone block sprite, a diamond item sprite and a sprite between coloured text appeared inline after one restart; with the setting off chat looked as before. 1190 backend tests (1 skipped) and 92 proxy tests passed.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.6 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -11,8 +29,6 @@
 **Upgrade.** On Paper backends with Geyser-Spigot, set `ui.java-tab-names: true` and enable `ui.java-text-layout`, then restart. On twilight-proxy (Velocity or BungeeCord), set `bedrock.tab-names: true` and enable `bedrock.text-layout` in `proxy-config.yml`. Both settings default to `false`; leaving them off changes nothing.
 
 **Tested.** On Paper 26.3 with Geyser 2.12.2 and TAB 6.2.1, a rank prefix with a custom-font icon, a colour and a suffix appeared on Bedrock, including after `/tab reload`; with the setting off the plain username appeared. 1180 backend tests (1 skipped) and 92 proxy tests passed.
-
-The notes below describe previous releases.
 
 ---
 
@@ -767,6 +783,22 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.7 - ön sürüm
+
+2026-12-18.
+
+**Sohbet sprite'ları.** Java 26.1+ sohbetinde, örneğin tellraw veya eklenti mesajlarında `{"type":"object","atlas":"minecraft:blocks","sprite":"block/stone"}` gibi blok veya eşya nesne bileşenleri bulunabilir. Geyser bunları `[block/stone]` gibi adlarla gösterir. Geyser-Spigot'lu Paper'da ayar açıldığında Twilight kullanılan en fazla 1024 sprite'ı `plugins/Twilight/chat-sprites.txt` dosyasında hatırlar ve yeni bir sprite görüldükten yaklaşık bir dakika sonra paket oluşturmayı planlar. Sonraki paket bunları Bedrock sohbetinde ve yazı yerleşimini kullanan diğer yazı yüzeylerinde Java boyutunda satır içinde gösterir.
+
+**Bilinen sınırlar.** Yeni paket oluşturulup oyuncuya ulaşana kadar sprite'lar adlarıyla görünür. Bir pakete en fazla 512 sprite girer; dokular sunucu kaynak paketlerinden veya `generation.download-vanilla-assets` açıkken (varsayılan) indirilen resmî vanilla varlıklarından alınır. Animasyonlu, kare olmayan ve eksik dokular atlanır ve adlarıyla görünmeye devam eder. Oyuncu kafası nesneleri (`"object":"player"`) `[Notch head]` gibi yazı olarak kalır; Bedrock sohbetinde tıklanabilir yazı olmadığından tıklama ve üzerine gelme olayları gösterilmez ve `fallback` kullanılmaz. Sohbetin proxy'de yerleştirildiği twilight-proxy üzerinde Geyser kullanıldığında sprite'lar öğrenilmez.
+
+**Yükseltme.** Geyser-Spigot'lu Paper arka uçlarında `ui.java-chat-sprites: true` ayarlayın, `ui.java-text-layout` seçeneğini açın ve yeniden başlatın. Ayarın varsayılanı `false` değeridir; kapalıyken dosya veya ek paket içeriği oluşmaz ve sohbet eskisi gibi kalır.
+
+**Testler.** Paper 26.3 ve Geyser 2.12.2 ile bir taş blok sprite'ı, bir elmas eşya sprite'ı ve renkli yazı arasındaki bir sprite, bir kez yeniden başlatıldıktan sonra satır içinde göründü; ayar kapalıyken sohbet eskisi gibi göründü. 1190 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.6 - ön sürüm
 
 2026-12-18.
@@ -778,8 +810,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Yükseltme.** Geyser-Spigot'lu Paper arka uçlarında `ui.java-tab-names: true` ayarlayın, `ui.java-text-layout` seçeneğini açın ve yeniden başlatın. twilight-proxy'de (Velocity veya BungeeCord) `proxy-config.yml` içinde `bedrock.tab-names: true` ayarlayın ve `bedrock.text-layout` seçeneğini açın. İki ayar da varsayılan olarak `false` değerindedir; kapalı bırakıldığında hiçbir şey değişmez.
 
 **Testler.** Paper 26.3, Geyser 2.12.2 ve TAB 6.2.1 ile özel font simgeli rütbe öneki, renk ve sonek Bedrock'ta, `/tab reload` sonrasında da göründü; ayar kapalıyken düz kullanıcı adı göründü. 1180 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 

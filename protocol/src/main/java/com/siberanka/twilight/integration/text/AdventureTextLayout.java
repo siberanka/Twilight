@@ -2,6 +2,7 @@
 package com.siberanka.twilight.integration.text;
 
 import com.siberanka.twilight.text.LayeredTextLayout;
+import com.siberanka.twilight.text.SpriteFonts;
 import com.siberanka.twilight.text.TextLayout;
 import com.siberanka.twilight.text.TextLayoutTable;
 
@@ -21,8 +22,14 @@ import java.util.function.Function;
 final class AdventureTextLayout {
     private static final Map<Class<?>, Adventure> ADVENTURE = new ConcurrentHashMap<>();
     private static final Map<Class<?>, Boolean> COMPONENT_TYPES = new ConcurrentHashMap<>();
+    static volatile java.util.function.Consumer<String> spriteObserver;
 
     private AdventureTextLayout() {}
+
+    /** Sets the callback for observed atlas sprites, or clears it with null. */
+    public static void observeSprites(java.util.function.Consumer<String> observer) {
+        spriteObserver = observer;
+    }
 
     /** Whether a value is an Adventure component, relocated or not. */
     static boolean isComponent(Object value) {
@@ -78,7 +85,7 @@ final class AdventureTextLayout {
                          Function<String, String> translations, boolean title, TextLayout.Align align)
             throws ReflectiveOperationException {
         Adventure adventure = Adventure.of(component);
-        List<TextLayout.Segment> segments = segments(adventure, component, translations, title);
+        List<TextLayout.Segment> segments = segments(adventure, component, translations, title, table);
         TextLayout.Result result = TextLayout.layout(table, segments, mode, align);
         boolean origin = mode == TextLayout.Mode.CONTAINER && table.containerOrigin() > 0;
         // Plain centred text stays as it is (today's behaviour); plain aligned text needs its padding.
@@ -86,7 +93,7 @@ final class AdventureTextLayout {
         if (result.customCharacters() == 0 && !origin && (!aligned || unchanged(segments, result))) return component;
         List<String> texts = new ArrayList<>(result.texts());
         String lead = boldLead(table, segments, texts);
-        Object rebuilt = rebuild(adventure, component, texts, new int[]{0}, translations);
+        Object rebuilt = rebuild(adventure, component, texts, new int[]{0}, translations, table);
         if (result.suffix().isEmpty() && lead.isEmpty()) return rebuilt;
         // An unstyled wrapper keeps the padding free of the text's own style: Bedrock widens bold spacers.
         Object wrapper = adventure.text("");
@@ -152,9 +159,9 @@ final class AdventureTextLayout {
                                 Function<String, String> translations, boolean title, int linesPerUnit,
                                 boolean shadows, int maxLayers) throws ReflectiveOperationException {
         Adventure adventure = Adventure.of(component);
-        List<TextLayout.Segment> segments = new ArrayList<>(segments(adventure, component, translations, title));
+        List<TextLayout.Segment> segments = new ArrayList<>(segments(adventure, component, translations, title, table));
         List<Object> styles = new ArrayList<>();
-        effectiveStyles(adventure, component, null, styles, translations);
+        effectiveStyles(adventure, component, null, styles, translations, table);
         if (shadows) {
             for (int index = 0; index < segments.size(); index++) {
                 segments.set(index, segments.get(index).withShadowless(adventure.shadowless(styles.get(index))));
@@ -183,17 +190,17 @@ final class AdventureTextLayout {
     static Object plainTitle(TextLayoutTable table, Object component, Function<String, String> translations)
             throws ReflectiveOperationException {
         Adventure adventure = Adventure.of(component);
-        List<TextLayout.Segment> segments = segments(adventure, component, translations, true);
+        List<TextLayout.Segment> segments = segments(adventure, component, translations, true, table);
         TextLayout.Result result = TextLayout.layout(table, segments, TextLayout.Mode.CONTAINER);
         if (result.customCharacters() > 0 || result.approximations() > 0) return null;
         List<String> texts = new ArrayList<>();
         for (TextLayout.Segment segment : segments) texts.add(segment.text() == null ? "" : segment.text());
-        return rebuild(adventure, component, texts, new int[]{0}, translations);
+        return rebuild(adventure, component, texts, new int[]{0}, translations, table);
     }
 
     /** The title's text runs with their fonts (no translations), for analysis. */
     static List<TextLayout.Segment> titleSegments(Object component) throws ReflectiveOperationException {
-        return segments(Adventure.of(component), component, null, true);
+        return segments(Adventure.of(component), component, null, true, null);
     }
 
     /** {@code text} followed by the component (an unstyled parent, so the component keeps its style). */
@@ -209,12 +216,12 @@ final class AdventureTextLayout {
 
     /** Pre-order like {@link #collect}: each segment's style with everything it inherits. */
     private static void effectiveStyles(Adventure adventure, Object component, Object inherited, List<Object> styles,
-                                        Function<String, String> translations) throws ReflectiveOperationException {
+                                        Function<String, String> translations, TextLayoutTable table) throws ReflectiveOperationException {
         Object style = adventure.inherit(adventure.style.invoke(component), inherited);
         styles.add(style);
         if (!adventure.isText(component) && !adventure.isTransparent(component)
-                && adventure.translated(component, translations) == null) return;
-        for (Object child : adventure.children(component)) effectiveStyles(adventure, child, style, styles, translations);
+                && adventure.translated(component, translations) == null && !spriteGlyph(adventure, component, table)) return;
+        for (Object child : adventure.children(component)) effectiveStyles(adventure, child, style, styles, translations, table);
     }
 
     /** Glyph substitution only (touch layouts). */
@@ -224,9 +231,9 @@ final class AdventureTextLayout {
 
     static Object substitute(TextLayoutTable table, Object component, boolean title) throws ReflectiveOperationException {
         Adventure adventure = Adventure.of(component);
-        TextLayout.Result result = TextLayout.substitute(table, segments(adventure, component, null, title));
+        TextLayout.Result result = TextLayout.substitute(table, segments(adventure, component, null, title, table));
         if (result.customCharacters() == 0) return component;
-        return rebuild(adventure, component, result.texts(), new int[]{0}, null);
+        return rebuild(adventure, component, result.texts(), new int[]{0}, null, table);
     }
 
     /** Lays out plain default-font text, such as the signed content of a player chat message. */
@@ -242,44 +249,62 @@ final class AdventureTextLayout {
         return adventure.append(adventure.text(origin), title);
     }
 
+    /** Segments without sprite glyphs (no table); kept for analysis callers. */
     private static List<TextLayout.Segment> segments(Adventure adventure, Object component,
                                                      Function<String, String> translations, boolean title)
             throws ReflectiveOperationException {
+        return segments(adventure, component, translations, title, null);
+    }
+
+    private static List<TextLayout.Segment> segments(Adventure adventure, Object component,
+                                                     Function<String, String> translations, boolean title, TextLayoutTable table)
+            throws ReflectiveOperationException {
         List<TextLayout.Segment> segments = new ArrayList<>();
         // A title's text is uncoloured (shaded) until a component sets a colour.
-        collect(adventure, component, null, false, !title, segments, translations);
+        collect(adventure, component, null, false, !title, segments, translations, table);
         return segments;
     }
 
     /** Pre-order: a text component's content precedes its children; other components are opaque. */
     private static void collect(Adventure adventure, Object component, String inheritedFont, boolean inheritedBold,
                                 boolean inheritedColour, List<TextLayout.Segment> segments,
-                                Function<String, String> translations) throws ReflectiveOperationException {
+                                Function<String, String> translations, TextLayoutTable table) throws ReflectiveOperationException {
         String font = adventure.font(component, inheritedFont);
         boolean bold = adventure.bold(component, inheritedBold);
         boolean coloured = inheritedColour || adventure.coloured(component);
         String translated = adventure.translated(component, translations);
         boolean transparent = adventure.isTransparent(component);
-        if (!adventure.isText(component) && !transparent && translated == null) {
+        String[] sprite = adventure.sprite(component);
+        String spriteFont = sprite == null ? null : SpriteFonts.font(sprite[0], sprite[1]);
+        if (sprite != null && spriteObserver != null) {
+            try {
+                spriteObserver.accept(SpriteFonts.key(sprite[0], sprite[1]));
+            } catch (Exception ignored) {
+                // An observer must not affect rendering.
+            }
+        }
+        boolean glyph = spriteFont != null && table != null && table.lookup(spriteFont, SpriteFonts.GLYPH) != null;
+        if (!adventure.isText(component) && !transparent && translated == null && !glyph) {
             segments.add(new TextLayout.Segment(null, font, bold, !coloured));
             return;
         }
-        segments.add(new TextLayout.Segment(translated != null ? translated : transparent ? "" : adventure.content(component), font, bold,
+        segments.add(new TextLayout.Segment(glyph ? "\uFFFC" : translated != null ? translated : transparent ? "" : adventure.content(component), glyph ? spriteFont : font, bold,
                 !coloured));
         for (Object child : adventure.children(component)) {
-            collect(adventure, child, font, bold, coloured, segments, translations);
+            collect(adventure, child, font, bold, coloured, segments, translations, table);
         }
     }
 
     private static Object rebuild(Adventure adventure, Object component, List<String> texts, int[] cursor,
-                                  Function<String, String> translations) throws ReflectiveOperationException {
+                                  Function<String, String> translations, TextLayoutTable table) throws ReflectiveOperationException {
         String replacement = texts.get(cursor[0]++);
         boolean translated = adventure.translated(component, translations) != null;
         boolean transparent = adventure.isTransparent(component);
-        if (!adventure.isText(component) && !transparent && !translated) {
+        boolean glyph = spriteGlyph(adventure, component, table);
+        if (!adventure.isText(component) && !transparent && !translated && !glyph) {
             return replacement.isEmpty() ? component : adventure.append(adventure.text(replacement), component);
         }
-        Object rebuilt = translated || transparent && !replacement.isEmpty() ? adventure.styled(adventure.text(replacement), component)
+        Object rebuilt = translated || glyph || transparent && !replacement.isEmpty() ? adventure.styled(adventure.text(replacement), component)
                 : transparent ? component
                 : replacement.equals(adventure.content(component)) ? component
                 : adventure.withContent(component, replacement);
@@ -288,19 +313,29 @@ final class AdventureTextLayout {
         List<Object> replaced = new ArrayList<>(children.size());
         boolean changed = false;
         for (Object child : children) {
-            Object next = rebuild(adventure, child, texts, cursor, translations);
+            Object next = rebuild(adventure, child, texts, cursor, translations, table);
             changed |= next != child;
             replaced.add(next);
         }
         if (transparent && changed && rebuilt == component) rebuilt = adventure.styled(adventure.text(replacement), component);
-        return changed || translated || transparent && rebuilt != component
+        return changed || translated || glyph || transparent && rebuilt != component
                 ? adventure.withChildren(rebuilt, replaced) : rebuilt;
+    }
+
+    private static boolean spriteGlyph(Adventure adventure, Object component, TextLayoutTable table)
+            throws ReflectiveOperationException {
+        if (table == null) return false;
+        String[] sprite = adventure.sprite(component);
+        if (sprite == null) return false;
+        String font = SpriteFonts.font(sprite[0], sprite[1]);
+        return font != null && table.lookup(font, SpriteFonts.GLYPH) != null;
     }
 
     /** Adventure access through the (possibly relocated) runtime classes of a component. */
     record Adventure(Class<?> component, Class<?> textComponent, Class<?> scoreComponent, Class<?> nbtComponent, Method children, Method withChildren,
                      Method style, Method font, Method keyString, Method content, Method withContent,
-                     Method text, Method append, Method decoration, Object boldDecoration, Method color) {
+                     Method text, Method append, Method decoration, Object boldDecoration, Method color,
+                     Class<?> objectComponent, Class<?> spriteContents, Method objectContents, Method atlas, Method sprite) {
         static Adventure of(Object sample) throws ReflectiveOperationException {
             Adventure cached = ADVENTURE.get(sample.getClass());
             if (cached != null) return cached;
@@ -318,18 +353,41 @@ final class AdventureTextLayout {
             for (Object constant : decorations.getEnumConstants()) {
                 if (((Enum<?>) constant).name().equals("BOLD")) bold = constant;
             }
+            Class<?> objectComponent = optionalClass(base + ".text.ObjectComponent", loader);
+            Class<?> spriteContents = optionalClass(base + ".text.object.SpriteObjectContents", loader);
+            Method objectContents = null, atlas = null, sprite = null;
+            if (objectComponent != null && spriteContents != null) {
+                try {
+                    objectContents = objectComponent.getMethod("contents");
+                    atlas = spriteContents.getMethod("atlas");
+                    sprite = spriteContents.getMethod("sprite");
+                } catch (NoSuchMethodException ignored) {
+                    objectContents = null;
+                    atlas = null;
+                    sprite = null;
+                }
+            }
             Adventure adventure = new Adventure(component, textComponent,
                     optionalClass(base + ".text.ScoreComponent", loader), optionalClass(base + ".text.NBTComponent", loader),
                     component.getMethod("children"), component.getMethod("children", List.class),
                     component.getMethod("style"), style.getMethod("font"), key.getMethod("asString"),
                     textComponent.getMethod("content"), textComponent.getMethod("content", String.class),
                     component.getMethod("text", String.class), component.getMethod("append", component),
-                    style.getMethod("decoration", decorations), bold, style.getMethod("color"));
+                    style.getMethod("decoration", decorations), bold, style.getMethod("color"),
+                    objectComponent, spriteContents, objectContents, atlas, sprite);
             ADVENTURE.put(sample.getClass(), adventure);
             return adventure;
         }
 
         boolean isText(Object value) { return textComponent.isInstance(value); }
+
+        String[] sprite(Object value) throws ReflectiveOperationException {
+            if (objectContents == null || !objectComponent.isInstance(value)) return null;
+            Object contents = objectContents.invoke(value);
+            if (!spriteContents.isInstance(contents)) return null;
+            return new String[]{(String) keyString.invoke(atlas.invoke(contents)),
+                    (String) keyString.invoke(sprite.invoke(contents))};
+        }
 
         boolean isTransparent(Object value) {
             return scoreComponent != null && scoreComponent.isInstance(value)

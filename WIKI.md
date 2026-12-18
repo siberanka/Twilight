@@ -271,6 +271,7 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 | `java-text-surfaces` | `true` | Apply the layout to chat, dialogs, action bar, titles, boss bars, scoreboards, names and text displays |
 | `java-item-text` | `false` | Show pack images in item names and lore; requires `java-text-layout` and a restart |
 | `java-tab-names` | `false` | Show Java tab list names in Bedrock's player list; requires `java-text-layout` and a restart |
+| `java-chat-sprites` | `false` | Show Java chat block and item sprites inline; requires `java-text-layout` and a restart on Paper with Geyser-Spigot |
 | `java-glyph-tint` | `true` | Darkened image copies for container titles without a colour, as Java draws them |
 | `java-text-layers` | `true` | Text and images drawn back over earlier ones get one label per layer (chest titles, action bar, boss bars) |
 | `nametag-background` | `auto` | Bedrock's name tag box: `auto` (hidden when CustomNameplates' name tags are on), `hidden`, `bedrock` |
@@ -302,6 +303,14 @@ The setting is opt-in because it is new. Survival inventory, hotbar, tooltips an
 On Paper backends with Geyser-Spigot, enable `ui.java-tab-names` and `ui.java-text-layout`, then restart. On twilight-proxy (Velocity or BungeeCord), enable `bedrock.tab-names` and `bedrock.text-layout` in `proxy-config.yml`. The tab name settings default to `false`. When enabled, plugin-set Java tab list names, including ranks, colours and custom-font icons, appear as Bedrock player-list names on the pause screen, including above the player's own entry. Otherwise Geyser ignores them and shows plain usernames.
 
 Changes are resent; a cleared name returns to the username. On failure the list stays as Geyser shows it. The setting is opt-in because Bedrock also suggests player-list names when typing commands, so suggestions show tab names instead of usernames. Bedrock's player list has no header or footer; ping and names built only from scoreboard team prefixes and suffixes without a tab list name are not covered.
+
+#### Chat sprites
+
+On Paper backends with Geyser-Spigot, enable `ui.java-chat-sprites` and `ui.java-text-layout`, then restart. The setting defaults to `false`; when off, no file or extra pack content is created and chat stays as before. Java 26.1+ chat can include block and item objects, for example `{"type":"object","atlas":"minecraft:blocks","sprite":"block/stone"}` in tellraw or plugin messages. Geyser shows a name such as `[block/stone]`.
+
+Twilight remembers up to 1024 used sprites in `plugins/Twilight/chat-sprites.txt` and schedules a pack build about a minute after a new one appears. The next pack draws up to 512 sprites inline at Java size in Bedrock chat and other text surfaces using the text layout. Until that pack is built and the player has it, sprites show as names. Textures come from server resource packs or official vanilla assets downloaded when `generation.download-vanilla-assets` is on (default); animated, non-square and missing textures are skipped and keep their names.
+
+Player head objects (`"object":"player"`) remain text such as `[Notch head]`; chat click and hover events are not shown because Bedrock chat has no clickable text, and `fallback` is not used. Sprites are not learned when Geyser runs on twilight-proxy, where chat is laid out on the proxy.
 
 ### `world`
 
@@ -1713,6 +1722,7 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 | `java-text-surfaces` | `true` | Yerleşimi sohbete, diyaloglara, aksiyon çubuğuna, başlıklara, boss çubuklarına, skor tablolarına, adlara ve yazı görüntülerine uygular |
 | `java-item-text` | `false` | Eşya adlarında ve açıklamalarında paket görsellerini gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
 | `java-tab-names` | `false` | Java sekme listesi adlarını Bedrock oyuncu listesinde gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
+| `java-chat-sprites` | `false` | Java sohbetindeki blok ve eşya sprite'larını satır içinde gösterir; Geyser-Spigot'lu Paper'da `java-text-layout` ve yeniden başlatma gerektirir |
 | `java-glyph-tint` | `true` | Renksiz konteyner başlıkları için Java'nın çizdiği gibi koyulaştırılmış görsel kopyaları |
 | `java-text-layers` | `true` | Öncekilerin üzerine geri çizilen yazı ve görseller katman başına bir etiket alır (sandık başlıkları, aksiyon çubuğu, boss çubukları) |
 | `nametag-background` | `auto` | Bedrock'un ad etiketi kutusu: `auto` (CustomNameplates'in ad etiketleri açıkken gizli), `hidden`, `bedrock` |
@@ -1744,6 +1754,14 @@ Ayar yeni olduğu için isteğe bağlıdır. Survival envanteri, hızlı erişim
 Geyser-Spigot'lu Paper arka uçlarında `ui.java-tab-names` ve `ui.java-text-layout` seçeneklerini açıp yeniden başlatın. twilight-proxy'de (Velocity veya BungeeCord) `proxy-config.yml` içinde `bedrock.tab-names` ve `bedrock.text-layout` seçeneklerini açın. Sekme adı ayarları varsayılan olarak `false` değerindedir. Açıldığında eklentilerin belirlediği, rütbe, renk ve özel font simgeleri içerebilen Java sekme listesi adları, Bedrock'un duraklatma ekranında, oyuncunun kendi kaydının üstünde de oyuncu listesi adı olarak görünür. Aksi hâlde Geyser bunları yok sayar ve düz kullanıcı adlarını gösterir.
 
 Değişiklikler yeniden gönderilir; temizlenen ad kullanıcı adına döner. Hata durumunda liste Geyser'in gösterdiği gibi kalır. Ayar isteğe bağlıdır, çünkü Bedrock komut yazarken oyuncu listesi adlarını da önerir; böylece öneriler kullanıcı adları yerine sekme adlarını gösterir. Bedrock oyuncu listesinde üst veya alt bilgi yoktur; ping ve sekme listesi adı olmadan yalnızca skor tablosu takım önekleri ve soneklerinden oluşan adlar kapsanmaz.
+
+###### Sohbet sprite'ları
+
+Geyser-Spigot'lu Paper arka uçlarında `ui.java-chat-sprites` ve `ui.java-text-layout` seçeneklerini açıp yeniden başlatın. Ayarın varsayılanı `false` değeridir; kapalıyken dosya veya ek paket içeriği oluşmaz ve sohbet eskisi gibi kalır. Java 26.1+ sohbeti, örneğin tellraw veya eklenti mesajlarında `{"type":"object","atlas":"minecraft:blocks","sprite":"block/stone"}` gibi blok ve eşya nesneleri içerebilir. Geyser bunları `[block/stone]` gibi adlarla gösterir.
+
+Twilight kullanılan en fazla 1024 sprite'ı `plugins/Twilight/chat-sprites.txt` dosyasında hatırlar ve yeni bir sprite görüldükten yaklaşık bir dakika sonra paket oluşturmayı planlar. Sonraki paket en fazla 512 sprite'ı Bedrock sohbetinde ve yazı yerleşimini kullanan diğer yazı yüzeylerinde Java boyutunda satır içinde gösterir. Paket oluşturulup oyuncuya ulaşana kadar sprite'lar adlarıyla görünür. Dokular sunucu kaynak paketlerinden veya `generation.download-vanilla-assets` açıkken (varsayılan) indirilen resmî vanilla varlıklarından alınır; animasyonlu, kare olmayan ve eksik dokular atlanır ve adlarıyla görünmeye devam eder.
+
+Oyuncu kafası nesneleri (`"object":"player"`) `[Notch head]` gibi yazı olarak kalır; Bedrock sohbetinde tıklanabilir yazı olmadığından sohbetin tıklama ve üzerine gelme olayları gösterilmez ve `fallback` kullanılmaz. Sohbetin proxy'de yerleştirildiği twilight-proxy üzerinde Geyser çalışırken sprite'lar öğrenilmez.
 
 ##### `world`
 

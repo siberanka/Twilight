@@ -53,6 +53,13 @@ public final class BedrockPackCompiler {
     private Map<String, Map<String, ?>> serverBiomes = Map.of();
     private Set<String> currentBiomes = Set.of();
     private boolean nameplatePlugin;
+    private Set<String> chatSprites = Set.of();
+
+    /** Sets the atlas sprite keys needed by chat object components. */
+    public BedrockPackCompiler withChatSprites(Set<String> keys) {
+        chatSprites = keys == null ? Set.of() : new HashSet<>(keys);
+        return this;
+    }
     private com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield craftEngineYield = com.siberanka.twilight.conflicts.Conflicts.CraftEngineYield.NONE;
 
     /** Leaves overlapping content to CraftEngine's Geyser extension. */
@@ -819,11 +826,11 @@ public final class BedrockPackCompiler {
             sounds = new SoundCompiler(resources, config.vanillaOverride(), vanillaAssets).compile(packFiles);
         } else if (vanillaAssets == null) {
             fonts = new BitmapFontCompiler(resources, null, config.vanillaOverride(), textLayout, config.javaGlyphTint())
-                    .maxCell(maxGlyphCell).compile(packFiles);
+                    .withSprites(chatSprites).maxCell(maxGlyphCell).compile(packFiles);
             sounds = new SoundCompiler(resources, config.vanillaOverride(), null).compile(packFiles);
         } else {
             fonts = new BitmapFontCompiler(resources, vanillaAssets, config.vanillaOverride(), textLayout, config.javaGlyphTint())
-                    .maxCell(maxGlyphCell).compile(packFiles);
+                    .withSprites(chatSprites).maxCell(maxGlyphCell).compile(packFiles);
             sounds = new SoundCompiler(resources, config.vanillaOverride(), vanillaAssets).compile(packFiles);
         }
         problems.addAll(fonts.problems());

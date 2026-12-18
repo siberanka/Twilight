@@ -4,6 +4,17 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.7 - 2026-12-18
+
+### Added
+
+- Opt in to `ui.java-chat-sprites` on Paper with Geyser-Spigot to draw Java 26.1+ chat block and item objects inline at Java size. It defaults to `false`, requires `ui.java-text-layout` and a restart. Twilight remembers up to 1024 sprites and schedules a pack build about a minute after a new sprite appears; up to 512 go into a pack.
+- Until the new pack is built and the player has it, sprites show as names. Textures come from server resource packs or official vanilla assets when `generation.download-vanilla-assets` is enabled (default); animated, non-square and missing textures keep their names.
+
+### Known limits
+
+- Player heads remain text; chat click and hover events are not shown on Bedrock, and `fallback` is unused. Sprites are not learned when Geyser runs on twilight-proxy. With the setting off, no file or extra pack content is created and chat stays unchanged.
+
 ## 1.0.6-pre.6 - 2026-12-18
 
 ### Added
@@ -581,6 +592,17 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.7 - 2026-12-18
+
+##### Eklenenler
+
+- Geyser-Spigot'lu Paper'da `ui.java-chat-sprites` seçeneğini açarak Java 26.1+ sohbetindeki blok ve eşya nesnelerini Java boyutunda satır içinde gösterin. Varsayılanı `false` değeridir; `ui.java-text-layout` ve yeniden başlatma gerektirir. Twilight en fazla 1024 sprite hatırlar ve yeni bir sprite görüldükten yaklaşık bir dakika sonra paket oluşturmayı planlar; bir pakete en fazla 512 sprite girer.
+- Yeni paket oluşturulup oyuncuya ulaşana kadar sprite'lar adlarıyla görünür. Dokular sunucu kaynak paketlerinden veya `generation.download-vanilla-assets` açıkken (varsayılan) resmî vanilla varlıklarından alınır; animasyonlu, kare olmayan ve eksik dokular adlarıyla görünmeye devam eder.
+
+##### Bilinen sınırlar
+
+- Oyuncu kafaları yazı olarak kalır; sohbetin tıklama ve üzerine gelme olayları Bedrock'ta gösterilmez ve `fallback` kullanılmaz. Geyser twilight-proxy'de çalışırken sprite'lar öğrenilmez. Ayar kapalıyken dosya veya ek paket içeriği oluşmaz ve sohbet değişmez.
 
 #### 1.0.6-pre.6 - 2026-12-18
 

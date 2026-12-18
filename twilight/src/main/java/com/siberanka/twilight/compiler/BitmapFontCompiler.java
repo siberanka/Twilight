@@ -9,6 +9,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.siberanka.twilight.source.ResourceIndex;
 import com.siberanka.twilight.text.TextLayoutTable;
+import com.siberanka.twilight.text.SpriteFonts;
 
 import java.awt.AlphaComposite;
 import java.awt.Graphics2D;
@@ -77,6 +78,12 @@ final class BitmapFontCompiler {
     private final Map<String, Integer> nativeFonts = new HashMap<>();
     private final Set<String> mixedNativeFonts = new HashSet<>();
     private int namedGlyphs;
+    private List<String> sprites = List.of();
+
+    BitmapFontCompiler withSprites(java.util.Collection<String> keys) {
+        sprites = keys == null ? List.of() : keys.stream().filter(java.util.Objects::nonNull).sorted().toList();
+        return this;
+    }
 
     BitmapFontCompiler(ResourceIndex resources, VanillaAssetCache vanillaAssets) {
         this(resources, vanillaAssets, false);
@@ -120,7 +127,7 @@ final class BitmapFontCompiler {
     Result compile(Map<String, byte[]> packFiles) throws IOException {
         List<String> definitions = resources.paths().stream().map(BitmapFontCompiler::fontIdentifier)
                 .filter(java.util.Objects::nonNull).sorted().toList();
-        if (definitions.isEmpty()) return new Result(0, 0, 0, 0, 0, 0, null, List.of(), List.of());
+        if (definitions.isEmpty() && sprites.isEmpty()) return new Result(0, 0, 0, 0, 0, 0, null, List.of(), List.of());
 
         Set<String> defaultClosure = new HashSet<>();
         if (definitions.contains("minecraft:default")) {
@@ -136,6 +143,10 @@ final class BitmapFontCompiler {
             Map<Integer, Object> contextual = new LinkedHashMap<>();
             readFont(identifier, new HashSet<>(), new HashSet<>(), contextual);
             mergeNamedFont(identifier, contextual);
+        }
+        if (sprites.size() > 512) notice("chat sprite limit of 512 exceeded", "remaining keys ignored");
+        for (String key : sprites.subList(0, Math.min(512, sprites.size()))) {
+            readSprite(key);
         }
 
         boolean layoutActive = textLayout && !layoutSources.isEmpty();
@@ -178,6 +189,58 @@ final class BitmapFontCompiler {
                 .map(entry -> entry.getValue().format(entry.getKey())).toList();
         return new Result(direct, pages.size(), vanillaFallbackTextures.size(), namedFonts, namedGlyphs,
                 aliases.size(), table, List.copyOf(problems), notices);
+    }
+
+    private void readSprite(String key) {
+        try {
+            int separator = key.indexOf('|');
+            if (separator < 0 || separator != key.lastIndexOf('|')) return;
+            String atlas = key.substring(0, separator);
+            String sprite = key.substring(separator + 1);
+            String font = SpriteFonts.font(atlas, sprite);
+            String normalized = SpriteFonts.key(atlas, sprite);
+            if (font == null || normalized == null) return;
+            String file = normalized.substring(normalized.indexOf('|') + 1) + ".png";
+            String path = texturePath(file);
+            if (!resources.findAll(path + ".mcmeta").isEmpty()) {
+                notice("chat sprite skipped", key);
+                return;
+            }
+            BufferedImage image = null;
+            for (ResourceIndex.Asset asset : resources.findAll(path)) {
+                try {
+                    image = PngImages.read(asset.readBytes());
+                    if (image != null) break;
+                } catch (IOException ignored) {
+                    // A lower-priority pack may contain a usable texture.
+                }
+            }
+            if (image == null && file.startsWith("minecraft:") && vanillaAssets != null) {
+                if (vanillaAssets.readTexture(path + ".mcmeta").isPresent()) {
+                    notice("chat sprite skipped", key);
+                    return;
+                }
+                var bytes = vanillaAssets.readTexture(path);
+                if (bytes.isPresent()) image = PngImages.read(bytes.get());
+            }
+            if (image == null || image.getWidth() != image.getHeight()) {
+                notice("chat sprite skipped", key);
+                return;
+            }
+            JsonObject provider = new JsonObject();
+            provider.addProperty("type", "bitmap");
+            provider.addProperty("file", file);
+            provider.addProperty("ascent", 7);
+            provider.addProperty("height", 8);
+            var chars = new com.google.gson.JsonArray();
+            chars.add("\uFFFC");
+            provider.add("chars", chars);
+            Map<Integer, Object> contextual = new LinkedHashMap<>();
+            readBitmap(font, provider, contextual);
+            mergeNamedFont(font, contextual);
+        } catch (IOException | RuntimeException failure) {
+            notice("chat sprite skipped", key);
+        }
     }
 
     private void readFont(String identifier, Set<String> active, Set<String> closure,
@@ -892,7 +955,7 @@ final class BitmapFontCompiler {
                 boolean usable = variantColumns != null && variantColumns[0] == columns[0]
                         && variantColumns[1] == columns[1] + 1;
                 entries.put(codePoint, new TextLayoutTable.Entry(bedrock, usable ? variant : -1,
-                        columns[0], columns[1], glyph.javaAdvance()));
+                        columns[0], columns[1], font.startsWith("twilight:s/") ? 8 : glyph.javaAdvance()));
             });
             if (!entries.isEmpty()) fonts.put(font, entries);
         });

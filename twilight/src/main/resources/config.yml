@@ -207,6 +207,11 @@ ui:
   # pause-screen player list. Off by default: Bedrock also suggests these names
   # when typing commands. Needs java-text-layout. Takes effect on restart.
   java-tab-names: false
+  # Show Java chat sprites (object components that draw a block or item
+  # texture, Minecraft 26.1+) on Bedrock. The server learns the sprites chat
+  # uses and the next pack build adds them; until then Bedrock shows the
+  # sprite name. Off by default; needs java-text-layout. Takes effect on restart.
+  java-chat-sprites: false
   # Java multiplies bitmap glyph images by the text colour, so a menu title
   # without a colour code (drawn at 0x404040) shows its images darkened. Bedrock
   # never tints resource-pack glyphs: the pack gets darkened copies of the

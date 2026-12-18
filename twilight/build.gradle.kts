@@ -10,7 +10,10 @@ base {
     archivesName = "Twilight"
 }
 
+val adventureObjects by configurations.creating
+
 dependencies {
+    adventureObjects("net.kyori:adventure-api:5.2.0")
     compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
     compileOnly("org.geysermc.geyser:api:2.11.2-SNAPSHOT")
     // Item-display translation is not exposed by Geyser's public API yet.
@@ -92,6 +95,7 @@ tasks.withType<Jar>().configureEach {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("twilight.adventure5", adventureObjects.asPath)
 }
 
 tasks.register<JavaExec>("auditServerSources") {

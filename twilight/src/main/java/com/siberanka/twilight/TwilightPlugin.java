@@ -85,6 +85,7 @@ public final class TwilightPlugin extends JavaPlugin {
     private com.siberanka.twilight.integration.proxy.ProxyPackChannel proxyChannel;
     /** The custom items this server shows in item displays; only they (and model bones) get display models. */
     private com.siberanka.twilight.integration.display.DisplayedItems displayedItems;
+    private com.siberanka.twilight.integration.text.ChatSprites chatSprites;
     private com.siberanka.twilight.integration.heads.PlayerHeads playerHeads;
     private com.siberanka.twilight.integration.heads.PlayerSkins playerSkins;
     private com.siberanka.twilight.integration.menus.MenuAudit menuAudit;
@@ -698,6 +699,14 @@ public final class TwilightPlugin extends JavaPlugin {
             getLogger().warning("This JVM locale can break Geyser custom-item enum parsing. If Geyser rejects definition mappings, "
                     + "restart with -Duser.language=en -Duser.country=US; keep the generated mapping names unchanged.");
         }
+        if (getConfig().getBoolean("ui.java-chat-sprites", false)) {
+            if (!effectiveConfig().javaTextLayout()) {
+                getLogger().warning("ui.java-chat-sprites needs ui.java-text-layout to be enabled.");
+            }
+            chatSprites = com.siberanka.twilight.integration.text.ChatSprites.start(getLogger(),
+                    getDataFolder().toPath().resolve("chat-sprites.txt"));
+            chatSprites.onNew(key -> scheduler.execute(() -> scheduleBuild("a new chat sprite was seen", 1200L)));
+        }
         try {
             displayedItems = com.siberanka.twilight.integration.display.DisplayedItems.start(this,
                     getDataFolder().toPath().resolve("displayed-items.txt"), getConfig().getBoolean("geyser.visible-frame-models", true));
@@ -780,6 +789,7 @@ public final class TwilightPlugin extends JavaPlugin {
         }
         if (proxyChannel != null) proxyChannel.close();
         if (displayedItems != null) displayedItems.close();
+        if (chatSprites != null) chatSprites.close();
         if (playerHeads != null) playerHeads.close();
         if (playerSkins != null) playerSkins.close();
         if (menuAudit != null) menuAudit.close();
@@ -883,6 +893,7 @@ public final class TwilightPlugin extends JavaPlugin {
                 : displayedItems == null ? null : displayedItems.keys().stream()
                         .filter(com.siberanka.twilight.integration.display.DisplayedItems::matters)
                         .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        java.util.Set<String> chatSpriteKeys = chatSprites == null ? java.util.Set.of() : chatSprites.keys();
         var heads = playerHeads;
         java.util.Set<String> headSkins = heads == null || !playerHeadsEnabled() ? java.util.Set.of() : heads.skins();
         java.util.Set<String> headNames = heads == null || !playerHeadsEnabled() ? java.util.Set.of() : heads.names();
@@ -995,7 +1006,7 @@ public final class TwilightPlugin extends JavaPlugin {
                         build = new BedrockPackCompiler(getDataFolder().toPath(), effectiveConfig(), minecraftVersion)
                                 .withCraftEngineYield(conflictAssessment.craftEngine())
                                 .withServerBiomes(world.biomes(), world.current())
-                                .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withDisplayedOwnModels(shownOwn)
+                                .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withChatSprites(chatSpriteKeys).withDisplayedOwnModels(shownOwn)
                                 .withPlayerHeads(headSkins, headNames, getDataFolder().toPath().resolve("cache/skins"), playerHeadsEnabled())
                                 .withPlayerSkins(joinedSkins)
                                 .withExperimentalFeatures(features)
@@ -1022,7 +1033,7 @@ public final class TwilightPlugin extends JavaPlugin {
                         build = new BedrockPackCompiler(getDataFolder().toPath(), effectiveConfig().withStrict(false), minecraftVersion)
                                 .withCraftEngineYield(conflictAssessment.craftEngine())
                                 .withServerBiomes(world.biomes(), world.current())
-                                .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withDisplayedOwnModels(shownOwn)
+                                .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withChatSprites(chatSpriteKeys).withDisplayedOwnModels(shownOwn)
                                 .withPlayerHeads(headSkins, headNames, getDataFolder().toPath().resolve("cache/skins"), playerHeadsEnabled())
                                 .withPlayerSkins(joinedSkins)
                                 .withExperimentalFeatures(features)
