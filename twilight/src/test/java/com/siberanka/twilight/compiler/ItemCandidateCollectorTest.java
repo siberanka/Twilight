@@ -34,6 +34,59 @@ class ItemCandidateCollectorTest {
                         "auto", false, false, 3));
     }
 
+    private void writeStickDefinition() throws Exception {
+        write("assets/minecraft/items/stick.json", """
+                {"model":{"type":"range_dispatch","property":"custom_model_data","entries":[
+                  {"threshold":18001,"model":{"type":"minecraft:model","model":"demo:wands/a"}},
+                  {"threshold":18002,"model":{"type":"minecraft:model","model":"demo:wands/b"}}
+                ],"fallback":{"type":"minecraft:model","model":"minecraft:item/stick"}}}
+                """);
+    }
+
+    @Test void vanillaItemDefinitionsWithCustomModelDataBecomeCandidates() throws Exception {
+        writeStickDefinition();
+        write("assets/minecraft/items/apple.json", "{\"model\":{\"type\":\"minecraft:model\",\"model\":\"minecraft:item/apple\"}}");
+        try (ResourceIndex index = index()) {
+            var collector = new ItemCandidateCollector(index);
+            var candidates = collector.collect(List.of());
+            assertEquals(2, candidates.size());
+            for (var candidate : candidates) {
+                assertEquals("minecraft:stick", candidate.baseItem());
+                assertEquals("minecraft:stick", candidate.mappingModel());
+                assertEquals("pack-definition", candidate.source());
+                assertEquals(1, candidate.predicates().size());
+                assertEquals("custom_model_data", candidate.predicates().get(0).getAsJsonObject().get("property").getAsString());
+            }
+            assertEquals(List.of("demo:wands/a"), candidates.get(0).visualModels());
+            assertEquals(18001, candidates.get(0).predicates().get(0).getAsJsonObject().get("threshold").getAsInt());
+            assertEquals(List.of("demo:wands/b"), candidates.get(1).visualModels());
+            assertEquals(18002, candidates.get(1).predicates().get(0).getAsJsonObject().get("threshold").getAsInt());
+            assertTrue(collector.problems().isEmpty());
+        }
+    }
+
+    @Test void legacyOverridesKeepPriorityOverVanillaDefinitions() throws Exception {
+        writeStickDefinition();
+        write("assets/minecraft/models/item/stick.json", "{\"overrides\":[{\"predicate\":{\"custom_model_data\":7},\"model\":\"demo:item/x\"}]}");
+        try (ResourceIndex index = index()) {
+            var candidates = new ItemCandidateCollector(index).collect(List.of());
+            assertEquals(1, candidates.size());
+            assertEquals("minecraft:stick", candidates.getFirst().baseItem());
+            assertEquals("legacy-pack", candidates.getFirst().source());
+            assertEquals(List.of("demo:item/x"), candidates.getFirst().visualModels());
+        }
+    }
+
+    @Test void unreadableVanillaDefinitionIsANoticeNotAProblem() throws Exception {
+        write("assets/minecraft/items/stick.json", "{\"model\":{\"type\":\"range_dispatch\",\"property\":\"custom_model_data\",\"entries\":\"x\"}}");
+        try (ResourceIndex index = index()) {
+            var collector = new ItemCandidateCollector(index);
+            assertTrue(collector.collect(List.of()).isEmpty());
+            assertTrue(collector.problems().isEmpty());
+            assertTrue(collector.notices().contains("1 vanilla item definitions with custom model data could not be read"));
+        }
+    }
+
     @Test void craftEngineYieldFiltersTheExtensionsItemsFromEverySource() throws Exception {
         write("assets/default/items/topaz.json", "{\"model\":{\"type\":\"model\",\"model\":\"default:item/topaz\"}}");
         write("assets/default/items/other.json", "{\"model\":{\"type\":\"model\",\"model\":\"default:item/other\"}}");

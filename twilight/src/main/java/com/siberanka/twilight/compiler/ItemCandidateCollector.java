@@ -85,8 +85,48 @@ final class ItemCandidateCollector {
                     problems.add(item.baseItem() + " -> " + mappingModel + ": " + message(failure));
             }
         }
+        collectVanillaDefinitions(candidates, definitions);
         notices.addAll(definitions.notices());
         return List.copyOf(candidates.values());
+    }
+
+    /** Finds 1.21.4+ vanilla item definitions in place of model overrides, such as Magic's wands. */
+    private void collectVanillaDefinitions(Map<String, ItemCandidate> candidates, JavaItemDefinitionResolver definitions) {
+        String prefix = "assets/minecraft/items/";
+        int unreadable = 0;
+        for (String path : resources.pathsStartingWith(prefix)) {
+            if (!path.endsWith(".json")) continue;
+            String name = path.substring(prefix.length(), path.length() - ".json".length());
+            if (name.contains("/")) continue;
+            String baseItem = "minecraft:" + name;
+            if (candidates.values().stream().anyMatch(candidate -> candidate.baseItem().equals(baseItem))) continue;
+            String text = null;
+            try {
+                text = resources.find(path).orElseThrow().readUtf8();
+                for (JavaItemDefinitionResolver.Variant variant : definitions.resolve(baseItem)) {
+                    if (variant.visualModels().isEmpty()) continue;
+                    boolean customModelData = false;
+                    for (JsonElement element : variant.predicates()) {
+                        if (!element.isJsonObject()) continue;
+                        JsonObject predicate = element.getAsJsonObject();
+                        if (!predicate.has("property") || !predicate.get("property").isJsonPrimitive()) continue;
+                        String property = predicate.get("property").getAsString();
+                        if (property.equals("custom_model_data") || property.equals("minecraft:custom_model_data")) {
+                            customModelData = true;
+                            break;
+                        }
+                    }
+                    if (!customModelData) continue;
+                    String key = baseItem + '|' + baseItem + '|' + variant.visualModels() + '|' + variant.predicates();
+                    candidates.putIfAbsent(key, new ItemCandidate(baseItem, baseItem, variant.visualModels(),
+                            OptionalInt.empty(), "pack-definition", variant.predicates(), variant.priority(),
+                            expandedWeapons ? definitions.weaponStates(baseItem, baseItem, variant) : List.of()));
+                }
+            } catch (IOException | RuntimeException failure) {
+                if (text != null && text.contains("custom_model_data")) unreadable++;
+            }
+        }
+        if (unreadable > 0) notices.add(unreadable + " vanilla item definitions with custom model data could not be read");
     }
 
     private void collectLegacy(Map<String, ItemCandidate> candidates) throws IOException {

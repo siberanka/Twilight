@@ -193,7 +193,8 @@ final class AdventureTextLayout {
                                         Function<String, String> translations) throws ReflectiveOperationException {
         Object style = adventure.inherit(adventure.style.invoke(component), inherited);
         styles.add(style);
-        if (!adventure.isText(component) && adventure.translated(component, translations) == null) return;
+        if (!adventure.isText(component) && !adventure.isTransparent(component)
+                && adventure.translated(component, translations) == null) return;
         for (Object child : adventure.children(component)) effectiveStyles(adventure, child, style, styles, translations);
     }
 
@@ -239,11 +240,12 @@ final class AdventureTextLayout {
         boolean bold = adventure.bold(component, inheritedBold);
         boolean coloured = inheritedColour || adventure.coloured(component);
         String translated = adventure.translated(component, translations);
-        if (!adventure.isText(component) && translated == null) {
+        boolean transparent = adventure.isTransparent(component);
+        if (!adventure.isText(component) && !transparent && translated == null) {
             segments.add(new TextLayout.Segment(null, font, bold, !coloured));
             return;
         }
-        segments.add(new TextLayout.Segment(translated != null ? translated : adventure.content(component), font, bold,
+        segments.add(new TextLayout.Segment(translated != null ? translated : transparent ? "" : adventure.content(component), font, bold,
                 !coloured));
         for (Object child : adventure.children(component)) {
             collect(adventure, child, font, bold, coloured, segments, translations);
@@ -254,10 +256,12 @@ final class AdventureTextLayout {
                                   Function<String, String> translations) throws ReflectiveOperationException {
         String replacement = texts.get(cursor[0]++);
         boolean translated = adventure.translated(component, translations) != null;
-        if (!adventure.isText(component) && !translated) {
+        boolean transparent = adventure.isTransparent(component);
+        if (!adventure.isText(component) && !transparent && !translated) {
             return replacement.isEmpty() ? component : adventure.append(adventure.text(replacement), component);
         }
-        Object rebuilt = translated ? adventure.styled(adventure.text(replacement), component)
+        Object rebuilt = translated || transparent && !replacement.isEmpty() ? adventure.styled(adventure.text(replacement), component)
+                : transparent ? component
                 : replacement.equals(adventure.content(component)) ? component
                 : adventure.withContent(component, replacement);
         List<?> children = adventure.children(component);
@@ -269,11 +273,13 @@ final class AdventureTextLayout {
             changed |= next != child;
             replaced.add(next);
         }
-        return changed || translated ? adventure.withChildren(rebuilt, replaced) : rebuilt;
+        if (transparent && changed && rebuilt == component) rebuilt = adventure.styled(adventure.text(replacement), component);
+        return changed || translated || transparent && rebuilt != component
+                ? adventure.withChildren(rebuilt, replaced) : rebuilt;
     }
 
     /** Adventure access through the (possibly relocated) runtime classes of a component. */
-    record Adventure(Class<?> component, Class<?> textComponent, Method children, Method withChildren,
+    record Adventure(Class<?> component, Class<?> textComponent, Class<?> scoreComponent, Class<?> nbtComponent, Method children, Method withChildren,
                      Method style, Method font, Method keyString, Method content, Method withContent,
                      Method text, Method append, Method decoration, Object boldDecoration, Method color) {
         static Adventure of(Object sample) throws ReflectiveOperationException {
@@ -294,6 +300,7 @@ final class AdventureTextLayout {
                 if (((Enum<?>) constant).name().equals("BOLD")) bold = constant;
             }
             Adventure adventure = new Adventure(component, textComponent,
+                    optionalClass(base + ".text.ScoreComponent", loader), optionalClass(base + ".text.NBTComponent", loader),
                     component.getMethod("children"), component.getMethod("children", List.class),
                     component.getMethod("style"), style.getMethod("font"), key.getMethod("asString"),
                     textComponent.getMethod("content"), textComponent.getMethod("content", String.class),
@@ -304,6 +311,19 @@ final class AdventureTextLayout {
         }
 
         boolean isText(Object value) { return textComponent.isInstance(value); }
+
+        boolean isTransparent(Object value) {
+            return scoreComponent != null && scoreComponent.isInstance(value)
+                    || nbtComponent != null && nbtComponent.isInstance(value);
+        }
+
+        private static Class<?> optionalClass(String name, ClassLoader loader) {
+            try {
+                return Class.forName(name, false, loader);
+            } catch (ClassNotFoundException ignored) {
+                return null;
+            }
+        }
 
         /** The pack string of an argument-free translatable component, or null. */
         String translated(Object value, Function<String, String> translations) throws ReflectiveOperationException {

@@ -1016,6 +1016,23 @@ Sample (a backend with GeyserModelEngine installed and another tool's mapping fi
 
 With `model-bones: other` the start log says `Conflict resolved: GeyserModelEngine renders ModelEngine/BetterModel models on Bedrock (integrations.conflicts.model-bones: other): Twilight's item-display bridge leaves their bones to it ...` and the diagnose layer line reads `[off] model bones (ModelEngine, BetterModel) - GeyserModelEngine renders them`; with `foreign-mappings: retire` it logs `Moved custom_mappings/geyser_mappings.json -> retired/<time>/custom_mappings/geyser_mappings.json: another tool's mapping file that overlapped Twilight's mappings.`
 
+### HUD plugins
+
+Tested at the same time on Paper 26.3 with Geyser 2.12.2: CustomNameplates, TAB,
+AuraSkills, Magic and BetterHud, with their default configurations and with edited ones (longer text, another
+background, another boss bar colour, Magic's GUI moved to the boss bar), through `/nameplates reload`,
+`/tab reload`, `/skills reload` and server restarts. Notes for these plugins:
+- Magic sends its wand GUI only to players it knows have its pack. When `server.properties` or another plugin sends
+  the pack, set `assume_resource_pack_downloaded: true` in Magic's `config.yml`.
+- After `/magic load`, boss bars that are added later do not show for Bedrock players, also without Twilight
+  (Magic and Geyser behaviour). Set Magic's GUI in its configuration before the server starts.
+- BetterHud does not send its HUD to Bedrock players by default (`disable-to-bedrock-player: true`); with that
+  default it works for Java players and does not disturb Bedrock players. Its HUD uses code points and a line length
+  Bedrock's boss bar cannot show, so Twilight does not draw it on Bedrock yet.
+
+`-Dtwilight.textDump=<file>` on the server's Java command line records the text packets Twilight lays out (before
+and after) for a support report; remove it afterwards.
+
 ## Pack hosting
 
 Geyser normally sends a pack inside the game connection, in small chunks, which takes a while for
@@ -2401,6 +2418,23 @@ proxy'ye gönderdiği kemik bağlantılarını ve proxy'nin etkileşim desteği 
 Örnek (GeyserModelEngine kurulu ve başka bir aracın eşleme dosyası olan bir arka uç; Leaf 1.21.11, Geyser 2.12): günlük satırları aynıdır (yukarıdaki İngilizce örneğe bakın; ileti metinleri İngilizcedir). Çakışma yönetimi satırı `craftengine-extension=<ayar>` değerini de gösterir.
 
 `model-bones: other` ile başlangıç günlüğü `Conflict resolved: GeyserModelEngine renders ModelEngine/BetterModel models on Bedrock (integrations.conflicts.model-bones: other): Twilight's item-display bridge leaves their bones to it ...` der ve tanılama katman satırı `[off] model bones (ModelEngine, BetterModel) - GeyserModelEngine renders them` olur; `foreign-mappings: retire` ile `Moved custom_mappings/geyser_mappings.json -> retired/<zaman>/custom_mappings/geyser_mappings.json: another tool's mapping file that overlapped Twilight's mappings.` yazar.
+
+##### HUD eklentileri
+
+Paper 26.3 ve Geyser 2.12.2 üzerinde aynı anda test edildi: CustomNameplates,
+TAB, AuraSkills, Magic ve BetterHud; varsayılan ve düzenlenmiş yapılandırmalarla (daha uzun yazı, başka arka plan,
+başka boss çubuğu rengi, Magic arayüzünün boss çubuğuna taşınması), `/nameplates reload`, `/tab reload`,
+`/skills reload` ve sunucu yeniden başlatmalarıyla. Bu eklentiler için notlar:
+- Magic asa arayüzünü yalnızca paketine sahip olduğunu bildiği oyunculara gönderir. Paketi `server.properties` ya da
+  başka bir eklenti gönderiyorsa Magic'in `config.yml` dosyasında `assume_resource_pack_downloaded: true` ayarlayın.
+- `/magic load` sonrasında eklenen boss çubukları Bedrock oyuncularına görünmez; bu Twilight olmadan da olur (Magic
+  ve Geyser davranışı). Magic arayüzünü sunucu başlamadan önce yapılandırmada ayarlayın.
+- BetterHud varsayılan olarak HUD'unu Bedrock oyuncularına göndermez (`disable-to-bedrock-player: true`); bu
+  varsayılanla Java oyuncuları için çalışır ve Bedrock oyuncularını bozmaz. HUD'u Bedrock boss çubuğunun
+  gösteremediği kod noktaları ve satır uzunluğu kullandığı için Twilight onu henüz Bedrock'ta çizmez.
+
+Sunucunun Java komut satırındaki `-Dtwilight.textDump=<dosya>`, destek bildirimi için Twilight'ın yerleştirdiği yazı
+paketlerini (önce ve sonra) kaydeder; sonra kaldırın.
 
 #### Paket sunucusu
 

@@ -18,10 +18,10 @@ class TextSurfaceLayoutTest {
     void layerCountsRoundTripAndOldPacksDefaultToFour() {
         TextLayoutTable table = TABLE.withLayers(java.util.Set.of(TextLayoutTable.ACTIONBAR_LAYERS, TextLayoutTable.BOSS_LAYERS));
         var json = table.toJson();
-        assertEquals(6, json.getAsJsonObject("layer_counts").get(TextLayoutTable.ACTIONBAR_LAYERS).getAsInt());
+        assertEquals(8, json.getAsJsonObject("layer_counts").get(TextLayoutTable.ACTIONBAR_LAYERS).getAsInt());
         assertFalse(json.getAsJsonObject("layer_counts").has(TextLayoutTable.BOSS_LAYERS));
         TextLayoutTable read = TextLayoutTable.fromJson(json);
-        assertEquals(6, read.layerCount(TextLayoutTable.ACTIONBAR_LAYERS));
+        assertEquals(8, read.layerCount(TextLayoutTable.ACTIONBAR_LAYERS));
         assertEquals(4, read.layerCount(TextLayoutTable.BOSS_LAYERS));
         json.remove("layer_counts");
         assertEquals(4, TextLayoutTable.fromJson(json).layerCount(TextLayoutTable.ACTIONBAR_LAYERS));

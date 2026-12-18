@@ -65,6 +65,8 @@ final class BitmapFontCompiler {
     // Content Java itself rejects: Bedrock already matches Java, so it is reported without failing a build.
     private final Map<String, ProblemBucket> noticeGroups = new LinkedHashMap<>();
     private final Map<Integer, Glyph> glyphs = new LinkedHashMap<>();
+    // Java advances of characters drawn from Java's font sheets that the pack itself ships (legacy unicode pages).
+    private final Map<Integer, Float> sheetTextAdvances = new HashMap<>();
     private final Map<String, Map<Integer, Object>> layoutSources = new TreeMap<>();
     private final List<AliasRequest> aliasRequests = new ArrayList<>();
     private final Set<String> nonBmpGlyphs = new HashSet<>();
@@ -160,7 +162,9 @@ final class BitmapFontCompiler {
         TextLayoutTable table = null;
         if (layoutActive) {
             packFiles.put("font/glyph_%02X.png".formatted(spacerPage), TextureSet.png(spacerPage()));
-            table = layoutTable(wide, shades, ink, spacerPage << 8, vanillaTextAdvances());
+            Map<Integer, Float> textAdvances = new TreeMap<>(sheetTextAdvances);
+            textAdvances.putAll(vanillaTextAdvances());
+            table = layoutTable(wide, shades, ink, spacerPage << 8, textAdvances);
             packFiles.put(TextLayoutTable.PATH, table.toJson().toString().getBytes(StandardCharsets.UTF_8));
         }
         List<String> problems = new ArrayList<>(problemGroups.entrySet().stream()
@@ -321,6 +325,9 @@ final class BitmapFontCompiler {
                 Integer previous = nativeFonts.putIfAbsent(font, shift);
                 if (previous != null && previous != shift) mixedNativeFonts.add(font);
             }
+            if (textLayout && integer(provider, "height", 8) == vanillaHeight) {
+                collectSheetTextAdvances(textureIdentifier, chars, vanillaHeight);
+            }
             return;
         }
         String texturePath = texturePath(textureIdentifier);
@@ -465,6 +472,47 @@ final class BitmapFontCompiler {
         }
     }
 
+    private void collectSheetTextAdvances(String textureIdentifier, JsonElement chars, int height) {
+        try {
+            String path = texturePath(textureIdentifier);
+            BufferedImage image = null;
+            for (ResourceIndex.Asset asset : resources.findAll(path)) {
+                try {
+                    image = PngImages.read(asset.readBytes());
+                    if (image != null) break;
+                } catch (IOException | RuntimeException ignored) {
+                    // Another asset or the vanilla cache may still contain the sheet.
+                }
+            }
+            if (image == null && textureIdentifier.startsWith("minecraft:") && vanillaAssets != null) {
+                var bytes = vanillaAssets.readTexture(path);
+                if (bytes.isPresent()) image = PngImages.read(bytes.get());
+            }
+            if (image == null) return;
+            List<String> rows = new ArrayList<>();
+            chars.getAsJsonArray().forEach(row -> rows.add(row.getAsString()));
+            if (rows.isEmpty()) return;
+            int columns = gridColumns(rows);
+            if (columns < 1) return;
+            int cellWidth = Math.floorDiv(image.getWidth(), columns);
+            int cellHeight = Math.floorDiv(image.getHeight(), rows.size());
+            if (cellWidth < 1 || cellHeight < 1) return;
+            float scale = height / (float) cellHeight;
+            for (int row = 0; row < rows.size() && row < image.getHeight() / cellHeight; row++) {
+                int[] codePoints = rows.get(row).codePoints().toArray();
+                for (int column = 0; column < codePoints.length && column < columns
+                        && column < image.getWidth() / cellWidth; column++) {
+                    int codePoint = codePoints[column];
+                    if (codePoint == 0) continue;
+                    int actual = actualWidth(image, column * cellWidth, row * cellHeight, cellWidth, cellHeight);
+                    sheetTextAdvances.putIfAbsent(codePoint, (float) javaAdvance(actual, scale));
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Unavailable sheet metrics remain unknown.
+        }
+    }
+
     private static int maximumAlpha(BufferedImage image, int x, int y, int width, int height) {
         int maximum = 0;
         for (int row = 0; row < height; row++) for (int column = 0; column < width; column++) {
@@ -572,6 +620,7 @@ final class BitmapFontCompiler {
         Map<Integer, Integer> allocated = new HashMap<>();
         if (aliasRequests.isEmpty()) return allocated;
         Map<GlyphKey, Integer> shared = new HashMap<>();
+        List<Integer> placed = new ArrayList<>();
         Set<Integer> reserved = new HashSet<>(Set.of(spacerPage));
         List<AliasRequest> ordered = new ArrayList<>(aliasRequests);
         ordered.sort(Comparator.comparingInt((AliasRequest request) -> -request.glyph().cellSize())
@@ -599,11 +648,60 @@ final class BitmapFontCompiler {
             }
             int codePoint = page << 8 | slot++;
             glyphs.put(codePoint, request.glyph().withCodePoint(codePoint));
+            placed.add(codePoint);
             allocated.put(codePoint, request.codePoint());
             shared.put(key, codePoint);
             request.bedrock = codePoint;
         }
-        if (overflow > 0) problem("glyph aliases exceed Bedrock's private-use pages", overflow + " glyphs");
+        if (overflow > 0) {
+            placed.forEach(glyphs::remove);
+            aliasRequests.forEach(request -> request.bedrock = -1);
+            allocated = new HashMap<>();
+            shared.clear();
+            reserved = new HashSet<>(Set.of(spacerPage));
+            Map<String, List<AliasRequest>> fonts = new TreeMap<>();
+            for (AliasRequest request : ordered) {
+                fonts.computeIfAbsent(request.font(), ignored -> new ArrayList<>()).add(request);
+            }
+            Map<String, Set<GlyphKey>> keys = new HashMap<>();
+            fonts.forEach((font, requests) -> {
+                Set<GlyphKey> distinct = new HashSet<>();
+                requests.forEach(request -> distinct.add(GlyphKey.of(request.glyph())));
+                keys.put(font, distinct);
+            });
+            List<String> fontOrder = new ArrayList<>(fonts.keySet());
+            fontOrder.sort(Comparator.comparingInt((String font) -> keys.get(font).size()).thenComparing(font -> font));
+            page = -1;
+            slot = 256;
+            for (String font : fontOrder) {
+                Set<GlyphKey> distinct = keys.get(font);
+                long needed = distinct.stream().filter(key -> !shared.containsKey(key)).count();
+                int capacity = (page < 0 ? 0 : 256 - slot) + 256 * countFreePages(reserved);
+                if (needed > capacity) {
+                    notice("named fonts too large for Bedrock's private-use pages use Bedrock's own font",
+                            font + " (" + distinct.size() + " glyphs)");
+                    continue;
+                }
+                for (AliasRequest request : fonts.get(font)) {
+                    GlyphKey key = GlyphKey.of(request.glyph());
+                    Integer existing = shared.get(key);
+                    if (existing != null) {
+                        request.bedrock = existing;
+                        continue;
+                    }
+                    if (slot > 255) {
+                        page = freePage(reserved);
+                        reserved.add(page);
+                        slot = 0;
+                    }
+                    int codePoint = page << 8 | slot++;
+                    glyphs.put(codePoint, request.glyph().withCodePoint(codePoint));
+                    allocated.put(codePoint, request.codePoint());
+                    shared.put(key, codePoint);
+                    request.bedrock = codePoint;
+                }
+            }
+        }
         return allocated;
     }
 
@@ -713,6 +811,16 @@ final class BitmapFontCompiler {
             if (!used.contains(page) && !reserved.contains(page)) return page;
         }
         return -1;
+    }
+
+    private int countFreePages(Set<Integer> reserved) {
+        Set<Integer> used = new HashSet<>();
+        glyphs.keySet().forEach(codePoint -> used.add(codePoint >>> 8));
+        int count = 0;
+        for (int page = LAST_ALIAS_PAGE; page >= FIRST_ALIAS_PAGE; page--) {
+            if (!used.contains(page) && !reserved.contains(page)) count++;
+        }
+        return count;
     }
 
     /**

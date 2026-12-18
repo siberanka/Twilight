@@ -137,6 +137,24 @@ class AdventureTextLayoutTest {
     }
 
     @Test
+    void scoreComponentChildrenAreLaidOutLikeText() throws Exception {
+        TextLayoutTable table = new TextLayoutTable(Map.of("demo:hud",
+                Map.of(0xB04B, new TextLayoutTable.Entry(0xF600, -1, 0, 8, 9))), 0xF800, 32);
+        Component title = Component.score("nameplates", "actionbar")
+                .append(Component.text("\uB04B").font(Key.key("demo", "hud")));
+        Component laidOut = (Component) AdventureTextLayout.layout(table, title, TextLayout.Mode.CENTERED);
+        assertTrue(text(laidOut).contains("\uF600"));
+        assertFalse(text(laidOut).contains("\uB04B"));
+        assertFalse(laidOut instanceof net.kyori.adventure.text.ScoreComponent);
+    }
+
+    @Test
+    void scoreComponentWithoutCustomGlyphsStaysUnchanged() throws Exception {
+        Component title = Component.score("nameplates", "actionbar").append(Component.text("abc"));
+        assertSame(title, AdventureTextLayout.layout(TABLE, title, TextLayout.Mode.CENTERED));
+    }
+
+    @Test
     void precedesUnmeasurableComponentsWithOriginSpacers() throws Exception {
         TranslatableComponent chest = Component.translatable("container.chest");
         Component laidOut = (Component) AdventureTextLayout.layoutTitle(TABLE, chest);

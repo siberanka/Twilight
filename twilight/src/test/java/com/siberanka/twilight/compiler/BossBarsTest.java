@@ -31,6 +31,8 @@ class BossBarsTest {
         sprite("notched_6_progress", 0xFF202020);
         try (ResourceIndex index = index()) {
             assertEquals(Set.of("pink"), BossBars.hidden(index));
+            assertEquals(Set.of("blue", "red", "green", "yellow", "purple", "white"), BossBars.visible(index),
+                    "with the vanilla client every colour Java draws gets its sprites");
             Set<String> styled = BossBars.styled(index);
             assertEquals(Set.of("red"), styled, "a pack that redraws only the progress sprite styles the colour");
             Map<String, byte[]> files = new HashMap<>();

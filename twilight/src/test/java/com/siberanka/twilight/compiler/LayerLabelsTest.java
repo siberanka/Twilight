@@ -16,19 +16,80 @@ class LayerLabelsTest {
         JsonObject hud = JavaHudUi.hudScreen();
         JsonArray action = hud.getAsJsonObject("hud_actionbar_text").getAsJsonArray("modifications")
                 .get(1).getAsJsonObject().getAsJsonArray("value");
-        assertEquals(6, action.size());
-        for (int layer = 1; layer <= 5; layer++) {
-            JsonObject label = action.get(5 - layer).getAsJsonObject().getAsJsonObject("twilight_actionbar_layer_" + layer);
+        assertEquals(8, action.size());
+        for (int layer = 1; layer <= 7; layer++) {
+            JsonObject label = action.get(7 - layer).getAsJsonObject().getAsJsonObject("twilight_actionbar_layer_" + layer);
             assertNotNull(label);
             assertTrue(label.getAsJsonArray("bindings").toString().contains("%." + (layer * 768) + "s"));
         }
-        assertNotNull(action.get(5).getAsJsonObject().getAsJsonObject("actionbar_message"));
+        assertNotNull(action.get(7).getAsJsonObject().getAsJsonObject("actionbar_message"));
         JsonArray boss = hud.getAsJsonObject("boss_name_panel").getAsJsonArray("modifications")
                 .get(1).getAsJsonObject().getAsJsonArray("value");
         for (int layer = 1; layer <= 3; layer++) {
             assertNotNull(boss.get(3 - layer).getAsJsonObject().getAsJsonObject("twilight_boss_name_layer_" + layer));
         }
-        assertEquals(5, boss.size());
+        assertEquals(5 + (LayerEncoding.BOSS_PROFILES.size() - 1) * 4, boss.size());
+    }
+    @Test
+    void bossProfileLabelsCutWithTheirOwnSizes() {
+        JsonArray boss = JavaHudUi.hudScreen().getAsJsonObject("boss_name_panel").getAsJsonArray("modifications")
+                .get(1).getAsJsonObject().getAsJsonArray("value");
+        String profile = LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED + LayerEncoding.profileMark(1);
+        for (int layer = 0; layer <= 3; layer++) {
+            JsonObject label = boss.get(8 - layer).getAsJsonObject()
+                    .getAsJsonObject("twilight_boss_name_p1_layer_" + layer);
+            assertNotNull(label);
+            String bindings = label.getAsJsonArray("bindings").toString();
+            assertTrue(bindings.contains(profile));
+            if (layer == 2) {
+                // Block 2 starts after 120 + 72 bytes.
+                assertTrue(bindings.contains("%.96s"));
+                assertTrue(bindings.contains("%.192s"));
+            }
+            if (layer == 3) {
+                // Block 3 starts after 120 + 72 + 96 bytes.
+                assertTrue(bindings.contains("%.120s"));
+                assertTrue(bindings.contains("%.288s"));
+            }
+            JsonObject original = boss.get(3 - layer).getAsJsonObject()
+                    .getAsJsonObject("twilight_boss_name_layer_" + layer);
+            String originalBindings = original.getAsJsonArray("bindings").toString();
+            assertEquals(1, occurrences(originalBindings, "not"));
+            assertTrue(originalBindings.contains(LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED + LayerEncoding.PROFILED));
+        }
+        for (int index = 0; index < boss.size(); index++) {
+            JsonObject label = boss.get(index).getAsJsonObject().entrySet().iterator().next().getValue().getAsJsonObject();
+            String bindings = label.getAsJsonArray("bindings").toString();
+            assertTrue(occurrences(bindings, "= '") <= 2, bindings);
+        }
+    }
+
+    @Test
+    void bossBarMarkerExpressionsCheckEveryProfileWithPlainPrefixes() {
+        JsonObject hud = JavaHudUi.hudScreen(java.util.Set.of("red"), java.util.Set.of("red_background", "notched_6_background"));
+        JsonArray controls = hud.getAsJsonObject("boss_health_panel").getAsJsonArray("modifications")
+                .get(1).getAsJsonObject().getAsJsonArray("value");
+        JsonObject vanilla = controls.get(0).getAsJsonObject()
+                .getAsJsonObject("progress_bar_for_collections@common.progress_bar_for_collections");
+        JsonObject red = controls.get(1).getAsJsonObject().getAsJsonObject("twilight_boss_bar_red");
+        JsonObject notch = red.getAsJsonArray("controls").get(1).getAsJsonObject()
+                .getAsJsonObject("twilight_boss_notch_background_0");
+        for (JsonObject control : new JsonObject[]{vanilla, red, notch}) {
+            String bindings = control.getAsJsonArray("bindings").toString();
+            for (int p = 1; p < LayerEncoding.BOSS_PROFILES.size(); p++) {
+                assertTrue(bindings.contains(LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED
+                        + LayerEncoding.profileMark(p)));
+            }
+            assertFalse(bindings.contains("s' * (#bossName -"));
+            assertFalse(bindings.contains(" and "));
+        }
+        assertEquals(2, occurrences(JavaHudUi.startsWith(""), "= '"));
+    }
+
+    private static int occurrences(String text, String needle) {
+        int count = 0;
+        for (int index = 0; (index = text.indexOf(needle, index)) >= 0; index += needle.length()) count++;
+        return count;
     }
     @Test
     void blockExpressionsCutTheTextByBytes() {
@@ -129,7 +190,8 @@ class LayerLabelsTest {
         JsonObject hud = JavaHudUi.hudScreen();
         JsonArray names = hud.getAsJsonObject("boss_name_panel").getAsJsonArray("modifications").get(1).getAsJsonObject()
                 .getAsJsonArray("value");
-        assertEquals(LayeredTextLayout.MAX_LAYERS + 1, names.size(), "block labels plus the whole-name label");
+        assertEquals(LayeredTextLayout.MAX_LAYERS + 1 + (LayerEncoding.BOSS_PROFILES.size() - 1) * LayeredTextLayout.MAX_LAYERS, names.size(),
+                "block labels plus the whole-name label, then the block labels of the other profiles");
         String layered = "('%." + (LayerEncoding.bytes(LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED)) + "s' * #bossName) = '"
                 + LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED + "'";
         for (int index = 0; index < LayeredTextLayout.MAX_LAYERS; index++) {

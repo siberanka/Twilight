@@ -80,6 +80,13 @@ final class LayerLabels {
         return source.close("('%." + (layer == 0 ? firstBytes : blockBytes) + "s' * " + rest + ")");
     }
 
+    static String blockExpression(Source source, int layer, int[] sizes) {
+        String text = source.operand();
+        int start = LayerEncoding.blockStart(layer, sizes);
+        String rest = layer == 0 ? text : "(" + text + " - ('%." + start + "s' * " + text + "))";
+        return source.close("('%." + sizes[layer] + "s' * " + rest + ")");
+    }
+
     /**
      * Makes a label show block {@code layer} of its text. Text that is not layered fits block 0, so the
      * vanilla label shows it unchanged and the further labels stay empty; no visibility switch is needed.
@@ -115,6 +122,15 @@ final class LayerLabels {
         label.add("bindings", bindings);
     }
 
+    static void showBlock(JsonObject label, Source source, int layer, int[] sizes) {
+        label.addProperty("text", LAYER_PROPERTY);
+        label.addProperty("localize", false);
+        label.addProperty("line_padding", LINE_PADDING);
+        JsonArray bindings = baseBindings(label, source);
+        bindings.add(view(blockExpression(source, layer, sizes), LAYER_PROPERTY));
+        label.add("bindings", bindings);
+    }
+
     /**
      * Labels for blocks 1 and up, each a copy of {@code template} (position, font, colour, layer); the
      * vanilla label shows block 0, the top layer ({@link #showBlock}), and must be drawn after these.
@@ -136,6 +152,19 @@ final class LayerLabels {
             JsonObject label = template.deepCopy();
             label.addProperty("type", "label");
             showBlock(label, source, layer, firstBytes, blockBytes);
+            JsonObject control = new JsonObject();
+            control.add(prefix + "_layer_" + layer, label);
+            controls.add(control);
+        }
+        return controls;
+    }
+
+    static JsonArray layerLabels(String prefix, JsonObject template, Source source, int[] sizes, int layerCount) {
+        JsonArray controls = new JsonArray();
+        for (int layer = layerCount - 1; layer >= 1; layer--) {
+            JsonObject label = template.deepCopy();
+            label.addProperty("type", "label");
+            showBlock(label, source, layer, sizes);
             JsonObject control = new JsonObject();
             control.add(prefix + "_layer_" + layer, label);
             controls.add(control);

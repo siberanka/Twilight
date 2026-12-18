@@ -155,6 +155,49 @@ class TextLayoutTest {
     }
 
     @Test
+    void oversizedNamedFontFallsBackToBedrockTextWithoutRejectingTheBuild() throws Exception {
+        image("sheet", 1024, 480, 0, 1024);
+        image("coin", 8, 8, 0, 8);
+        StringBuilder json = new StringBuilder("{\"providers\":[{\"type\":\"bitmap\",\"file\":\"demo:font/sheet.png\","
+                + "\"ascent\":7,\"height\":8,\"chars\":[");
+        for (int row = 0; row < 60; row++) {
+            if (row > 0) json.append(',');
+            json.append('"');
+            for (int column = 0; column < 128; column++) {
+                json.append("\\u%04x".formatted(0x4E00 + row * 128 + column));
+            }
+            json.append('"');
+        }
+        json.append("]}]}");
+        write("assets/demo/font/huge.json", json.toString());
+        write("assets/demo/font/small.json", """
+                {"providers":[{"type":"bitmap","file":"demo:font/coin.png","ascent":7,"height":8,"chars":["\\ub04b"]}]}""");
+        Compiled compiled = compile(config(true));
+        assertTrue(compiled.problems().isEmpty(), compiled.problems().toString());
+        TextLayoutTable.Entry small = compiled.table().lookup("demo:small", 0xB04B);
+        assertNotNull(small);
+        assertTrue(small.bedrock() >= 0xE000 && small.bedrock() <= 0xF8FF);
+        assertNull(compiled.table().lookup("demo:huge", 0x4E00));
+        assertEquals(1, compiled.notices().stream()
+                .filter(notice -> notice.contains("demo:huge") && notice.contains("7680 glyphs")).count());
+    }
+
+    @Test
+    void packsThatFitKeepTheirAliasesUnchanged() throws Exception {
+        image("coin", 8, 8, 0, 8);
+        write("assets/demo/font/small.json", """
+                {"providers":[{"type":"bitmap","file":"demo:font/coin.png","ascent":7,"height":8,"chars":["\\ub04b"]}]}""");
+        Compiled first = compile(config(true));
+        Compiled second = compile(config(true));
+        assertEquals(first.files().keySet(), second.files().keySet());
+        for (String path : first.files().keySet()) {
+            assertTrue(java.util.Arrays.equals(first.files().get(path), second.files().get(path)), path);
+        }
+        assertEquals(first.table().lookup("demo:small", 0xB04B).bedrock(),
+                second.table().lookup("demo:small", 0xB04B).bedrock());
+    }
+
+    @Test
     void spacerPageIsInvisibleAndDecompositionNeverNeedsAOneUnitSpacer() throws Exception {
         image("icon", 8, 8, 0, 8);
         font("""
@@ -273,6 +316,35 @@ class TextLayoutTest {
         String laidOut = TextLayout.layout(compiled.table(), List.of(new TextLayout.Segment("AB", "demo:shift")),
                 TextLayout.Mode.LEFT).texts().getFirst();
         assertEquals("AB", laidOut);
+    }
+
+    @Test
+    void legacyUnicodeSheetsShippedByThePackHaveJavaAdvances() throws Exception {
+        image("icon", 8, 8, 0, 8);
+        BufferedImage sheet = new BufferedImage(32, 16, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 15; x++) sheet.setRGB(x, y, 0xFFFF00FF);
+            for (int x = 16; x < 26; x++) sheet.setRGB(x, y, 0xFFFF00FF);
+        }
+        Path path = root.resolve("assets/minecraft/textures/font/unicode_page_4f.png");
+        Files.createDirectories(path.getParent());
+        ImageIO.write(sheet, "PNG", path.toFile());
+        write("assets/demo/font/shift.json", """
+                {"providers":[
+                  {"type":"bitmap","file":"demo:font/icon.png","ascent":7,"height":8,"chars":["\\ue010"]},
+                  {"type":"bitmap","file":"minecraft:font/unicode_page_4f.png","ascent":3,"height":8,"chars":["\\u4f60\\u597d"]}
+                ]}""");
+        Compiled compiled = compile(config(true));
+        assertTrue(compiled.problems().isEmpty(), compiled.problems().toString());
+        TextLayoutTable table = compiled.table();
+        assertNull(table.lookup("demo:shift", 0x4F60));
+        // The 16-pixel cells scale by 0.5: round(15 * 0.5) + 1 = 9, round(10 * 0.5) + 1 = 6.
+        assertEquals(9f, table.textAdvance("demo:shift", 0x4F60));
+        assertEquals(6f, table.textAdvance("demo:shift", 0x597D));
+        Compiled disabled = compile(config(false));
+        assertTrue(disabled.problems().isEmpty(), disabled.problems().toString());
+        assertNull(disabled.table());
+        assertFalse(disabled.files().containsKey(TextLayoutTable.PATH));
     }
 
     @Test

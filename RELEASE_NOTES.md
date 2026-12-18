@@ -1,6 +1,49 @@
-# Twilight 1.0.6-pre.1 - prerelease
+# Twilight 1.0.6-pre.2 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
+
+**HUD plugins on Bedrock.** This prerelease makes CustomNameplates, TAB, AuraSkills and Magic look on Bedrock as
+they do on Java, also together and after configuration edits:
+- CustomNameplates' action bar and boss bar HUDs keep their layout with long or edited text, greetings with CJK
+  text sit on their backgrounds, and HUDs that embed another plugin's GUI (Magic's wand GUI) keep every icon in place.
+  The action bar now uses up to 8 layers.
+- Boss bars of every colour use the pack's or Java's own sprites.
+- Magic's wands, defined in vanilla item definitions of its 1.21.4+ pack, are Bedrock custom items instead of sticks.
+- Overlay system chat looks like the action bar, as on Java.
+
+**HUD plugins together.** Tested at the same time on Paper 26.3 with Geyser 2.12.2: CustomNameplates, TAB,
+AuraSkills, Magic and BetterHud, with their default configurations and with edited ones (longer text, another
+background, another boss bar colour, Magic's GUI moved to the boss bar), through `/nameplates reload`,
+`/tab reload`, `/skills reload` and server restarts, and with boss bars added, renamed (coloured and Turkish text),
+recoloured, restyled, refilled and removed while players watch. Notes for these plugins:
+- Magic sends its wand GUI only to players it knows have its pack. When `server.properties` or another plugin sends
+  the pack, set `assume_resource_pack_downloaded: true` in Magic's `config.yml`.
+- After `/magic load`, boss bars that are added later do not show for Bedrock players, also without Twilight
+  (Magic and Geyser behaviour). Set Magic's GUI in its configuration before the server starts.
+- BetterHud does not send its HUD to Bedrock players by default (`disable-to-bedrock-player: true`); with that
+  default it works for Java players and does not disturb Bedrock players. Its HUD uses code points and a line length
+  Bedrock's boss bar cannot show, so Twilight does not draw it on Bedrock yet.
+- TAB's default configuration takes over `/bossbar` as its toggle command; use `/minecraft:bossbar` for vanilla
+  boss bars while it is set.
+
+**Upgrade.** Replace both JARs with 1.0.6-pre.2. The next build writes the new text layout and HUD screen. No
+configuration changes are needed.
+
+**Tested.** 1229 tests passed (1137 backend, 92 proxy). Live on Paper 26.3 with Geyser 2.12.2, a Bedrock client and a Java 26.3 client as
+the reference, for each plugin alone, in pairs and all five together.
+
+The [JARs and SHA-256 files](artifacts/) were built locally under siberanka using Java 25. Both JARs carry
+`LICENSE` and `NOTICE` in `META-INF`. No hosted CI was run.
+
+Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom content enabled;
+for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer.
+The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.1 - prerelease
 
 **Overlapping action bar HUDs.** Plugins that draw an action bar HUD from glyphs on top of each other, such as
 the spell hotbar of Magic, need more stacked text layers than Bedrock's action bar had. The layout then fell back
@@ -652,6 +695,46 @@ Geyser 2.11.3; other Geyser core versions require validation.
 ---
 
 ## Türkçe
+
+### Twilight 1.0.6-pre.2 - ön sürüm
+
+**Bedrock'ta HUD eklentileri.** Bu ön sürüm CustomNameplates, TAB, AuraSkills ve Magic'i Bedrock'ta Java'daki gibi
+gösterir; birlikte kullanıldıklarında ve yapılandırma düzenlemelerinden sonra da:
+- CustomNameplates'in eylem çubuğu ve boss çubuğu HUD'ları uzun ya da düzenlenmiş yazıyla düzenini korur, CJK yazılı
+  karşılamalar arka planlarına oturur ve başka bir eklentinin arayüzünü (Magic'in asa arayüzü) içine alan HUD'lar
+  her simgeyi yerinde tutar. Eylem çubuğu artık 8 katmana kadar kullanır.
+- Her renkteki boss çubuğu paketin ya da Java'nın kendi görsellerini kullanır.
+- Magic'in 1.21.4+ paketinde vanilya eşya tanımlarıyla tanımlanan asaları çubuk yerine Bedrock özel eşyasıdır.
+- Üst katman sistem sohbeti Java'daki gibi eylem çubuğu görünümündedir.
+
+**HUD eklentileri birlikte.** Paper 26.3 ve Geyser 2.12.2 üzerinde aynı anda test edildi: CustomNameplates,
+TAB, AuraSkills, Magic ve BetterHud; varsayılan ve düzenlenmiş yapılandırmalarla (daha uzun yazı, başka arka plan,
+başka boss çubuğu rengi, Magic arayüzünün boss çubuğuna taşınması), `/nameplates reload`, `/tab reload`,
+`/skills reload` ve sunucu yeniden başlatmalarıyla; oyuncular izlerken boss çubukları eklenip yeniden adlandırılarak
+(renkli ve Türkçe yazıyla), rengi, stili ve doluluğu değiştirilip kaldırılarak. Bu eklentiler için notlar:
+- Magic asa arayüzünü yalnızca paketine sahip olduğunu bildiği oyunculara gönderir. Paketi `server.properties` ya da
+  başka bir eklenti gönderiyorsa Magic'in `config.yml` dosyasında `assume_resource_pack_downloaded: true` ayarlayın.
+- `/magic load` sonrasında eklenen boss çubukları Bedrock oyuncularına görünmez; bu Twilight olmadan da olur (Magic
+  ve Geyser davranışı). Magic arayüzünü sunucu başlamadan önce yapılandırmada ayarlayın.
+- BetterHud varsayılan olarak HUD'unu Bedrock oyuncularına göndermez (`disable-to-bedrock-player: true`); bu
+  varsayılanla Java oyuncuları için çalışır ve Bedrock oyuncularını bozmaz. HUD'u Bedrock boss çubuğunun
+  gösteremediği kod noktaları ve satır uzunluğu kullandığı için Twilight onu henüz Bedrock'ta çizmez.
+- TAB'ın varsayılan yapılandırması `/bossbar` komutunu kendi aç/kapa komutu olarak kullanır; bu ayar açıkken vanilla
+  boss çubukları için `/minecraft:bossbar` kullanın.
+
+**Yükseltme.** İki JAR'ı da 1.0.6-pre.2 ile değiştirin. Bir sonraki derleme yeni yazı yerleşimini ve HUD ekranını
+yazar. Yapılandırma değişikliği gerekmez.
+
+**Test edildi.** 1229 test geçti (1137 arka uç, 92 proxy). Paper 26.3, Geyser 2.12.2, bir Bedrock istemcisi ve referans olarak bir
+Java 26.3 istemcisiyle canlı olarak; her eklenti tek başına, ikişer ve beşi birlikte.
+
+[JAR'lar ve SHA-256 dosyaları](artifacts/) siberanka tarafından Java 25 ile yerelde derlendi. İki JAR da
+`META-INF` içinde `LICENSE` ve `NOTICE` taşır. Barındırılan CI çalıştırılmadı.
+
+Çalışma gereksinimleri: Java 21+, Paper/Folia/Spigot 1.21.4+, özel içeriği açık Geyser; twilight-proxy için
+Geyser'i proxy'de çalışan Velocity veya BungeeCord. Varlık modelleri Geyser 2.11.3 veya daha yenisini gerektirir.
+Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler; diğer Geyser çekirdek sürümleri
+doğrulama gerektirir.
 
 ### Twilight 1.0.6-pre.1 - ön sürüm
 

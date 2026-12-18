@@ -109,6 +109,8 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
     private final LayoutSource source;
     private final Logger logger;
     private final EventRegistrar registrar;
+    private final TextDump dump = TextDump.fromSystemProperty();
+    private boolean dumpLogged;
     private final Map<Class<? extends Packet>, Surface<?>> surfaces = new LinkedHashMap<>();
     private final Set<String> loggedFailures = ConcurrentHashMap.newKeySet();
 
@@ -156,6 +158,10 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
     }
 
     private synchronized void attach() {
+        if (dump != null && !dumpLogged) {
+            logger.info("Text dump active: " + dump.path());
+            dumpLogged = true;
+        }
         try {
             source.refresh();
         } catch (IOException | RuntimeException failure) {
@@ -237,7 +243,7 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
         state.marker = lead;
         // Layered names start with their own marker: the HUD shows other names whole, however long.
         java.util.function.Function<List<Object>, Object> encode = layers(session, table, TextLayoutTable.BOSS_LAYERS,
-                LayerEncoding.LAYERED + lead);
+                lead);
         boolean[] layered = {false};
         java.util.function.Function<List<Object>, Object> tracked = encode == null ? null : components -> {
             Object encoded = encode.apply(components);
@@ -276,12 +282,20 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
         int block = LayerEncoding.BLOCK_BYTES.get(surface);
         int first = LayerEncoding.FIRST_BLOCK_BYTES.get(surface);
         int characters = bossBar ? LayerEncoding.BOSS_CHARACTERS : Integer.MAX_VALUE;
+        int spacer = current.minimumSpacer() <= 4 && current.maximumSpacer() >= 4 ? current.spacer(4) : -1;
         String locale = session.locale() == null ? "en_us" : session.locale();
         return components -> {
             try {
                 List<String> legacy = new ArrayList<>();
                 for (Object layer : components) legacy.add(GeyserMessages.convert(layer, locale, false));
-                String encoded = LayerEncoding.encode(legacy, first, block, characters, lead, current.layerCount(surface));
+                String encoded = bossBar
+                        ? LayerEncoding.encodeBossBar(legacy, characters, LayerEncoding.LAYERED, lead, current.layerCount(surface), spacer)
+                        : LayerEncoding.encode(legacy, first, block, characters, lead, current.layerCount(surface), spacer);
+                if (encoded == null && dump != null) {
+                    List<Integer> sizes = new ArrayList<>();
+                    for (String layer : legacy) sizes.add(LayerEncoding.bytes(layer));
+                    dump.record("LayerBytes " + surface, session.bedrockUsername(), sizes, legacy);
+                }
                 // Geyser escapes percent signs in boss bar names, which would move the block boundaries.
                 if (encoded == null || bossBar && encoded.indexOf('%') >= 0) return null;
                 Object candidate = AdventureTextLayout.plainText(components.getFirst(), encoded);
@@ -326,6 +340,7 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
     }
 
     @Override public synchronized void close() {
+        if (dump != null) dump.close();
         com.siberanka.twilight.geyser.GeyserEvents.unregisterAll(registrar);
         var translators = Registries.JAVA_PACKET_TRANSLATORS.get();
         for (Surface<?> surface : surfaces.values()) {
@@ -398,6 +413,28 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
 
         @SuppressWarnings("unchecked")
         @Override public void translate(GeyserSession session, P packet) {
+            try {
+                if (packet instanceof ClientboundSystemChatPacket chat && chat.isOverlay()) {
+                    PacketTranslator<ClientboundSetActionBarTextPacket> actionBar =
+                            (PacketTranslator<ClientboundSetActionBarTextPacket>) Registries.JAVA_PACKET_TRANSLATORS.get()
+                                    .get(ClientboundSetActionBarTextPacket.class);
+                    if (actionBar != null) {
+                        // Java shows both overlays identically; Bedrock's tip adds a box and loses layers.
+                        // By name and reflection: Geyser relocates Adventure on some platforms.
+                        Object content = TextSurfaces.get(chat, "Content");
+                        for (var constructor : ClientboundSetActionBarTextPacket.class.getConstructors()) {
+                            if (constructor.getParameterCount() == 1 && content != null
+                                    && constructor.getParameterTypes()[0].isInstance(content)) {
+                                actionBar.translate(session,
+                                        (ClientboundSetActionBarTextPacket) constructor.newInstance(content));
+                                return;
+                            }
+                        }
+                    }
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                logOnce(type, failure);
+            }
             P forwarded = packet;
             Layout layout = null;
             try {
@@ -411,6 +448,13 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
                     forwarded = rewrite.apply(session, packet, current);
                 } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
                     logOnce(type, failure);
+                }
+            }
+            if (dump != null) {
+                try {
+                    dump.record(type.getSimpleName(), session.bedrockUsername(), packet, forwarded);
+                } catch (RuntimeException ignored) {
+                    // Capture must not affect packet translation.
                 }
             }
             ((PacketTranslator<P>) original).translate(session, forwarded);

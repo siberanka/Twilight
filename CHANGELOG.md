@@ -4,6 +4,36 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.2 - 2026-12-18
+
+### Added
+
+- Packs for Java 1.21.4 and later that define custom model data items in a vanilla item definition
+  (`assets/minecraft/items/<item>.json`) instead of a legacy model override now become Bedrock custom items. The
+  Magic plugin's wands are an example; before, they showed as plain sticks. Legacy overrides keep priority.
+- The opt-in `twilight.textDump` system property (a file path) records every text packet the layout bridge handles,
+  before and after the rewrite, for support. It is off by default and writes on a background thread with size limits.
+
+### Fixed
+
+- CustomNameplates' action bar can embed another plugin's glyph line, such as Magic's wand GUI. Placing every glyph
+  at its Java position needs more layers, so the line fell back to a single label and the embedded HUD slid to the
+  right with its icons side by side. The action bar now gets up to 8 layers (chest titles and boss bars keep 4).
+- CustomNameplates' action bar, sent as a score component, reached Bedrock as raw characters; the children of score
+  and NBT components are now laid out like text, as Java shows them.
+- Layered boss bar names (CustomNameplates' HUD) use the first of twelve block-size profiles that fits, and a padded
+  block may turn one or two plain spaces into a spacer. Long or edited CustomNameplates boss bars that used to fall
+  back to one unaligned line keep their layout.
+- Every boss bar colour that no pack hides is drawn with the pack's sprites or Java's own, so blue, pink and the
+  others match Java instead of Bedrock's tinted bar.
+- Characters a pack draws from Java's legacy unicode pages (for example CJK text in CustomNameplates greetings) are
+  laid out with their Java widths, so greetings sit on their backgrounds.
+- Overlay system chat, which Java shows exactly like the action bar, goes through the action bar layout instead of
+  a Bedrock tip box.
+- Bedrock's dark action bar box is cleared whenever the Java text layout is on, also without custom glyphs.
+- Fonts too large for Bedrock's private-use pages (BetterHud's Unifont font has 114,000 glyphs) fall back to
+  Bedrock's own font with a notice instead of failing the build.
+
 ## 1.0.6-pre.1 - 2026-12-17
 
 ### Fixed
@@ -502,6 +532,38 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.2 - 2026-12-18
+
+##### Eklenenler
+
+- Özel model verili eşyaları eski model geçersiz kılmaları yerine vanilya eşya tanımında
+  (`assets/minecraft/items/<eşya>.json`) tanımlayan Java 1.21.4 ve sonrası paketler artık Bedrock özel eşyası olur.
+  Magic eklentisinin asaları bir örnektir; önceden düz çubuk görünüyorlardı. Eski geçersiz kılmalar önceliğini korur.
+- İsteğe bağlı `twilight.textDump` sistem özelliği (bir dosya yolu), destek için yerleşim köprüsünün işlediği her
+  yazı paketini yeniden yazımdan önce ve sonra kaydeder. Varsayılan olarak kapalıdır; boyut sınırlarıyla arka plan
+  iş parçacığında yazar.
+
+##### Düzeltilenler
+
+- CustomNameplates'in eylem çubuğu başka bir eklentinin glif satırını (örneğin Magic'in asa arayüzünü) içine
+  alabilir. Her glifi Java konumuna koymak daha fazla katman gerektirdiği için satır tek etikete düşüyor, gömülü HUD
+  simgeleri yan yana olacak şekilde sağa kayıyordu. Eylem çubuğu artık 8 katmana kadar kullanır (sandık başlıkları
+  ve boss çubukları 4'te kalır).
+- Skor bileşeni olarak gönderilen CustomNameplates eylem çubuğu Bedrock'a ham karakterler olarak ulaşıyordu; skor ve
+  NBT bileşenlerinin alt öğeleri artık Java'daki gibi yazı olarak yerleştirilir.
+- Katmanlı boss çubuğu adları (CustomNameplates HUD'u) on iki blok boyutu profilinden sığan ilkini kullanır ve
+  doldurulan bir blok bir iki düz boşluğu aralayıcıya çevirebilir. Eskiden tek ve hizasız satıra düşen uzun ya da
+  düzenlenmiş CustomNameplates boss çubukları düzenini korur.
+- Hiçbir paketin gizlemediği her boss çubuğu rengi paketin ya da Java'nın kendi görselleriyle çizilir; mavi, pembe
+  ve diğerleri Bedrock'un renklendirdiği çubuk yerine Java ile aynı görünür.
+- Paketlerin Java'nın eski unicode sayfalarından çizdiği karakterler (örneğin CustomNameplates karşılamalarındaki
+  CJK yazı) Java genişlikleriyle yerleştirilir; karşılamalar arka planlarının üzerine oturur.
+- Java'nın eylem çubuğuyla aynı gösterdiği üst katman sistem sohbeti, Bedrock ipucu kutusu yerine eylem çubuğu
+  yerleşiminden geçer.
+- Java yazı yerleşimi açıkken Bedrock'un koyu eylem çubuğu kutusu özel glif olmasa da temizlenir.
+- Bedrock'un özel kullanım sayfalarına sığmayan fontlar (BetterHud'ın Unifont fontunda 114.000 glif var) derlemeyi
+  durdurmak yerine bir bildirimle Bedrock'un kendi fontuna düşer.
 
 #### 1.0.6-pre.1 - 2026-12-17
 

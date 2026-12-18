@@ -14,6 +14,52 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class LayerEncodingTest {
     @Test
+    void paddedBlocksTurnSpacesIntoSpacersToReachWholeCodes() {
+        String top = "one two three";
+        // The prefix is 3 bytes and the top layer is 13; these sizes leave 7 and 8 bytes.
+        for (int size : new int[]{23, 24}) {
+            int[] sizes = {size, 20};
+            List<String> layers = List.of("bottom", top);
+            assertNull(LayerEncoding.encode(layers, sizes, 256, "", 2, -1));
+            String encoded = LayerEncoding.encode(layers, sizes, 256, "", 2, 0xF801);
+            assertNotNull(encoded);
+            String first = byteCut(LayerEncoding.CLIENT_PREFIX + encoded, 0, size);
+            assertTrue(first.contains("\uF801"));
+            assertTrue(first.endsWith("\u00a7r"));
+            assertEquals(size, bytes(first));
+            assertNull(LayerEncoding.encode(List.of("bottom", "\u00a7l" + top),
+                    new int[]{size + 3, 20}, 256, "", 2, 0xF801));
+        }
+    }
+
+    @Test
+    void widerProfilesFitLongBossBarLayers() {
+        List<String> layers = List.of("\ue000".repeat(35), "\ue001".repeat(25),
+                "\ue002".repeat(19), "\ue003".repeat(34));
+        String encoded = LayerEncoding.encodeBossBar(layers, 256, LayerEncoding.LAYERED, "", 4, -1);
+        assertNotNull(encoded);
+        int selected = -1;
+        for (int profile = 8; profile < LayerEncoding.BOSS_PROFILES.size(); profile++) {
+            if (encoded.startsWith(LayerEncoding.LAYERED + LayerEncoding.profileMark(profile))) {
+                selected = profile;
+                break;
+            }
+        }
+        assertTrue(selected >= 8);
+        int[] sizes = LayerEncoding.BOSS_PROFILES.get(selected);
+        String sent = LayerEncoding.CLIENT_PREFIX + encoded;
+        for (int block = 0; block < layers.size(); block++) {
+            assertTrue(byteCut(sent, LayerEncoding.blockStart(block, sizes), sizes[block])
+                    .contains(layers.get(layers.size() - 1 - block)));
+        }
+    }
+
+    @Test
+    void profileMarksStayOneCharacterDigits() {
+        assertTrue(LayerEncoding.profileMark(10).endsWith("\u00a7a\u00a7r"));
+    }
+
+    @Test
     void surfaceLayerLimits() {
         List<String> six = List.of("abc", "def", "ghi", "jkl", "mno", "pqr");
         assertNotNull(LayerEncoding.encode(six, 768, 768, Integer.MAX_VALUE, "",
@@ -80,6 +126,57 @@ class LayerEncodingTest {
             String cut = new String(Arrays.copyOfRange(all, start, Math.min(all.length, start + size)), StandardCharsets.UTF_8);
             assertTrue(cut.contains(layers.get(layers.size() - 1 - index)), "block " + index);
         }
+    }
+
+    @Test
+    void bossProfilesKeepTodaysEncodingWhenItFits() {
+        String text = "Time: 0:00 PM" + codes("@f81a") + "Your Location: " + codes("@7") + "Unknown world" + codes("@r")
+                + " (-104,200,0)" + codes("@f81a") + "Weather: Sunny ";
+        String backgrounds = codes("@f70c@f81f@f81c@f711@f801@f70f@f70d").repeat(3);
+        List<String> layers = List.of(backgrounds, codes("@f803@f702@f805@f60e@f70e@f808@f700"),
+                codes("@f804@f738@f73a"), text);
+        String original = LayerEncoding.encode(layers, 120, 96, 256, LayerEncoding.LAYERED, 4);
+        assertNotNull(original);
+        assertEquals(original, LayerEncoding.encodeBossBar(layers, 256, LayerEncoding.LAYERED, "", 4));
+    }
+
+    @Test
+    void bossProfilesFitCustomNameplatesLayerSizes() {
+        List<String> layers = List.of("\ue000".repeat(33), "\ue001".repeat(25),
+                "\ue002".repeat(16), "\ue003".repeat(28));
+        assertNull(LayerEncoding.encode(layers, 120, 96, 256, LayerEncoding.LAYERED, 4));
+        String encoded = LayerEncoding.encodeBossBar(layers, 256, LayerEncoding.LAYERED, "", 4);
+        assertNotNull(encoded);
+        // Block 0 uses 84 + 3 + 6 + 12 = 105 bytes, leaving 15 of 120 for padding.
+        assertTrue(encoded.startsWith(LayerEncoding.LAYERED + LayerEncoding.profileMark(1)));
+        String sent = LayerEncoding.CLIENT_PREFIX + encoded;
+        int[] sizes = LayerEncoding.BOSS_PROFILES.get(1);
+        for (int block = 0; block < layers.size(); block++) {
+            String cut = byteCut(sent, LayerEncoding.blockStart(block, sizes), sizes[block]);
+            assertTrue(cut.contains(layers.get(layers.size() - 1 - block)), "block " + block);
+        }
+    }
+
+    @Test
+    void profileMarksShareOnePrefix() {
+        for (int profile = 1; profile < 8; profile++) {
+            assertTrue(LayerEncoding.profileMark(profile).startsWith(LayerEncoding.PROFILED));
+            assertEquals(12, LayerEncoding.bytes(LayerEncoding.profileMark(profile)));
+        }
+    }
+
+    @Test
+    void profileMarksSurviveGeyser() {
+        for (int profile = 1; profile < 8; profile++) {
+            String name = LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED + LayerEncoding.profileMark(profile)
+                    + LayerEncoding.HIDDEN_BAR + "x";
+            assertEquals(name, geyser(name));
+        }
+    }
+
+    private static String byteCut(String text, int start, int size) {
+        byte[] all = text.getBytes(StandardCharsets.UTF_8);
+        return new String(Arrays.copyOfRange(all, start, Math.min(all.length, start + size)), StandardCharsets.UTF_8);
     }
 
     @Test

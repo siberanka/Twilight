@@ -5,6 +5,9 @@
 package com.siberanka.twilight.text;
 
 import java.nio.charset.StandardCharsets;
+import java.util.AbstractList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -24,9 +27,10 @@ import java.util.Map;
  * leaves every byte in place.
  */
 public final class LayerEncoding {
-    /** Number of labels generated for each surface. */
+    /** Number of labels generated for each surface. A plugin line that embeds another plugin's overlapping glyph line
+     * (CustomNameplates around Magic's wand GUI) needs 8 labels. */
     public static final Map<String, Integer> LAYERS = Map.of(
-            TextLayoutTable.CHEST_LAYERS, 4, TextLayoutTable.ACTIONBAR_LAYERS, 6, TextLayoutTable.BOSS_LAYERS, 4);
+            TextLayoutTable.CHEST_LAYERS, 4, TextLayoutTable.ACTIONBAR_LAYERS, 8, TextLayoutTable.BOSS_LAYERS, 4);
 
     /** Number of labels generated for a surface, defaulting to four. */
     public static int layers(String surface) {
@@ -43,6 +47,22 @@ public final class LayerEncoding {
             TextLayoutTable.CHEST_LAYERS, 768, TextLayoutTable.ACTIONBAR_LAYERS, 768, TextLayoutTable.BOSS_LAYERS, 120);
     /** Bedrock shows at most this many characters of a boss bar name (measured: 256, then an ellipsis). */
     public static final int BOSS_CHARACTERS = 256;
+    /** Boss bar block sizes in preference order; each access returns a separate array. */
+    public static final List<int[]> BOSS_PROFILES = Collections.unmodifiableList(new AbstractList<>() {
+        private final int[][] profiles = {
+                {120, 96, 96, 96}, {120, 72, 96, 120}, {120, 96, 72, 120}, {120, 72, 72, 144},
+                {96, 96, 96, 120}, {96, 72, 96, 144}, {144, 72, 72, 96}, {168, 48, 48, 96},
+                {144, 72, 96, 120}, {144, 96, 96, 144}, {168, 72, 96, 168}, {192, 96, 120, 192}
+        };
+
+        @Override public int[] get(int index) {
+            return profiles[index].clone();
+        }
+
+        @Override public int size() {
+            return profiles.length;
+        }
+    });
     /** Zero-width start of a boss bar name whose bar Java draws transparent (the HUD then hides Bedrock's bar). */
     public static final String HIDDEN_BAR = "\u00a7o\u00a7r";
     /**
@@ -67,6 +87,9 @@ public final class LayerEncoding {
      * marker is present.
      */
     public static final String LAYERED = "\u00a7k\u00a7r";
+
+    /** Common start of every profile mark. */
+    public static final String PROFILED = "\u00a7k\u00a7r";
 
     /** Geyser starts every converted text with a reset. */
     public static final String CLIENT_PREFIX = "\u00a7r";
@@ -101,21 +124,66 @@ public final class LayerEncoding {
     /** Encodes at most the number of layers supported by the pack's surface. */
     public static String encode(List<String> layers, int firstBytes, int blockBytes, int characters, String lead,
                                 int maxLayers) {
+        return encode(layers, firstBytes, blockBytes, characters, lead, maxLayers, -1);
+    }
+
+    /** Encodes layers with an optional four-unit spacer for padding alignment. */
+    public static String encode(List<String> layers, int firstBytes, int blockBytes, int characters, String lead,
+                                int maxLayers, int spacer) {
         if (layers.isEmpty() || layers.size() > maxLayers) return null;
+        int[] sizes = new int[maxLayers];
+        Arrays.fill(sizes, blockBytes);
+        sizes[0] = firstBytes;
+        return encode(layers, sizes, characters, lead, maxLayers, spacer);
+    }
+
+    /** Encodes layers using the size of each block in top-first order. */
+    public static String encode(List<String> layers, int[] sizes, int characters, String lead, int maxLayers) {
+        return encode(layers, sizes, characters, lead, maxLayers, -1);
+    }
+
+    /** Encodes individually sized blocks with an optional four-unit spacer. */
+    public static String encode(List<String> layers, int[] sizes, int characters, String lead, int maxLayers,
+                                int spacer) {
+        if (layers.isEmpty() || layers.size() > maxLayers || layers.size() > sizes.length) return null;
         StringBuilder out = new StringBuilder(lead);
         int block = 0;
         for (int index = layers.size() - 1; index >= 0; index--, block++) {
             String layer = layers.get(index);
             // A reset right after the previous block's closing reset would be dropped by Geyser.
             while (layer.startsWith(RESET)) layer = layer.substring(RESET.length());
+            int layerStart = out.length();
             out.append(layer);
-            int size = block == 0 ? firstBytes : blockBytes;
-            int used = bytes(CLIENT_PREFIX) + bytes(out.toString()) - blockStart(block, firstBytes, blockBytes);
+            int size = sizes[block];
+            int used = bytes(CLIENT_PREFIX) + bytes(out.toString()) - blockStart(block, sizes);
             if (index == 0) {
                 if (used > size) return null;
                 break;
             }
             int remaining = size - used;
+            if ((remaining < bytes(RESET) || remaining % 3 != 0) && spacer >= 0) {
+                int[] spaces = {-1, -1};
+                boolean bold = false;
+                for (int offset = 0; offset < layer.length(); offset++) {
+                    char character = layer.charAt(offset);
+                    if (character == '\u00a7' && offset + 1 < layer.length()) {
+                        char code = layer.charAt(++offset);
+                        if (code == 'l') bold = true;
+                        else if (code == 'r') bold = false;
+                    } else if (character == ' ' && !bold) {
+                        spaces[1] = spaces[0];
+                        spaces[0] = offset;
+                    }
+                }
+                String replacement = new String(Character.toChars(spacer));
+                for (int space : spaces) {
+                    if (space < 0) break;
+                    out.replace(layerStart + space, layerStart + space + 1, replacement);
+                    used = bytes(CLIENT_PREFIX) + bytes(out.toString()) - blockStart(block, sizes);
+                    remaining = size - used;
+                    if (remaining >= bytes(RESET) && remaining % 3 == 0) break;
+                }
+            }
             if (remaining < bytes(RESET) || remaining % 3 != 0) return null;
             out.append(padding(remaining / 3));
         }
@@ -125,6 +193,38 @@ public final class LayerEncoding {
     /** UTF-8 offset of a block: block 0 has its own size, the others share one. */
     public static int blockStart(int block, int firstBytes, int blockBytes) {
         return block == 0 ? 0 : firstBytes + (block - 1) * blockBytes;
+    }
+
+    /** UTF-8 offset of a block with individually sized preceding blocks. */
+    public static int blockStart(int block, int[] sizes) {
+        int start = 0;
+        for (int index = 0; index < block; index++) {
+            start += sizes[index];
+        }
+        return start;
+    }
+
+    /** Zero-width marker identifying a boss bar profile. */
+    public static String profileMark(int profile) {
+        if (profile < 0 || profile >= BOSS_PROFILES.size()) throw new IllegalArgumentException("profile " + profile);
+        return profile == 0 ? "" : PROFILED + "\u00a7" + Character.forDigit(profile, 16) + RESET;
+    }
+
+    /** Encodes a boss bar with the first profile that fits all layers. */
+    public static String encodeBossBar(List<String> layers, int characters, String layeredLead, String barMarker,
+                                       int maxLayers) {
+        return encodeBossBar(layers, characters, layeredLead, barMarker, maxLayers, -1);
+    }
+
+    /** Encodes a boss bar with an optional four-unit spacer. */
+    public static String encodeBossBar(List<String> layers, int characters, String layeredLead, String barMarker,
+                                       int maxLayers, int spacer) {
+        for (int profile = 0; profile < BOSS_PROFILES.size(); profile++) {
+            String encoded = encode(layers, BOSS_PROFILES.get(profile), characters,
+                    layeredLead + profileMark(profile) + barMarker, maxLayers, spacer);
+            if (encoded != null) return encoded;
+        }
+        return null;
     }
 
     /**

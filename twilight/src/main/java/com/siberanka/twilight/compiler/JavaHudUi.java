@@ -185,13 +185,28 @@ final class JavaHudUi {
      * length, measured live). {@code marker} excludes Geyser's leading reset.
      */
     static String startsWith(String marker) {
-        return "(" + prefixIs(LayerEncoding.CLIENT_PREFIX + marker) + " or "
-                + prefixIs(LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED + marker) + ")";
+        String expression = "(" + prefixIs(LayerEncoding.CLIENT_PREFIX + marker) + " or "
+                + prefixIs(LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED + marker);
+        if (!marker.isEmpty()) {
+            for (int p = 1; p < LayerEncoding.BOSS_PROFILES.size(); p++) {
+                expression += " or " + prefixIs(LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED
+                        + LayerEncoding.profileMark(p) + marker);
+            }
+        }
+        return expression + ")";
     }
 
     /** Whether the boss bar name is a layered one (block labels) rather than one shown whole. */
     static String layered() {
         return prefixIs(LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED);
+    }
+
+    static String layeredProfile(int p) {
+        if (p >= 1) {
+            return prefixIs(LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED + LayerEncoding.profileMark(p));
+        }
+        return "(" + layered() + " and (not "
+                + prefixIs(LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED + LayerEncoding.PROFILED) + "))";
     }
 
     private static String prefixIs(String prefix) {
@@ -218,7 +233,7 @@ final class JavaHudUi {
         controls.add(topControl);
         for (JsonElement control : controls) {
             JsonObject label = control.getAsJsonObject().entrySet().iterator().next().getValue().getAsJsonObject();
-            label.getAsJsonArray("bindings").add(visibilityView(layered()));
+            label.getAsJsonArray("bindings").add(visibilityView(layeredProfile(0)));
         }
         // The vanilla label shows every other name whole, with the same line spacing and lift.
         JsonObject whole = vanilla.deepCopy();
@@ -231,6 +246,22 @@ final class JavaHudUi {
         JsonObject wholeControl = new JsonObject();
         wholeControl.add("boss_name", whole);
         controls.add(wholeControl);
+
+        for (int p = 1; p < LayerEncoding.BOSS_PROFILES.size(); p++) {
+            int[] sizes = LayerEncoding.BOSS_PROFILES.get(p);
+            String prefix = "twilight_boss_name_p" + p;
+            JsonArray profileControls = LayerLabels.layerLabels(prefix, template, source, sizes, sizes.length);
+            JsonObject profileTop = vanilla.deepCopy();
+            LayerLabels.showBlock(profileTop, source, 0, sizes);
+            JsonObject profileTopControl = new JsonObject();
+            profileTopControl.add(prefix + "_layer_0", profileTop);
+            profileControls.add(profileTopControl);
+            for (JsonElement control : profileControls) {
+                JsonObject label = control.getAsJsonObject().entrySet().iterator().next().getValue().getAsJsonObject();
+                label.getAsJsonArray("bindings").add(visibilityView(layeredProfile(p)));
+            }
+            controls.addAll(profileControls);
+        }
 
         JsonObject remove = new JsonObject();
         remove.addProperty("array_name", "controls");

@@ -44,6 +44,13 @@ final class BossBars {
         return hidden;
     }
 
+    /** Every colour Java draws visibly (not hidden by the packs). */
+    static Set<String> visible(ResourceIndex resources) {
+        Set<String> visible = new TreeSet<>(COLOURS);
+        visible.removeAll(hidden(resources));
+        return visible;
+    }
+
     /** Colours whose background or progress sprite a pack redraws visibly. */
     static Set<String> styled(ResourceIndex resources) {
         Set<String> hidden = hidden(resources);

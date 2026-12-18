@@ -859,7 +859,9 @@ public final class BedrockPackCompiler {
         java.util.Set<String> styledBars = java.util.Set.of();
         java.util.Set<String> barSprites = java.util.Set.of();
         if (fonts.layout() != null && layerSurfaces.contains(TextLayoutTable.BOSS_LAYERS)) {
-            styledBars = BossBars.styled(resources);
+            // Bedrock tints one white texture with its own palette; Java's sprites (the pack's, else vanilla)
+            // give every visible colour Java's exact look.
+            styledBars = vanillaAssets == null ? BossBars.styled(resources) : BossBars.visible(resources);
             barSprites = BossBars.writeSprites(resources, vanillaAssets, styledBars, packFiles);
             styledBars = BossBars.drawn(styledBars, barSprites);
         }
@@ -882,7 +884,7 @@ public final class BedrockPackCompiler {
                 packFiles.put(JavaContainerUi.REDSTONE_PATH, jsonBytes(JavaContainerUi.redstoneScreen()));
             }
         }
-        if (layerSurfaces.contains(TextLayoutTable.BOSS_LAYERS)) {
+        if (layerSurfaces.contains(TextLayoutTable.BOSS_LAYERS) || (config.javaTextLayers() && config.javaTextSurfaces())) {
             packFiles.put(JavaHudUi.PATH, jsonBytes(JavaHudUi.hudScreen(styledBars, barSprites)));
             packFiles.put(JavaHudUi.CLEAR_TEXTURE + ".png", TextureSet.png(
                     new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB)));
