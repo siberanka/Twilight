@@ -1,6 +1,24 @@
-# Twilight 1.0.6-pre.8 - prerelease
+# Twilight 1.0.6-pre.9 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
+
+2026-12-18.
+
+**Datapack trades.** Minecraft 26.x defines villager and wandering trader trades in `data/<namespace>/villager_trade/...json`. Datapack discovery reads the stacks trades give and want and applies `given_item_modifier` only to the given stack, giving trade-only custom results Bedrock mappings. This is on by default within datapack discovery and only adds items.
+
+**Inventory items.** Opt-in `geyser.learn-inventory-items` (default `false`) notices items with an item model or custom model data obtained after the last pack build, such as plugin rewards or datapack loot, on join, pickup or inventory close. It remembers at most 2048 items in `plugins/Twilight/inventory-items.txt` using Paper item serialization and schedules an automatic build about a minute later, even if the player is offline by then. Items already in the last build never trigger a build; no `/twilight convert` is needed.
+
+**Known limits.** Items placed directly in an inventory are noticed at the next inventory close, pickup or join, not instantly. Loot functions that only change counts, names, lore or enchantments are not evaluated; they do not change an item's appearance. Backend biome changes alone do not trigger a build.
+
+**Upgrade.** Trade reading is part of datapack discovery. To learn inventory items, set `geyser.learn-inventory-items: true` in the geyser section and restart. As with any custom item change, Geyser needs the restart described by `geyser.restart-for-item-changes`.
+
+**Tested.** On Paper 26.3 with Geyser 2.12.2, a stick with a pack item model given after the build was learned and mapped by the automatic build (3 custom items instead of 2); with the setting off no build happened. 1197 backend tests (1 skipped) and 92 proxy tests passed.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.8 - prerelease
 
 2026-12-18.
 
@@ -11,10 +29,6 @@
 **Upgrade.** Set `ui.sidebar-width: java` and rebuild the pack. The default is `bedrock`; leaving it there keeps the pack exactly as before.
 
 **Tested.** On Paper 26.3 with Geyser 2.12.2, a 64-pixel logo title, icon lines and an 83-character line appeared in full with `java`; with `bedrock` the long line was cut as before. 1193 backend tests (1 skipped) and 92 proxy tests passed.
-
-The notes below describe previous releases.
-
----
 
 ## Twilight 1.0.6-pre.7 - prerelease
 
@@ -799,6 +813,24 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.9 - ön sürüm
+
+2026-12-18.
+
+**Veri paketi ticaretleri.** Minecraft 26.x köylü ve gezgin tüccar ticaretlerini `data/<namespace>/villager_trade/...json` içinde tanımlar. Veri paketi keşfi ticaretlerin verdiği ve istediği eşya yığınlarını okur, `given_item_modifier` değiştiricisini yalnızca verilen yığına uygular; böylece yalnızca ticaret sonucu olan özel eşyalar Bedrock eşlemesi alır. Bu, veri paketi keşfi kapsamında varsayılan olarak açıktır ve yalnızca eşya ekler.
+
+**Envanter eşyaları.** İsteğe bağlı `geyser.learn-inventory-items` (varsayılan `false`), son paket derlemesinden sonra edinilen eşya modeli veya özel model verisi bulunan eşyaları, örneğin eklenti ödüllerini veya veri paketi ganimetlerini, katılma, eşya alma veya envanter kapatma sırasında fark eder. Paper eşya serileştirmesini kullanarak en fazla 2048 eşyayı `plugins/Twilight/inventory-items.txt` dosyasında hatırlar ve yaklaşık bir dakika sonrasına otomatik derleme planlar; o sırada oyuncu çevrimdışı olsa da eşyalar korunur. Son derlemede zaten bulunan eşyalar derleme başlatmaz; `/twilight convert` gerekmez.
+
+**Bilinen sınırlar.** Doğrudan envantere konan eşyalar hemen değil, sonraki envanter kapatma, eşya alma veya katılmada fark edilir. Yalnızca sayıları, adları, açıklamaları veya büyüleri değiştiren ganimet işlevleri değerlendirilmez; bunlar eşyanın görünümünü değiştirmez. Yalnızca arka uç biyomlarının değişmesi derleme başlatmaz.
+
+**Yükseltme.** Ticaretlerin okunması veri paketi keşfinin parçasıdır. Envanter eşyalarını öğrenmek için geyser bölümünde `geyser.learn-inventory-items: true` ayarlayın ve yeniden başlatın. Her özel eşya değişikliğinde olduğu gibi Geyser için `geyser.restart-for-item-changes` ayarının açıkladığı yeniden başlatma gerekir.
+
+**Testler.** Paper 26.3 ve Geyser 2.12.2 üzerinde derlemeden sonra verilen, paket eşya modeline sahip bir çubuk öğrenildi ve otomatik derlemede eşlendi (2 yerine 3 özel eşya); ayar kapalıyken derleme gerçekleşmedi. 1197 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.8 - ön sürüm
 
 2026-12-18.
@@ -810,10 +842,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Yükseltme.** `ui.sidebar-width: java` ayarlayın ve paketi yeniden derleyin. Varsayılan `bedrock` değeridir; bu değer bırakıldığında paket tam olarak eskisi gibi kalır.
 
 **Testler.** Paper 26.3 ve Geyser 2.12.2 ile 64 piksellik logo başlığı, simgeli satırlar ve 83 karakterlik bir satır `java` ile tam göründü; `bedrock` ile uzun satır eskisi gibi kırpıldı. 1193 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
-
----
 
 ### Twilight 1.0.6-pre.7 - ön sürüm
 

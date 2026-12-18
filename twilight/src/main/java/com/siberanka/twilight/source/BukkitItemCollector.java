@@ -35,6 +35,11 @@ public final class BukkitItemCollector {
     private BukkitItemCollector() {}
 
     public static CollectionResult collect() {
+        return collect(List.of());
+    }
+
+    /** Collects runtime items together with previously learned stacks. */
+    public static CollectionResult collect(java.util.Collection<ItemStack> learned) {
         Map<String, CustomItemDescriptor> descriptors = new LinkedHashMap<>();
         Set<String> issues = new LinkedHashSet<>();
         Set<String> notices = new LinkedHashSet<>();
@@ -42,6 +47,7 @@ public final class BukkitItemCollector {
         Bukkit.getOnlinePlayers().forEach(player -> {
             for (ItemStack stack : player.getInventory().getContents()) add("inventory", stack, descriptors);
         });
+        for (ItemStack stack : learned) add("learned", stack, descriptors);
         for (ProviderProbe probe : PROVIDERS) probe.collect(descriptors, issues, notices);
         collectBetterModel(descriptors, issues);
         collectModelEngine(descriptors, issues);
@@ -206,7 +212,8 @@ public final class BukkitItemCollector {
 
     private static void add(String provider, Object possibleStack, Map<String, CustomItemDescriptor> output) {
         ItemStack stack = unwrapStack(possibleStack);
-        if (stack == null || stack.getType().isAir() || !stack.hasItemMeta()) return;
+        String key = key(stack);
+        if (key == null) return;
         ItemMeta meta = stack.getItemMeta();
         Optional<String> model = itemModel(meta);
         OptionalInt customModelData = meta.hasCustomModelData()
@@ -214,12 +221,27 @@ public final class BukkitItemCollector {
         if (model.isEmpty() && customModelData.isEmpty()) return;
         String base = stack.getType().getKey().toString();
         String display = legacyDisplayName(meta, base);
-        String key = base + '|' + model.orElse("") + '|' + (customModelData.isPresent() ? customModelData.getAsInt() : "");
         CustomItemDescriptor descriptor = new CustomItemDescriptor(provider, base, model, customModelData, display,
                 equipment(stack, meta), use(stack, meta));
         output.merge(key, descriptor, (first, next) -> first.use().isPresent() || next.use().isEmpty() ? first
                 : new CustomItemDescriptor(first.provider(), first.baseItem(), first.itemModel(), first.customModelData(),
                         first.displayName(), first.equipment(), next.use()));
+    }
+
+    /** Returns the mapping key of a custom stack, or null when it has no custom model. */
+    public static String key(ItemStack stack) {
+        if (stack == null || stack.getType().isAir() || !stack.hasItemMeta()) return null;
+        ItemMeta meta = stack.getItemMeta();
+        Optional<String> model = itemModel(meta);
+        OptionalInt data = meta.hasCustomModelData() ? OptionalInt.of(meta.getCustomModelData()) : OptionalInt.empty();
+        if (model.isEmpty() && data.isEmpty()) return null;
+        return stack.getType().getKey() + "|" + model.orElse("") + "|" + (data.isPresent() ? data.getAsInt() : "");
+    }
+
+    /** Returns the mapping key of a collected descriptor. */
+    public static String key(CustomItemDescriptor descriptor) {
+        return descriptor.baseItem() + '|' + descriptor.itemModel().orElse("") + '|'
+                + (descriptor.customModelData().isPresent() ? descriptor.customModelData().getAsInt() : "");
     }
 
     static Optional<CustomItemDescriptor.Use> use(ItemStack stack, ItemMeta meta) {

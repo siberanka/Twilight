@@ -133,6 +133,11 @@ geyser:
   # players joining afterwards get without a restart) and every
   # ModelEngine and BetterModel bone; all: every custom item. A client builds every model while loading.
   item-display-variants: seen
+  # Learn custom items that players receive after the last build (plugin rewards,
+  # datapack loot) and schedule a build about a minute later, so they get Bedrock
+  # mappings without /twilight convert. Off by default. New mappings still need the
+  # restart that restart-for-item-changes describes.
+  learn-inventory-items: false
   # Custom blocks of content plugins (ItemsAdder's and CraftEngine's ores and blocks on note blocks, mushroom
   # blocks and tripwire): Bedrock shows them with their own look instead of the vanilla block, and the items
   # that place them show the block in 3D (inventory and dropped), as on Java. Geyser registers blocks when

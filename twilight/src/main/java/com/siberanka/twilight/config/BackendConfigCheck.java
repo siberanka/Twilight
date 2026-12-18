@@ -26,6 +26,7 @@ public final class BackendConfigCheck implements ConfigMaintenance.Validator {
     private static final Map<String, Set<String>> OPTIONS = Map.ofEntries(
             Map.entry("geyser.item-display-models", Set.of("auto", "on", "off", "true", "false")),
             Map.entry("geyser.item-display-variants", Set.of("seen", "all")),
+            Map.entry("geyser.learn-inventory-items", Set.of("true", "false")),
             Map.entry("geyser.restart-for-item-changes", Set.of("notify", "when-empty")),
             Map.entry("ui.pocket-container-layout", Set.of("java", "bedrock")),
             Map.entry("ui.scoreboard-numbers", Set.of("shown", "hidden", "java")),

@@ -4,6 +4,17 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.9 - 2026-12-18
+
+### Added
+
+- Datapack discovery reads Minecraft 26.x villager and wandering trader trade inputs and outputs, applying `given_item_modifier` only to the output, so trade-only results get Bedrock mappings. This is on by default within datapack discovery and only adds items.
+- Opt-in `geyser.learn-inventory-items` remembers custom items found after the last build and schedules a build about a minute later; Geyser item changes still need the restart described by `geyser.restart-for-item-changes`.
+
+### Known limits
+
+- Items placed directly in an inventory are noticed on the next close, pickup or join; loot functions changing only counts, names, lore or enchantments are not evaluated; backend biome changes alone do not trigger a build.
+
 ## 1.0.6-pre.8 - 2026-12-18
 
 ### Added
@@ -602,6 +613,17 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.9 - 2026-12-18
+
+##### Eklenenler
+
+- Veri paketi keşfi Minecraft 26.x köylü ve gezgin tüccar ticaretlerinin girdilerini ve çıktılarını okur, `given_item_modifier` değiştiricisini yalnızca çıktıya uygular; böylece yalnızca ticaret sonucu olan eşyalar Bedrock eşlemesi alır. Bu, veri paketi keşfi kapsamında varsayılan olarak açıktır ve yalnızca eşya ekler.
+- İsteğe bağlı `geyser.learn-inventory-items`, son derlemeden sonra bulunan özel eşyaları hatırlar ve yaklaşık bir dakika sonrasına derleme planlar; Geyser eşya değişiklikleri için `geyser.restart-for-item-changes` ayarının açıkladığı yeniden başlatma gerekir.
+
+##### Bilinen sınırlar
+
+- Doğrudan envantere konan eşyalar sonraki envanter kapatma, eşya alma veya katılmada fark edilir; yalnızca sayıları, adları, açıklamaları veya büyüleri değiştiren ganimet işlevleri değerlendirilmez; yalnızca arka uç biyomlarının değişmesi derleme başlatmaz.
 
 #### 1.0.6-pre.8 - 2026-12-18
 

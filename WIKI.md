@@ -177,6 +177,8 @@ flow mappings are only read and checked, never changed.
 
 See the [datapack and custom content guide](docs/DATAPACK_DISCOVERY.md) for setup and limits.
 
+Datapack discovery also reads Minecraft 26.x villager and wandering trader trade inputs and outputs from `data/<namespace>/villager_trade/...json`, applying `given_item_modifier` only to the given stack so trade-only custom results get Bedrock mappings; this is on by default within datapack discovery and only adds items.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `strict` | `true` | A build with problems is not published (the first pack of a server still is) |
@@ -241,6 +243,7 @@ See the [datapack and custom content guide](docs/DATAPACK_DISCOVERY.md) for setu
 | `loading-protection-seconds` | `300` | Keep a Bedrock player connected while its client is still loading the resource packs after joining: with Geyser's `forward-player-ping: true`, Java keep-alives and pings are answered for it until the client is in game, at most this long (0-1800; 0 only logs loading times). Without ping forwarding Geyser answers them itself and only the loading times are logged. Loads of 10 s or more are logged. Needs Geyser on this server; on a proxy network twilight-proxy does the same |
 | `item-display-models` | `auto` | Bedrock models for custom items in Java item displays: furniture, ModelEngine and BetterModel models, and the mobs and NPCs built from them ([item displays](#item-displays)). `auto`: when Geyser runs on this server, or when the twilight-proxy in front of it says that it shows item displays; `on`; `off`. The pack is rebuilt by itself when that changes |
 | `item-display-variants` | `seen` | Which items get those models. `seen`: the items this server has shown in item displays, and every model bone; `all`: every custom item (each client then builds a model for every item while loading) |
+| `learn-inventory-items` | `false` | On join, pickup or inventory close, remember items with an item model or custom model data obtained after the last build and schedule a build about a minute later; items already in that build never trigger one. Stores at most 2048 items in `plugins/Twilight/inventory-items.txt` using Paper item serialization, including for offline players. Direct inventory additions are noticed at the next such event. Takes effect on restart; changed custom items require the restart described by `geyser.restart-for-item-changes`. |
 | `visible-frame-models` | `true` | Show custom display models in visible item frames; takes effect on restart ([item displays](#item-displays)) |
 | `player-heads` | `true` | Player heads show their skins on Bedrock instead of Steve's (menus, hands, armour stands, holograms); new heads need a restart ([player heads](#player-heads)) |
 | `entity-textures` | `false` | Convert supported entity textures. Downloads Mojang files (Minecraft EULA); see [Mojang material](#mojang-material). |
@@ -1631,6 +1634,8 @@ yalnızca okunur ve denetlenir, asla değiştirilmez.
 
 Kurulum ve sınırlar için [veri paketi ve özel içerik rehberine](docs/DATAPACK_DISCOVERY.md) bakın.
 
+Veri paketi keşfi Minecraft 26.x köylü ve gezgin tüccar ticaretlerinin girdilerini ve çıktılarını da `data/<namespace>/villager_trade/...json` içinden okur, `given_item_modifier` değiştiricisini yalnızca verilen yığına uygular; böylece yalnızca ticaret sonucu olan özel eşyalar Bedrock eşlemesi alır; bu, veri paketi keşfi kapsamında varsayılan olarak açıktır ve yalnızca eşya ekler.
+
 | Anahtar | Varsayılan | Anlamı |
 |---|---|---|
 | `strict` | `true` | Sorunlu bir derleme yayımlanmaz (bir sunucunun ilk paketi yine yayımlanır) |
@@ -1695,6 +1700,7 @@ Kurulum ve sınırlar için [veri paketi ve özel içerik rehberine](docs/DATAPA
 | `loading-protection-seconds` | `300` | Bir Bedrock oyuncusunu, istemcisi katıldıktan sonra kaynak paketlerini yüklerken bağlı tutar: Geyser'da `forward-player-ping: true` ise istemci oyuna girene kadar, en fazla bu süre boyunca Java keep-alive'ları ve ping'leri onun yerine yanıtlanır (0-1800; 0 yalnızca yükleme sürelerini günlüğe yazar). Ping yönlendirmesi olmadan Geyser bunları kendisi yanıtlar ve yalnızca yükleme süreleri günlüğe yazılır. 10 saniye veya daha uzun yüklemeler günlüğe yazılır. Bu sunucuda Geyser gerekir; proxy'li ağda aynı işi twilight-proxy yapar |
 | `item-display-models` | `auto` | Java eşya görüntülerindeki özel eşyalar için Bedrock modelleri: mobilyalar, ModelEngine ve BetterModel modelleri ve onlardan yapılan moblar ve NPC'ler ([eşya görüntüleri](#eşya-görüntüleri)). `auto`: Geyser bu sunucuda çalışıyorsa veya önündeki twilight-proxy eşya görüntülerini gösterdiğini söylüyorsa; `on`; `off`. Bu değişince paket kendiliğinden yeniden derlenir |
 | `item-display-variants` | `seen` | Bu modelleri hangi eşyaların alacağı. `seen`: bu sunucunun eşya görüntülerinde gösterdiği eşyalar ve her model kemiği; `all`: her özel eşya (her istemci yüklerken her eşya için bir model kurar) |
+| `learn-inventory-items` | `false` | Katılma, eşya alma veya envanter kapatmada son derlemeden sonra edinilen eşya modeli veya özel model verisi bulunan eşyaları hatırlar ve yaklaşık bir dakika sonrasına derleme planlar; son derlemede zaten bulunan eşyalar derleme başlatmaz. Paper eşya serileştirmesiyle en fazla 2048 eşyayı, çevrimdışı oyuncular için de, `plugins/Twilight/inventory-items.txt` dosyasında saklar. Doğrudan envantere eklenenler sonraki böyle bir olayda fark edilir. Yeniden başlatmada geçerli olur; değişen özel eşyalar için `geyser.restart-for-item-changes` ayarının açıkladığı yeniden başlatma gerekir. |
 | `visible-frame-models` | `true` | Görünür eşya çerçevelerinde özel görüntü modellerini gösterir; yeniden başlatınca uygulanır ([eşya görüntüleri](#eşya-görüntüleri)) |
 | `player-heads` | `true` | Oyuncu kafaları Bedrock'ta Steve'inki yerine kendi skinleriyle görünür (menüler, eller, zırh standları, hologramlar); yeni kafalar yeniden başlatma gerektirir ([oyuncu kafaları](#oyuncu-kafaları)) |
 | `entity-textures` | `false` | Desteklenen varlık dokularını dönüştürür. Mojang dosyalarını indirir (Minecraft EULA); bkz. [Mojang materyali](#mojang-materyali). |

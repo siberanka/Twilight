@@ -21,6 +21,8 @@ public final class DatapackItemCollector {
     private static final int MAX_COMPONENT_STEPS = 262_144;
     private static final int MAX_JSON_NODES = 1_048_576;
     private static final int MAX_ID_LENGTH = 256;
+    /** Keys whose value is a list of item functions applied to the stacks below them. */
+    private static final List<String> MODIFIER_KEYS = List.of("functions", "modifier", "modifiers");
     private static final long MAX_REFERENCE_BYTES = 8L * 1024 * 1024;
     private static final Pattern ID = Pattern.compile("(?:[a-z0-9_.-]+:)?[a-z0-9_./-]+");
     // Literal serialized ItemStacks, with id and optional count before components.
@@ -53,6 +55,8 @@ public final class DatapackItemCollector {
     private final Set<String> noticeSeen = new HashSet<>();
     private final Map<String, Optional<JsonElement>> modifierCache = new HashMap<>();
     private int componentSteps;
+    /** Depth of the stack a trade gives while its given_item_modifier is visited; -1 otherwise. */
+    private int givenModifierDepth = -1;
     private int jsonNodes;
     private long referenceBytes;
 
@@ -99,8 +103,9 @@ public final class DatapackItemCollector {
             if (parts.length != 4 || !parts[1].matches("[a-z0-9_.-]+")) continue;
             if (Arrays.stream(path.split("/")).anyMatch(part -> part.startsWith("._") || part.equals("__MACOSX"))) continue;
             boolean function = path.endsWith(".mcfunction") && Set.of("function", "functions").contains(parts[2]);
+            // villager_trade (26.x): the stacks a villager or wandering trader gives and wants, with given_item_modifier.
             boolean json = path.endsWith(".json") && Set.of("loot_table", "loot_tables", "recipe", "recipes",
-                    "item_modifier", "item_modifiers").contains(parts[2]);
+                    "item_modifier", "item_modifiers", "villager_trade").contains(parts[2]);
             if (!function && !json) continue;
             if (++files > MAX_FILES) {
                 note("datapack discovery: file limit reached");
@@ -339,13 +344,15 @@ public final class DatapackItemCollector {
         if (!element.isJsonObject()) return;
         JsonObject object = element.getAsJsonObject();
         List<JsonObject> modifiers = new ArrayList<>();
-        for (String key : List.of("functions", "modifier", "modifiers"))
+        for (String key : MODIFIER_KEYS)
             components(object.get(key), modifiers, new HashSet<>(), depth + 1);
         // Entry modifiers run before pool/table modifiers.
         modifiers.addAll(inherited.subList(0, Math.min(inherited.size(), MAX_MODIFIERS - modifiers.size())));
         String base = null;
         if ("minecraft:item".equals(qualify(string(object, "type")))) base = string(object, "name");
-        if (base == null && object.has("components")) {
+        // A trade's given_item_modifier changes only the stack it gives, which may name no components itself.
+        boolean givenStack = !inherited.isEmpty() && object.has("id") && depth > 0 && givenModifierDepth == depth;
+        if (base == null && (object.has("components") || givenStack)) {
             base = string(object, "id");
             if (base == null) base = string(object, "item");
         }
@@ -369,8 +376,22 @@ public final class DatapackItemCollector {
             }
         }
         for (var entry : object.entrySet()) {
-            if (Set.of("components", "functions", "modifier", "modifiers").contains(entry.getKey())) continue;
-            visit(entry.getValue(), modifiers, path, depth + 1);
+            if (entry.getKey().equals("components") || MODIFIER_KEYS.contains(entry.getKey())
+                    || entry.getKey().equals("given_item_modifier")) continue;
+            if (entry.getKey().equals("gives") && object.has("given_item_modifier")) {
+                List<JsonObject> given = new ArrayList<>();
+                components(object.get("given_item_modifier"), given, new HashSet<>(), depth + 1);
+                given.addAll(modifiers.subList(0, Math.min(modifiers.size(), MAX_MODIFIERS - given.size())));
+                int previous = givenModifierDepth;
+                givenModifierDepth = depth + 1;
+                try {
+                    visit(entry.getValue(), given, path, depth + 1);
+                } finally {
+                    givenModifierDepth = previous;
+                }
+            } else {
+                visit(entry.getValue(), modifiers, path, depth + 1);
+            }
             if (jsonNodes == MAX_JSON_NODES) break;
         }
     }

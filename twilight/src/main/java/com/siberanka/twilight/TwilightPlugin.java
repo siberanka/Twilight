@@ -85,6 +85,7 @@ public final class TwilightPlugin extends JavaPlugin {
     private com.siberanka.twilight.integration.proxy.ProxyPackChannel proxyChannel;
     /** The custom items this server shows in item displays; only they (and model bones) get display models. */
     private com.siberanka.twilight.integration.display.DisplayedItems displayedItems;
+    private com.siberanka.twilight.integration.items.InventoryItems inventoryItems;
     private com.siberanka.twilight.integration.text.ChatSprites chatSprites;
     private com.siberanka.twilight.integration.heads.PlayerHeads playerHeads;
     private com.siberanka.twilight.integration.heads.PlayerSkins playerSkins;
@@ -707,6 +708,12 @@ public final class TwilightPlugin extends JavaPlugin {
                     getDataFolder().toPath().resolve("chat-sprites.txt"));
             chatSprites.onNew(key -> scheduler.execute(() -> scheduleBuild("a new chat sprite was seen", 1200L)));
         }
+        if (getConfig().getBoolean("geyser.learn-inventory-items", false)) {
+            inventoryItems = com.siberanka.twilight.integration.items.InventoryItems.start(this,
+                    getDataFolder().toPath().resolve("inventory-items.txt"));
+            inventoryItems.onNew(key -> scheduler.execute(() ->
+                    scheduleBuild("a new custom item was seen in a player inventory", 1200L)));
+        }
         try {
             displayedItems = com.siberanka.twilight.integration.display.DisplayedItems.start(this,
                     getDataFolder().toPath().resolve("displayed-items.txt"), getConfig().getBoolean("geyser.visible-frame-models", true));
@@ -789,6 +796,7 @@ public final class TwilightPlugin extends JavaPlugin {
         }
         if (proxyChannel != null) proxyChannel.close();
         if (displayedItems != null) displayedItems.close();
+        if (inventoryItems != null) inventoryItems.close();
         if (chatSprites != null) chatSprites.close();
         if (playerHeads != null) playerHeads.close();
         if (playerSkins != null) playerSkins.close();
@@ -1881,7 +1889,10 @@ public final class TwilightPlugin extends JavaPlugin {
     /** Runtime items; another plugin's broken state never stops the build (the packs still describe the items). */
     private BukkitItemCollector.CollectionResult collectRuntimeItems() {
         try {
-            return BukkitItemCollector.collect();
+            var result = BukkitItemCollector.collect(inventoryItems == null ? List.of() : inventoryItems.stacks());
+            if (inventoryItems != null) inventoryItems.known(result.items().stream()
+                    .map(BukkitItemCollector::key).collect(java.util.stream.Collectors.toSet()));
+            return result;
         } catch (RuntimeException | LinkageError failure) {
             getLogger().log(Level.WARNING, "Runtime items could not be read; this build uses the packs only", failure);
             return new BukkitItemCollector.CollectionResult(List.of(), List.of(),

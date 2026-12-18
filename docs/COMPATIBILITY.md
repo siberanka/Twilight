@@ -66,6 +66,8 @@ follow `sources.datapacks`. Each build is also exported to `plugins/Twilight/exp
 and Geyser item mappings) for a proxy Geyser or another plugin that sends the pack
 (`geyser.send-pack-to-bedrock: false`).
 
+Datapack discovery reads Minecraft 26.x villager and wandering trader trade inputs and outputs and applies `given_item_modifier` only to the given stack, adding trade-only custom results to Bedrock mappings by default within discovery.
+
 | Source | Discovery | Conversion |
 |---|---|---|
 | ItemsAdder contents/data/cache/generated packs/API | Implemented | The generated output pack (what Java players download) outranks authored roots and data/cache, which fill gaps. A leftover folder without the plugin, or a pack the settings do not send while another provider sends one, only fills gaps. First-load, load-data, and pack-compressed events are observed. Incorrect ZIP entry sizes in `output/generated.zip` are tolerated within the actual expanded-byte limits. |
@@ -91,6 +93,8 @@ and Geyser item mappings) for a proxy Geyser or another plugin that sends the pa
 Twilight does not extract protected assets or reproduce paid plugin internals. Integrations use public APIs, documented file formats, and assets available to the server operator.
 
 ## Item conversion
+
+Opt-in `geyser.learn-inventory-items` schedules a build about a minute after noticing a new custom item on join, pickup or inventory close; direct inventory additions wait for one of those events, loot functions changing only counts, names, lore or enchantments are not evaluated, and backend biome changes alone do not trigger a build.
 
 Implemented:
 
@@ -257,6 +261,8 @@ pakete, `contents` çalışma klasörlerine sınırlar, `false` ise kapatır. D�
 eklenti için (`geyser.send-pack-to-bedrock: false`) `plugins/Twilight/export` dizinine (`Twilight.mcpack` ve
 Geyser eşya eşlemeleri) dışa aktarılır.
 
+Veri paketi keşfi Minecraft 26.x köylü ve gezgin tüccar ticaretlerinin girdilerini ve çıktılarını okur ve `given_item_modifier` değiştiricisini yalnızca verilen yığına uygular; keşif kapsamında varsayılan olarak yalnızca ticaret sonucu olan özel eşyaları Bedrock eşlemelerine ekler.
+
 | Kaynak | Keşif | Dönüşüm |
 |---|---|---|
 | ItemsAdder contents/data/cache/üretilmiş paketler/API | Uygulandı | Üretilen çıktı paketi (Java oyuncularının indirdiği) yazarın kök dizinlerinin ve data/cache'in önüne geçer; onlar boşlukları doldurur. Eklentisi olmayan kalıntı bir klasör veya başka bir sağlayıcı paket gönderirken ayarların göndermediği bir paket yalnızca boşlukları doldurur. İlk yükleme, veri yükleme ve paket sıkıştırma olayları izlenir. `output/generated.zip` dosyasındaki yanlış ZIP girdi boyutları, açılan gerçek bayt sayısı sınırlar içinde kaldığında derlemeyi durdurmaz. |
@@ -283,6 +289,8 @@ Twilight korumalı varlıkları çıkarmaz veya ücretli eklentilerin iç yapıs
 genel API'leri, belgelenmiş dosya biçimlerini ve sunucu işletmecisinin erişebildiği varlıkları kullanır.
 
 #### Eşya dönüşümü
+
+İsteğe bağlı `geyser.learn-inventory-items`, katılma, eşya alma veya envanter kapatmada yeni bir özel eşya fark ettikten yaklaşık bir dakika sonrasına derleme planlar; doğrudan envantere eklenenler bu olaylardan birini bekler, yalnızca sayı, ad, açıklama veya büyü değiştiren ganimet işlevleri değerlendirilmez ve yalnızca arka uç biyomlarının değişmesi derleme başlatmaz.
 
 Uygulananlar:
 

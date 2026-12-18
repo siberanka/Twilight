@@ -26,13 +26,13 @@ Twilight is a server-side Java-to-Bedrock custom-content compiler for Geyser. It
 
 ## Highlights
 
-- **Items and models:** Java item definitions and legacy custom model data are supported; cuboids remain volumetric. [Details](#conversion-and-safety-contract)
+- **Items and models:** Java item definitions and legacy custom model data are supported; cuboids remain volumetric, and opt-in `geyser.learn-inventory-items` schedules mappings for newly found inventory items. [Details](#conversion-and-safety-contract)
 - **Items and models:** Animated textures play on held items and item displays; inventory icons show the first frame. [Details](#conversion-and-safety-contract)
 - **Blocks and furniture:** Custom blocks get their own Bedrock look; item displays include furniture. [Details](#status-and-compatibility)
 - **Menus, HUD and text:** Java font metrics and container layout cover menus and text surfaces, with known limits. [Details](#conversion-and-safety-contract)
 - **Menus, HUD and text:** In 1.0.6-pre.3, `ui.scoreboard-numbers` controls sidebar numbers; `ui.sidebar-width: java` shows long sidebar lines and wide titles in full after a pack rebuild, while the default `bedrock` keeps the pack unchanged. Since 1.0.6-pre.4, Java dialogs use the text layout too. [Details](#conversion-and-safety-contract)
 - **Models and HUD plugins:** ModelEngine and BetterModel entity models, and the HUDs of CustomNameplates, TAB, AuraSkills and Magic, show on Bedrock as on Java. [Details](#status-and-compatibility)
-- **Datapacks and biomes:** Datapack content is discovered and custom biome colours can reach Bedrock. [Details](#discovery-and-automation)
+- **Datapacks and biomes:** Datapack content is discovered, including Minecraft 26.x trade inputs and outputs and the given-item modifier, and custom biome colours can reach Bedrock. [Details](#discovery-and-automation)
 - **Networks and proxies:** `TwilightProxy.jar` supplies each server's pack to Bedrock players. [Details](#twilight-proxy)
 - **Networks and proxies:** The Bedrock network layer runs on the proxy when Geyser is there. [Details](#bedrock-network)
 - **Safety and operations:** Strict builds protect the last known-good output, with a first-build fallback. [Details](#installation)
@@ -418,13 +418,13 @@ sunucunun paketini verir.
 
 #### Öne çıkanlar
 
-- **Eşyalar ve modeller:** Java eşya tanımları ve eski özel model verileri desteklenir; küboidler hacimli kalır. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
+- **Eşyalar ve modeller:** Java eşya tanımları ve eski özel model verileri desteklenir; küboidler hacimli kalır ve isteğe bağlı `geyser.learn-inventory-items` yeni bulunan envanter eşyalarının eşlenmesi için derleme planlar. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
 - **Eşyalar ve modeller:** Animasyonlu dokular eldeki eşyalarda ve eşya görüntülerinde oynar; envanter simgeleri ilk kareyi gösterir. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
 - **Bloklar ve mobilyalar:** Özel bloklar Bedrock'ta kendi görünümünü alır; eşya görüntüleri mobilyaları içerir. [Ayrıntılar](#durum-ve-uyumluluk)
 - **Menüler, HUD ve yazı:** Java font ölçüleri ve konteyner yerleşimi, bilinen sınırlarla menüleri ve yazı yüzeylerini kapsar. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
 - **Menüler, HUD ve yazı:** 1.0.6-pre.3'te `ui.scoreboard-numbers` yan tablo sayılarını denetler; `ui.sidebar-width: java` paket yeniden derlendikten sonra uzun yan tablo satırlarını ve geniş başlıkları tam gösterir, varsayılan `bedrock` ise paketi değiştirmez. 1.0.6-pre.4'ten beri Java diyalogları da yazı yerleşimini kullanır. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
 - **Modeller ve HUD eklentileri:** ModelEngine ve BetterModel varlık modelleri ile CustomNameplates, TAB, AuraSkills ve Magic HUD'ları Bedrock'ta Java'daki gibi görünür. [Ayrıntılar](#durum-ve-uyumluluk)
-- **Veri paketleri ve biyomlar:** Veri paketi içeriği keşfedilir ve özel biyom renkleri Bedrock'a ulaşabilir. [Ayrıntılar](#keşif-ve-otomasyon)
+- **Veri paketleri ve biyomlar:** Minecraft 26.x ticaret girdileri, çıktıları ve verilen eşya değiştiricisi dahil veri paketi içeriği keşfedilir ve özel biyom renkleri Bedrock'a ulaşabilir. [Ayrıntılar](#keşif-ve-otomasyon)
 - **Ağlar ve proxy'ler:** `TwilightProxy.jar`, Bedrock oyuncularına her sunucunun paketini sağlar. [Ayrıntılar](#twilight-proxy-1)
 - **Ağlar ve proxy'ler:** Geyser proxy'deyken Bedrock ağı katmanı proxy'de çalışır. [Ayrıntılar](#bedrock-ağı)
 - **Güvenlik ve işletim:** Katı derlemeler son iyi çıktıyı korur; ilk derleme için yedek davranış vardır. [Ayrıntılar](#kurulum)
