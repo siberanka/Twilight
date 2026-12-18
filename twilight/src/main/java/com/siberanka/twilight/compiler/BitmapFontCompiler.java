@@ -9,7 +9,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.siberanka.twilight.source.ResourceIndex;
 import com.siberanka.twilight.text.TextLayoutTable;
-import com.siberanka.twilight.text.RgbPalette;
 
 import java.awt.AlphaComposite;
 import java.awt.Graphics2D;
@@ -62,7 +61,6 @@ final class BitmapFontCompiler {
     private final boolean vanillaOverride;
     private final boolean textLayout;
     private final boolean shadedCopies;
-    private boolean rgbText;
     private final Map<String, ProblemBucket> problemGroups = new LinkedHashMap<>();
     // Content Java itself rejects: Bedrock already matches Java, so it is reported without failing a build.
     private final Map<String, ProblemBucket> noticeGroups = new LinkedHashMap<>();
@@ -96,12 +94,6 @@ final class BitmapFontCompiler {
     /** The largest glyph cell; a page is 16 cells wide (512: 8192x8192 pixels, 256 MiB in the client). */
     private int maxCell = MAX_CELL_SIZE;
 
-    /** Enables pre-coloured text glyphs when text layout is enabled. */
-    BitmapFontCompiler rgbText(boolean value) {
-        this.rgbText = value && textLayout;
-        return this;
-    }
-
     /**
      * Caps glyph cells (and so glyph pages) at {@code size} pixels. A glyph that needs a larger cell only because
      * Java draws it far above or below the text line is moved vertically to fit; one wider than the cell is left
@@ -128,7 +120,7 @@ final class BitmapFontCompiler {
     Result compile(Map<String, byte[]> packFiles) throws IOException {
         List<String> definitions = resources.paths().stream().map(BitmapFontCompiler::fontIdentifier)
                 .filter(java.util.Objects::nonNull).sorted().toList();
-        if (definitions.isEmpty() && !rgbText) return new Result(0, 0, 0, 0, 0, 0, null, List.of(), List.of());
+        if (definitions.isEmpty()) return new Result(0, 0, 0, 0, 0, 0, null, List.of(), List.of());
 
         Set<String> defaultClosure = new HashSet<>();
         if (definitions.contains("minecraft:default")) {
@@ -146,12 +138,11 @@ final class BitmapFontCompiler {
             mergeNamedFont(identifier, contextual);
         }
 
-        boolean layoutActive = textLayout && (!layoutSources.isEmpty() || rgbText);
+        boolean layoutActive = textLayout && !layoutSources.isEmpty();
         int spacerPage = layoutActive ? freePage(Set.of()) : -1;
         Map<Integer, Integer> aliases = layoutActive ? allocateAliases(spacerPage) : Map.of();
         Map<Integer, Integer> wide = layoutActive ? allocateWideVariants(spacerPage) : Map.of();
         Map<Integer, Integer> shades = layoutActive && shadedCopies ? allocateShades(spacerPage, wide) : Map.of();
-        RgbBank bank = rgbText ? allocateRgbBank(spacerPage) : new RgbBank(new int[0], new int[0][]);
 
         // 256 code points per page, pages and glyphs in code point order.
         Map<Integer, List<Glyph>> pages = new TreeMap<>();
@@ -173,7 +164,7 @@ final class BitmapFontCompiler {
             packFiles.put("font/glyph_%02X.png".formatted(spacerPage), TextureSet.png(spacerPage()));
             Map<Integer, Float> textAdvances = new TreeMap<>(sheetTextAdvances);
             textAdvances.putAll(vanillaTextAdvances());
-            table = layoutTable(wide, shades, ink, spacerPage << 8, textAdvances, bank);
+            table = layoutTable(wide, shades, ink, spacerPage << 8, textAdvances);
             packFiles.put(TextLayoutTable.PATH, table.toJson().toString().getBytes(StandardCharsets.UTF_8));
         }
         List<String> problems = new ArrayList<>(problemGroups.entrySet().stream()
@@ -182,8 +173,7 @@ final class BitmapFontCompiler {
                 " supplementary-plane glyph(s) cannot be represented by Bedrock BMP pages");
         if (!unsupportedBaselineProviders.isEmpty()) problems.add(unsupportedBaselineProviders.size() +
                 " invalid Java bitmap height/ascent provider(s) were skipped");
-        int direct = glyphs.size() - aliases.size() - wide.size() - shades.size()
-                - bank.chars().length * bank.glyphs().length;
+        int direct = glyphs.size() - aliases.size() - wide.size() - shades.size();
         List<String> notices = noticeGroups.entrySet().stream()
                 .map(entry -> entry.getValue().format(entry.getKey())).toList();
         return new Result(direct, pages.size(), vanillaFallbackTextures.size(), namedFonts, namedGlyphs,
@@ -799,114 +789,6 @@ final class BitmapFontCompiler {
 
     private record ShadeKey(GlyphKey glyph, boolean trailingMarker) {}
 
-    private record RgbBank(int[] chars, int[][] glyphs) {}
-
-    private RgbBank allocateRgbBank(int spacerPage) {
-        Map<Integer, Glyph> sources = rgbSources();
-        int[] chars = sources.keySet().stream().mapToInt(Integer::intValue).toArray();
-        if (chars.length == 0) return new RgbBank(chars, new int[0][]);
-        Set<Integer> reserved = new HashSet<>(Set.of(spacerPage));
-        List<int[]> rows = new ArrayList<>();
-        int page = -1, slot = 256;
-        for (int base = 0; base < RgbPalette.BASES.length; base++) {
-            int capacity = (page < 0 ? 0 : 256 - slot) + 256 * countFreePages(reserved);
-            if (capacity < chars.length) break;
-            int colour = RgbPalette.BASES[base];
-            Map<BufferedImage, BufferedImage> coloured = new java.util.IdentityHashMap<>();
-            int[] row = new int[chars.length];
-            for (int i = 0; i < chars.length; i++) {
-                if (slot == 256) {
-                    page = freePage(reserved);
-                    reserved.add(page);
-                    slot = 0;
-                }
-                int code = page << 8 | slot++;
-                Glyph source = sources.get(chars[i]);
-                BufferedImage image = coloured.computeIfAbsent(source.image(), sheet -> colourSheet(sheet, colour));
-                glyphs.put(code, source.withCodePoint(code).withImage(image));
-                row[i] = code;
-            }
-            rows.add(row);
-        }
-        if (rows.size() < RgbPalette.BASES.length) {
-            notice("ui.java-rgb-text: " + rows.size() + " of " + RgbPalette.BASES.length
-                    + " extra text colours fit in the free glyph pages", "RGB bank");
-        }
-        return new RgbBank(chars, rows.toArray(new int[0][]));
-    }
-
-    private static BufferedImage colourSheet(BufferedImage source, int colour) {
-        BufferedImage result = new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < source.getHeight(); y++) {
-            for (int x = 0; x < source.getWidth(); x++) {
-                int pixel = source.getRGB(x, y);
-                result.setRGB(x, y, pixel & 0xFF000000 | RgbPalette.combine(pixel & 0xFFFFFF, colour));
-            }
-        }
-        return result;
-    }
-
-    private Map<Integer, Glyph> rgbSources() {
-        Map<Integer, Glyph> found = new TreeMap<>();
-        if (vanillaAssets == null) {
-            notice("ui.java-rgb-text needs the Java font: enable generation.download-vanilla-assets", "Java font");
-            return found;
-        }
-        try {
-            var definition = vanillaAssets.readFontDefinition("assets/minecraft/font/include/default.json");
-            if (definition.isEmpty()) {
-                notice("ui.java-rgb-text needs the Java font: enable generation.download-vanilla-assets", "Java font");
-                return found;
-            }
-            JsonElement providers = JsonParser.parseString(new String(definition.get(), StandardCharsets.UTF_8))
-                    .getAsJsonObject().get("providers");
-            if (providers == null || !providers.isJsonArray()) return found;
-            Set<Integer> seen = new HashSet<>();
-            for (JsonElement element : providers.getAsJsonArray()) {
-                JsonObject provider = element.getAsJsonObject();
-                String file = identifier(string(provider, "file"), "minecraft");
-                if (!string(provider, "type").endsWith("bitmap") || !VANILLA_FONT_SHEET.matcher(file).matches()) continue;
-                String path = texturePath(file);
-                var override = resources.find(path);
-                var bytes = override.isPresent() ? java.util.Optional.of(override.get().readBytes()) : vanillaAssets.readTexture(path);
-                if (bytes.isEmpty()) continue;
-                BufferedImage image = PngImages.read(bytes.get());
-                List<String> rows = new ArrayList<>();
-                provider.getAsJsonArray("chars").forEach(row -> rows.add(row.getAsString()));
-                if (image == null || rows.isEmpty()) continue;
-                int columns = gridColumns(rows);
-                if (columns < 1) continue;
-                int width = image.getWidth() / columns, height = image.getHeight() / rows.size();
-                if (width < 1 || height < 1) continue;
-                int declaredHeight = integer(provider, "height", 8);
-                int ascent = integer(provider, "ascent", declaredHeight);
-                if (declaredHeight < 1 || ascent > declaredHeight) continue;
-                double displayWidth = width * (declaredHeight / (double) height);
-                for (int row = 0; row < rows.size(); row++) {
-                    int[] points = rows.get(row).codePoints().toArray();
-                    for (int column = 0; column < points.length && column < columns; column++) {
-                        int cp = points[column];
-                        if (!rgbCharacter(cp) || !seen.add(cp)) continue;
-                        int x = column * width, y = row * height;
-                        int advance = javaAdvance(actualWidth(image, x, y, width, height), declaredHeight / (float) height);
-                        Glyph glyph = new Glyph(cp, image, x, y, width, height, declaredHeight, ascent, MIN_CELL_SIZE, advance);
-                        int cell = minimumCellSize(glyph, displayWidth, maxCell);
-                        if (cell != 0) found.put(cp, glyph.withCellSize(cell));
-                    }
-                }
-            }
-        } catch (IOException | RuntimeException failure) {
-            notice("ui.java-rgb-text could not read the Java font", message(failure));
-            found.clear();
-        }
-        return found;
-    }
-
-    private static boolean rgbCharacter(int cp) {
-        return cp >= 0x21 && cp <= 0x7E || cp >= 0xC0 && cp <= 0xFF && cp != 0xD7 && cp != 0xF7
-                || cp == 0x11E || cp == 0x11F || cp == 0x130 || cp == 0x131 || cp == 0x15E || cp == 0x15F;
-    }
-
     /** The texture as Java draws it with the {@link #TITLE_SHADE} colour: each channel multiplied, alpha kept. */
     static BufferedImage shade(BufferedImage source) {
         BufferedImage shaded = new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_INT_ARGB);
@@ -991,8 +873,7 @@ final class BitmapFontCompiler {
     }
 
     private TextLayoutTable layoutTable(Map<Integer, Integer> wide, Map<Integer, Integer> shades,
-                                        Map<Integer, int[]> ink, int spacerFirst, Map<Integer, Float> textAdvances,
-                                        RgbBank bank) {
+                                        Map<Integer, int[]> ink, int spacerFirst, Map<Integer, Float> textAdvances) {
         Map<String, Map<Integer, TextLayoutTable.Entry>> fonts = new TreeMap<>();
         layoutSources.forEach((font, sources) -> {
             Map<Integer, TextLayoutTable.Entry> entries = new TreeMap<>();
@@ -1026,9 +907,8 @@ final class BitmapFontCompiler {
         Map<String, Integer> native_ = new TreeMap<>(nativeFonts);
         native_.keySet().removeAll(mixedNativeFonts);
         native_.remove(TextLayoutTable.DEFAULT_FONT);
-        TextLayoutTable table = new TextLayoutTable(fonts, spacerFirst, SPACER_COUNT, TextLayoutTable.ORIGIN, textAdvances, usableShades)
+        return new TextLayoutTable(fonts, spacerFirst, SPACER_COUNT, TextLayoutTable.ORIGIN, textAdvances, usableShades)
                 .withNativeFonts(native_);
-        return bank.glyphs().length > 0 ? table.withRgbBank(bank.chars(), bank.glyphs()) : table;
     }
 
     /** First inked column and inked width of each glyph cell, as Bedrock measures them (alpha above zero). */

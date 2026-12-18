@@ -227,7 +227,6 @@ public final class BedrockPackCompiler {
     }
     private boolean pocketJavaLayout = true;
     private String scoreboardNumbers = "shown";
-    private boolean rgbText;
     private boolean customBlocks = true;
     private Map<String, CustomItemDescriptor.Equipment> baseEquipment = Map.of();
 
@@ -266,12 +265,6 @@ public final class BedrockPackCompiler {
     /** Selects how the sidebar displays score numbers. */
     public BedrockPackCompiler withScoreboardNumbers(String mode) {
         this.scoreboardNumbers = mode;
-        return this;
-    }
-
-    /** Enables the pre-coloured Java text glyph bank. */
-    public BedrockPackCompiler withRgbText(boolean value) {
-        this.rgbText = value;
         return this;
     }
     private int maxGlyphCell = 512;
@@ -826,11 +819,11 @@ public final class BedrockPackCompiler {
             sounds = new SoundCompiler(resources, config.vanillaOverride(), vanillaAssets).compile(packFiles);
         } else if (vanillaAssets == null) {
             fonts = new BitmapFontCompiler(resources, null, config.vanillaOverride(), textLayout, config.javaGlyphTint())
-                    .rgbText(rgbText).maxCell(maxGlyphCell).compile(packFiles);
+                    .maxCell(maxGlyphCell).compile(packFiles);
             sounds = new SoundCompiler(resources, config.vanillaOverride(), null).compile(packFiles);
         } else {
             fonts = new BitmapFontCompiler(resources, vanillaAssets, config.vanillaOverride(), textLayout, config.javaGlyphTint())
-                    .rgbText(rgbText).maxCell(maxGlyphCell).compile(packFiles);
+                    .maxCell(maxGlyphCell).compile(packFiles);
             sounds = new SoundCompiler(resources, config.vanillaOverride(), vanillaAssets).compile(packFiles);
         }
         problems.addAll(fonts.problems());

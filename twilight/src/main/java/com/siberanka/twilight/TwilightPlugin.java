@@ -939,7 +939,6 @@ public final class TwilightPlugin extends JavaPlugin {
                         + "|own=" + Integer.toHexString(new java.util.TreeSet<>(shownOwn).hashCode())
                         + "|heads=" + Integer.toHexString(java.util.Objects.hash(headSkins, headNames)) + "|pocket=" + pocketContainerLayout()
                         + "|scoreboard=" + scoreboardNumbers()
-                        + "|rgb=" + getConfig().getBoolean("ui.java-rgb-text", false)
                         + "|experimental=" + features
                         + "|entity-textures=" + nativeTextures
                         + "|entity-texture-variants=" + nativeVariants
@@ -992,7 +991,6 @@ public final class TwilightPlugin extends JavaPlugin {
                                 .withMaxAnimatedFrame(maxAnimatedFrame)
                                 .withPocketContainerLayout(pocketContainerLayout())
                                 .withScoreboardNumbers(scoreboardNumbers())
-                                .withRgbText(getConfig().getBoolean("ui.java-rgb-text", false))
                                 .withCustomBlocks(getConfig().getBoolean("geyser.custom-blocks", true)).withBlockLights(blockLights)
                                 .withBaseEquipment(runtimeCollection.baseEquipment())
                                 .build(sources, liveItems);
@@ -1020,7 +1018,6 @@ public final class TwilightPlugin extends JavaPlugin {
                                 .withMaxAnimatedFrame(maxAnimatedFrame)
                                 .withPocketContainerLayout(pocketContainerLayout())
                                 .withScoreboardNumbers(scoreboardNumbers())
-                                .withRgbText(getConfig().getBoolean("ui.java-rgb-text", false))
                                 .withCustomBlocks(getConfig().getBoolean("geyser.custom-blocks", true)).withBlockLights(blockLights)
                                 .withBaseEquipment(runtimeCollection.baseEquipment())
                                 .build(sources, liveItems);
@@ -1683,10 +1680,14 @@ public final class TwilightPlugin extends JavaPlugin {
                 ExperimentalFeature.NOT_IN_RELEASE);
     }
 
+    /** Settings of earlier prereleases that no longer exist; a config that still has them gets no warning. */
+    static final java.util.Set<String> RETIRED_CONFIG_KEYS = java.util.Set.of("ui.java-rgb-text");
+
     /** Keys of switches left out of this release: they get the withheld notice, not the unknown-setting one. */
     static java.util.Set<String> withheldConfigKeys() {
         java.util.Set<String> keys = new java.util.HashSet<>();
         for (ExperimentalFeature feature : ExperimentalFeature.NOT_IN_RELEASE) keys.add(feature.configKey());
+        keys.addAll(RETIRED_CONFIG_KEYS);
         return java.util.Set.copyOf(keys);
     }
 

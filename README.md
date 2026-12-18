@@ -30,7 +30,7 @@ Twilight is a server-side Java-to-Bedrock custom-content compiler for Geyser. It
 - **Items and models:** Animated textures play on held items and item displays; inventory icons show the first frame. [Details](#conversion-and-safety-contract)
 - **Blocks and furniture:** Custom blocks get their own Bedrock look; item displays include furniture. [Details](#status-and-compatibility)
 - **Menus, HUD and text:** Java font metrics and container layout cover menus and text surfaces, with known limits. [Details](#conversion-and-safety-contract)
-- **Menus, HUD and text:** In 1.0.6-pre.3, opt-in `ui.java-rgb-text` adds RGB text; `ui.scoreboard-numbers` controls sidebar numbers. [Details](#conversion-and-safety-contract)
+- **Menus, HUD and text:** In 1.0.6-pre.3, `ui.scoreboard-numbers` controls sidebar numbers. Since 1.0.6-pre.4, Java dialogs use the text layout too. [Details](#conversion-and-safety-contract)
 - **Models and HUD plugins:** ModelEngine and BetterModel entity models, and the HUDs of CustomNameplates, TAB, AuraSkills and Magic, show on Bedrock as on Java. [Details](#status-and-compatibility)
 - **Datapacks and biomes:** Datapack content is discovered and custom biome colours can reach Bedrock. [Details](#discovery-and-automation)
 - **Networks and proxies:** `TwilightProxy.jar` supplies each server's pack to Bedrock players. [Details](#twilight-proxy)
@@ -46,7 +46,7 @@ Twilight is a server-side Java-to-Bedrock custom-content compiler for Geyser. It
 installing, keep backups, and [report problems](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
-The latest prerelease, 1.0.6-pre.3, adds opt-in RGB and gradient text, sidebar numbers that can follow Java, and Riptide for custom tridents where the client can use them; see the [release notes](RELEASE_NOTES.md).
+The latest prerelease, 1.0.6-pre.4, shows Java dialogs with custom-font icons and translations like chat; 1.0.6-pre.3 added sidebar numbers that can follow Java, and Riptide for custom tridents where the client can use them; see the [release notes](RELEASE_NOTES.md).
 
 1.0.5 leaves CraftEngine content to CraftEngine's own Geyser extension when that extension has generated its
 data, gives items from content plugins their Java eating and use behaviour on Bedrock, and, in new configurations,
@@ -100,17 +100,15 @@ HUDs. These are acceptance obligations, not a count of passing tests.
 
 The dated captures below show visual acceptance tests.
 
-### 18 December: RGB text and HUD plugins
+### 18 December: HUD plugins and Java dialogs
 
 Captured on Paper 26.3 with Geyser 2.12.2, Java 26.3 and Bedrock 26.70. CustomNameplates' default art is Apache-2.0.
 
 <table>
-  <tr><th>Java, Bedrock with <code>ui.java-rgb-text: true</code>, and Bedrock without it: chat gradients, bold, rainbow, Turkish letters, title and subtitle</th></tr>
-  <tr><td><img src="docs/images/acceptance/2026-12-18-text/rgb-text.png" alt="Java and Bedrock with and without RGB text: gradients, bold, rainbow, Turkish letters, title and subtitle" width="100%"></td></tr>
-  <tr><th>The same Bedrock screen alternating the 28 colour codes and pre-coloured letters</th></tr>
-  <tr><td><img src="docs/images/acceptance/2026-12-18-text/rgb-text.gif" alt="Bedrock screen alternating the 28 colour codes and pre-coloured letters" width="100%"></td></tr>
   <tr><th>CustomNameplates' default HUD and a recoloured boss bar on Java and Bedrock</th></tr>
   <tr><td><img src="docs/images/acceptance/2026-12-18-text/hud-bossbar.png" alt="CustomNameplates default HUD and a recoloured boss bar on Java and Bedrock" width="100%"></td></tr>
+  <tr><th>A Java dialog on Bedrock before 1.0.6-pre.4 (left) and with it (right): custom-font icons</th></tr>
+  <tr><td><img src="docs/images/acceptance/2026-12-18-text/dialog.png" alt="Bedrock form of a Java dialog: icon letters before, icon images after" width="100%"></td></tr>
 </table>
 
 ### 4–5 October: menus, biomes, boss bars and models
@@ -337,7 +335,7 @@ Each operation writes a dedicated UTF-8 log under `plugins/Twilight/logs`, for e
 - Single-layer texture-only bows and crossbows reuse Bedrock's native pose, pull geometry, and animation controllers. Volumetric legacy pull stages retain separate Java geometry and display transforms behind one runtime-selected Bedrock attachable. Crossbow arrow/rocket loads and fishing-rod cast models become explicit Geyser predicates, preserving their distinct states.
 - Supported bitmap providers use adaptive 16-to-512-pixel cells with measured Java height/ascent alignment. Atlas growth preserves authored display dimensions; overflow beyond the supported bounds and custom spacing fail strict conversion. Six metric probes, 36 real glyphs and six further UI/HUD images were compared in both clients. Chest titles use Java font metrics (spacing, negative shifts, bearings and remapped characters); fractional sampling remains a limitation. Large atlases also increase memory use; see the wide glyph review. Named fonts contribute only globally safe, collision-free BMP private-use glyphs.
 - Text is laid out for Bedrock players with Java font metrics (`ui.java-text-layout: true`): fonts from all packs are combined like Java, spacing and negative-shift characters become invisible spacers, and characters Java remaps or named fonts use receive private-use aliases. Chest titles, chat, action bar, titles, boss bars, scoreboards, entity names and text displays are covered (`ui.java-text-surfaces: true`); item names and lore are not. Titles without a colour show their images darkened like Java (`ui.java-glyph-tint: true`), and the packs' translations reach Bedrock players (`ui.java-translations: true`). Text and images moved back over earlier ones (stacked menu art, CustomNameplates backgrounds) get one Bedrock label per layer in chest titles, the action bar and boss bars (`ui.java-text-layers: true`). Offset tags a content plugin left unreplaced (`:offset_-8:`, `%img_offset_-8%`, `%nexo_shift_-8%`, `<shift:-8>`) move the text like the offsets they stand for ([wiki](WIKI.md#offset-tags)). A glyph directly after text without a space can still differ by a unit.
-  Opt-in `ui.java-rgb-text` adds pre-coloured letters for Java RGB text on supported surfaces. `ui.scoreboard-numbers` can show numbers (default), hide them, or follow Java's blank and fixed number formats.
+  Java dialogs use chat's text layout, showing custom-font icons as pack images and resolving Java translation keys, while plain text, legacy colours and Turkish letters stay unchanged. `ui.scoreboard-numbers` can show numbers (default), hide them, or follow Java's blank and fixed number formats.
 - Datapack and plugin biomes keep their exact grass, foliage, water, fog and sky colours and their climate on Bedrock: the pack redefines 25 Bedrock biomes that only old worlds use. With more custom looks, the current RealisticSeasons season goes first and the rest show as the closest vanilla biome or slot; biome changes (`/fillbiome`, seasons) reach Bedrock players without a rejoin (`world.bedrock-biome-matching: true`).
 - Custom blocks of content plugins (ItemsAdder's and CraftEngine's ores and blocks on note blocks, mushroom blocks and tripwire) get their own Bedrock look instead of the vanilla block, and the items that place them show the block in 3D in the inventory and when dropped (`geyser.custom-blocks: true`; [wiki](WIKI.md#custom-blocks)).
 - Ridden players and mobs hide their Bedrock name like Java, so nameplate plugins show only their plate, and Bedrock's dark name tag box is hidden when CustomNameplates draws its own backgrounds (`ui.nametag-background: auto`).
@@ -424,7 +422,7 @@ sunucunun paketini verir.
 - **Eşyalar ve modeller:** Animasyonlu dokular eldeki eşyalarda ve eşya görüntülerinde oynar; envanter simgeleri ilk kareyi gösterir. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
 - **Bloklar ve mobilyalar:** Özel bloklar Bedrock'ta kendi görünümünü alır; eşya görüntüleri mobilyaları içerir. [Ayrıntılar](#durum-ve-uyumluluk)
 - **Menüler, HUD ve yazı:** Java font ölçüleri ve konteyner yerleşimi, bilinen sınırlarla menüleri ve yazı yüzeylerini kapsar. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
-- **Menüler, HUD ve yazı:** 1.0.6-pre.3'te isteğe bağlı `ui.java-rgb-text` RGB yazıyı ekler; `ui.scoreboard-numbers` yan tablo sayılarını denetler. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
+- **Menüler, HUD ve yazı:** 1.0.6-pre.3'te `ui.scoreboard-numbers` yan tablo sayılarını denetler. 1.0.6-pre.4'ten beri Java diyalogları da yazı yerleşimini kullanır. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
 - **Modeller ve HUD eklentileri:** ModelEngine ve BetterModel varlık modelleri ile CustomNameplates, TAB, AuraSkills ve Magic HUD'ları Bedrock'ta Java'daki gibi görünür. [Ayrıntılar](#durum-ve-uyumluluk)
 - **Veri paketleri ve biyomlar:** Veri paketi içeriği keşfedilir ve özel biyom renkleri Bedrock'a ulaşabilir. [Ayrıntılar](#keşif-ve-otomasyon)
 - **Ağlar ve proxy'ler:** `TwilightProxy.jar`, Bedrock oyuncularına her sunucunun paketini sağlar. [Ayrıntılar](#twilight-proxy-1)
@@ -440,7 +438,7 @@ sunucunun paketini verir.
 yedek alın ve [sorunları bildirin](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
-En son ön sürüm 1.0.6-pre.3, isteğe bağlı RGB ve renk geçişli yazı, Java'yı izleyebilen yan tablo sayıları ve istemcinin kullanabildiği özel üç dişli mızraklar için Riptide ekler; [sürüm notlarına](RELEASE_NOTES.md#türkçe) bakın.
+En son ön sürüm 1.0.6-pre.4, Java diyaloglarını sohbetteki gibi özel font simgeleri ve çevirilerle gösterir; 1.0.6-pre.3, Java'yı izleyebilen yan tablo sayıları ve istemcinin kullanabildiği özel üç dişli mızraklar için Riptide ekledi; [sürüm notlarına](RELEASE_NOTES.md#türkçe) bakın.
 
 1.0.5, CraftEngine'in kendi Geyser uzantısı verisini ürettiğinde CraftEngine içeriğini o uzantıya bırakır, içerik
 eklentilerinin eşyalarına Bedrock'ta Java'daki yeme ve kullanma davranışını verir ve yeni yapılandırmalarda model
@@ -499,17 +497,15 @@ yükümlülükleridir.
 
 Tarihli görüntüler aşağıda görsel kabul testlerini gösterir.
 
-##### 18 Aralık: RGB yazı ve HUD eklentileri
+##### 18 Aralık: HUD eklentileri ve Java diyalogları
 
 Paper 26.3 üzerinde Geyser 2.12.2, Java 26.3 ve Bedrock 26.70 ile çekildi. CustomNameplates'in varsayılan görselleri Apache-2.0 lisanslıdır.
 
 <table>
-  <tr><th>Java, <code>ui.java-rgb-text: true</code> ile Bedrock ve onsuz Bedrock: sohbette renk geçişleri, kalın yazı, gökkuşağı, Türkçe harfler, başlık ve alt başlık</th></tr>
-  <tr><td><img src="docs/images/acceptance/2026-12-18-text/rgb-text.png" alt="Java ve RGB yazı açık ve kapalı Bedrock: renk geçişleri, kalın yazı, gökkuşağı, Türkçe harfler, başlık ve alt başlık" width="100%"></td></tr>
-  <tr><th>Aynı Bedrock ekranında 28 renk kodu ile önceden renklendirilmiş harflerin dönüşümlü gösterimi</th></tr>
-  <tr><td><img src="docs/images/acceptance/2026-12-18-text/rgb-text.gif" alt="Bedrock ekranında 28 renk kodu ile önceden renklendirilmiş harflerin dönüşümlü gösterimi" width="100%"></td></tr>
   <tr><th>Java ve Bedrock'ta CustomNameplates'in varsayılan HUD'ı ve yeniden renklendirilmiş boss çubuğu</th></tr>
   <tr><td><img src="docs/images/acceptance/2026-12-18-text/hud-bossbar.png" alt="Java ve Bedrock'ta CustomNameplates varsayılan HUD'ı ve yeniden renklendirilmiş boss çubuğu" width="100%"></td></tr>
+  <tr><th>Bedrock'ta bir Java diyaloğu, 1.0.6-pre.4 öncesi (solda) ve sonrası (sağda): özel font simgeleri</th></tr>
+  <tr><td><img src="docs/images/acceptance/2026-12-18-text/dialog.png" alt="Bir Java diyaloğunun Bedrock formu: önce simge harfleri, sonra simge görselleri" width="100%"></td></tr>
 </table>
 
 ##### 4–5 Ekim: menüler, biyomlar, boss çubukları ve modeller
@@ -735,7 +731,7 @@ dönüşüm sorunlarını, çalışan iş parçacığını ve tam yığın izler
   katman başına bir Bedrock etiketi alır (`ui.java-text-layers: true`). Bir içerik eklentisinin
   değiştirmeden bıraktığı kaydırma etiketleri (`:offset_-8:`, `%img_offset_-8%`, `%nexo_shift_-8%`,
   `<shift:-8>`) yazıyı temsil ettikleri kaydırmalar gibi kaydırır ([wiki](WIKI.md#kaydırma-etiketleri)).
-  Yazının hemen ardından boşluksuz gelen bir glif hâlâ bir birim farklı olabilir. İsteğe bağlı `ui.java-rgb-text`, desteklenen yüzeylerde Java RGB yazısı için önceden renklendirilmiş harfler ekler. `ui.scoreboard-numbers` sayıları gösterebilir (varsayılan), gizleyebilir veya Java'nın boş ve sabit sayı biçimlerini izleyebilir.
+  Yazının hemen ardından boşluksuz gelen bir glif hâlâ bir birim farklı olabilir. Java diyalogları sohbetin yazı yerleşimini kullanarak özel font simgelerini paket görselleriyle gösterir, Java çeviri anahtarlarını çözer; düz yazı, eski renkler ve Türkçe harfler değişmez. `ui.scoreboard-numbers` sayıları gösterebilir (varsayılan), gizleyebilir veya Java'nın boş ve sabit sayı biçimlerini izleyebilir.
 - Datapack ve eklenti biyomları Bedrock'ta birebir çimen, yaprak, su, sis ve gökyüzü renklerini ve
   iklimlerini korur: paket yalnızca eski dünyaların kullandığı 25 Bedrock biyomunu yeniden tanımlar. Daha
   fazla özel görünüm olduğunda geçerli RealisticSeasons mevsimi önce gelir, geri kalanlar en yakın vanilla

@@ -26,12 +26,10 @@ biome ambience and overrides, held weapons, weapon animations and trident projec
 equipment, wearable rigs, provider wearables, offhand cosmetics, emissive items, texture deduplication, the
 animated-frame cap, placed furniture and horse armour slots.
 
-Karlo_W also proposed RGB and gradient text (https://github.com/engrkarlo/Twilight/pull/5), scoreboard
+Karlo_W also proposed scoreboard
 numbers through bundled packs (https://github.com/engrkarlo/Twilight/pull/7), and custom trident Riptide
 (https://github.com/engrkarlo/Twilight/pull/8). siberanka reimplemented these with independent code and
-tests and extended the Bedrock-measured colour model, page budget, surface rules, byte-identical off state
-and Java-exact scoreboard mode. Karlo_W credited KaizerHUD-Studio (https://github.com/tomzangsad/KaizerHUD-Studio)
-as prior art for pre-coloured glyphs; Twilight copies no code or assets from it.
+tests and extended them with Java-exact scoreboard mode.
 
 Third-party material
 

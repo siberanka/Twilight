@@ -70,43 +70,20 @@ final class AdventureTextLayout {
     /** @param title a container title, whose uncoloured images Java darkens (see {@link TextLayoutTable#shade}) */
     static Object layout(TextLayoutTable table, Object component, TextLayout.Mode mode,
                          Function<String, String> translations, boolean title) throws ReflectiveOperationException {
-        return layout(table, component, mode, translations, title, RGB_BUDGET);
-    }
-
-    /** Text budget of the RGB colour transform; a larger result keeps its colours as Geyser maps them. */
-    static final int RGB_BUDGET = 4096;
-
-    /** @param rgbBudget see {@link #RGB_BUDGET}; boss bars need a smaller one (Bedrock cuts long boss names) */
-    static Object layout(TextLayoutTable table, Object component, TextLayout.Mode mode,
-                         Function<String, String> translations, boolean title, int rgbBudget)
-            throws ReflectiveOperationException {
-        return layout(table, component, mode, translations, title, rgbBudget, true);
-    }
-
-    /** @param rgbGlyphs see {@link RgbText#apply(Adventure, Object, TextLayoutTable, int, boolean)} */
-    static Object layout(TextLayoutTable table, Object component, TextLayout.Mode mode,
-                         Function<String, String> translations, boolean title, int rgbBudget, boolean rgbGlyphs)
-            throws ReflectiveOperationException {
         Adventure adventure = Adventure.of(component);
         List<TextLayout.Segment> segments = segments(adventure, component, translations, title);
         TextLayout.Result result = TextLayout.layout(table, segments, mode);
         boolean origin = mode == TextLayout.Mode.CONTAINER && table.containerOrigin() > 0;
-        if (result.customCharacters() == 0 && !origin) return rgb(adventure, component, table, mode, rgbBudget, rgbGlyphs);
+        if (result.customCharacters() == 0 && !origin) return component;
         List<String> texts = new ArrayList<>(result.texts());
         String lead = boldLead(table, segments, texts);
         Object rebuilt = rebuild(adventure, component, texts, new int[]{0}, translations);
-        if (result.suffix().isEmpty() && lead.isEmpty()) return rgb(adventure, rebuilt, table, mode, rgbBudget, rgbGlyphs);
+        if (result.suffix().isEmpty() && lead.isEmpty()) return rebuilt;
         // An unstyled wrapper keeps the padding free of the text's own style: Bedrock widens bold spacers.
         Object wrapper = adventure.text("");
         if (!lead.isEmpty()) wrapper = adventure.append(wrapper, adventure.text(lead));
         wrapper = adventure.append(wrapper, rebuilt);
-        return rgb(adventure, result.suffix().isEmpty() ? wrapper : adventure.append(wrapper, adventure.text(result.suffix())), table, mode, rgbBudget, rgbGlyphs);
-    }
-
-    private static Object rgb(Adventure adventure, Object value, TextLayoutTable table, TextLayout.Mode mode,
-                              int budget, boolean glyphs) throws ReflectiveOperationException {
-        return table.rgbBaseCount() == 0 || mode == TextLayout.Mode.CONTAINER ? value
-                : RgbText.apply(adventure, value, table, budget, glyphs);
+        return result.suffix().isEmpty() ? wrapper : adventure.append(wrapper, adventure.text(result.suffix()));
     }
 
     /**
@@ -155,19 +132,6 @@ final class AdventureTextLayout {
     static List<Object> layered(TextLayoutTable table, Object component, TextLayout.Mode mode,
                                 Function<String, String> translations, boolean title, int linesPerUnit,
                                 boolean shadows, int maxLayers) throws ReflectiveOperationException {
-        return layered(table, component, mode, translations, title, linesPerUnit, shadows, maxLayers, true);
-    }
-
-    static List<Object> layered(TextLayoutTable table, Object component, TextLayout.Mode mode,
-                                Function<String, String> translations, boolean title, int linesPerUnit,
-                                boolean shadows, int maxLayers, boolean rgb) throws ReflectiveOperationException {
-        return layered(table, component, mode, translations, title, linesPerUnit, shadows, maxLayers, rgb, true);
-    }
-
-    static List<Object> layered(TextLayoutTable table, Object component, TextLayout.Mode mode,
-                                Function<String, String> translations, boolean title, int linesPerUnit,
-                                boolean shadows, int maxLayers, boolean rgb, boolean rgbGlyphs)
-            throws ReflectiveOperationException {
         Adventure adventure = Adventure.of(component);
         List<TextLayout.Segment> segments = new ArrayList<>(segments(adventure, component, translations, title));
         List<Object> styles = new ArrayList<>();
@@ -188,7 +152,7 @@ final class AdventureTextLayout {
                 Object text = adventure.text(run.text());
                 root = adventure.append(root, run.segment() < 0 ? text : adventure.withStyle(text, styles.get(run.segment())));
             }
-            layers.add(rgb && table.rgbBaseCount() > 0 ? RgbText.apply(adventure, root, table, RGB_BUDGET, rgbGlyphs) : root);
+            layers.add(root);
         }
         return layers;
     }
@@ -317,8 +281,7 @@ final class AdventureTextLayout {
     /** Adventure access through the (possibly relocated) runtime classes of a component. */
     record Adventure(Class<?> component, Class<?> textComponent, Class<?> scoreComponent, Class<?> nbtComponent, Method children, Method withChildren,
                      Method style, Method font, Method keyString, Method content, Method withContent,
-                     Method text, Method append, Method decoration, Object boldDecoration, Object italicDecoration,
-                     Method color, Method colorValue) {
+                     Method text, Method append, Method decoration, Object boldDecoration, Method color) {
         static Adventure of(Object sample) throws ReflectiveOperationException {
             Adventure cached = ADVENTURE.get(sample.getClass());
             if (cached != null) return cached;
@@ -332,12 +295,9 @@ final class AdventureTextLayout {
             Class<?> style = Class.forName(base + ".text.format.Style", false, loader);
             Class<?> key = Class.forName(base + ".key.Key", false, loader);
             Class<?> decorations = Class.forName(base + ".text.format.TextDecoration", false, loader);
-            Class<?> textColor = Class.forName(base + ".text.format.TextColor", false, loader);
             Object bold = null;
-            Object italic = null;
             for (Object constant : decorations.getEnumConstants()) {
                 if (((Enum<?>) constant).name().equals("BOLD")) bold = constant;
-                if (((Enum<?>) constant).name().equals("ITALIC")) italic = constant;
             }
             Adventure adventure = new Adventure(component, textComponent,
                     optionalClass(base + ".text.ScoreComponent", loader), optionalClass(base + ".text.NBTComponent", loader),
@@ -345,8 +305,7 @@ final class AdventureTextLayout {
                     component.getMethod("style"), style.getMethod("font"), key.getMethod("asString"),
                     textComponent.getMethod("content"), textComponent.getMethod("content", String.class),
                     component.getMethod("text", String.class), component.getMethod("append", component),
-                    style.getMethod("decoration", decorations), bold, italic, style.getMethod("color"),
-                    textColor.getMethod("value"));
+                    style.getMethod("decoration", decorations), bold, style.getMethod("color"));
             ADVENTURE.put(sample.getClass(), adventure);
             return adventure;
         }

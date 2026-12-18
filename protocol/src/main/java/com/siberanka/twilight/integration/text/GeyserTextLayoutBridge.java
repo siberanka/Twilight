@@ -13,12 +13,15 @@ import org.geysermc.geyser.registry.Registries;
 import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.translator.protocol.PacketTranslator;
 import org.geysermc.mcprotocollib.network.packet.Packet;
+import org.geysermc.mcprotocollib.protocol.data.game.Holder;
 import org.geysermc.mcprotocollib.protocol.data.game.chat.numbers.BlankFormat;
 import org.geysermc.mcprotocollib.protocol.data.game.chat.numbers.FixedFormat;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundBossEventPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundDisguisedChatPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundPlayerChatPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundSystemChatPacket;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundShowDialogGamePacket;
+import org.geysermc.mcprotocollib.protocol.packet.configuration.clientbound.ClientboundShowDialogConfigurationPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundSetEntityDataPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.inventory.ClientboundOpenScreenPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.scoreboard.ClientboundSetObjectivePacket;
@@ -122,14 +125,31 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
         this.registrar = EventRegistrar.of(owner);
         surface(ClientboundOpenScreenPacket.class, this::openScreen);
         if (!allSurfaces) return;
+        try {
+            surface(ClientboundShowDialogGamePacket.class, (session, packet, table) -> {
+                if (!packet.getDialog().isCustom()) return packet;
+                var original = packet.getDialog().custom();
+                var rewritten = dialogText(session, original, table);
+                return rewritten == original ? packet : packet.withDialog(Holder.ofCustom(rewritten));
+            });
+            surface(ClientboundShowDialogConfigurationPacket.class, (session, packet, table) -> {
+                var original = packet.getDialog();
+                var rewritten = dialogText(session, original, table);
+                return rewritten == original ? packet : packet.withDialog(rewritten);
+            });
+        } catch (NoClassDefFoundError missing) {
+            surfaces.keySet().removeIf(type -> type.getSimpleName().equals("ClientboundShowDialogGamePacket")
+                    || type.getSimpleName().equals("ClientboundShowDialogConfigurationPacket"));
+            logger.info("Geyser dialog packet classes are unavailable; dialog text keeps Bedrock's layout.");
+        }
         surface(ClientboundSystemChatPacket.class, (session, packet, table) -> packet.isOverlay()
                 ? TextSurfaces.rewrite(packet, table, hud(session, TextLayoutTable.ACTIONBAR_LAYERS), TextLayout.Mode.CENTERED, "Content")
                 : TextSurfaces.rewrite(packet, table, translations(session), TextLayout.Mode.LEFT, "Content"));
         surface(ClientboundPlayerChatPacket.class, (session, packet, table) -> TextSurfaces.rewrite(packet, table, translations(session), TextLayout.Mode.LEFT, "Content", "UnsignedContent", "Name", "TargetName"));
         surface(ClientboundDisguisedChatPacket.class, (session, packet, table) -> TextSurfaces.rewrite(packet, table, translations(session), TextLayout.Mode.LEFT, "Message", "Name", "TargetName"));
         surface(ClientboundSetActionBarTextPacket.class, (session, packet, table) -> TextSurfaces.rewrite(packet, table, hud(session, TextLayoutTable.ACTIONBAR_LAYERS), TextLayout.Mode.CENTERED, "Text"));
-        surface(ClientboundSetTitleTextPacket.class, (session, packet, table) -> TextSurfaces.rewrite(packet, table, titleOptions(session), TextLayout.Mode.CENTERED, "Text"));
-        surface(ClientboundSetSubtitleTextPacket.class, (session, packet, table) -> TextSurfaces.rewrite(packet, table, titleOptions(session), TextLayout.Mode.CENTERED, "Text"));
+        surface(ClientboundSetTitleTextPacket.class, (session, packet, table) -> TextSurfaces.rewrite(packet, table, translations(session), TextLayout.Mode.CENTERED, "Text"));
+        surface(ClientboundSetSubtitleTextPacket.class, (session, packet, table) -> TextSurfaces.rewrite(packet, table, translations(session), TextLayout.Mode.CENTERED, "Text"));
         surface(ClientboundBossEventPacket.class, this::bossBar);
         surface(ClientboundSetObjectivePacket.class, (session, packet, table) -> {
             ClientboundSetObjectivePacket rewritten = TextSurfaces.rewrite(packet, table, translations(session), TextLayout.Mode.CENTERED, "DisplayName");
@@ -164,6 +184,22 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
 
     private <P extends Packet> void surface(Class<P> type, Rewrite<P> rewrite) {
         surfaces.put(type, new Surface<>(type, rewrite));
+    }
+
+    private org.cloudburstmc.nbt.NbtMap dialogText(GeyserSession session, org.cloudburstmc.nbt.NbtMap dialog,
+                                                   TextLayoutTable table) {
+        String locale = session.locale() == null ? "en_us" : session.locale();
+        var options = new TextSurfaces.Options(translations(session), false, null);
+        return DialogText.rewrite(dialog, tag -> {
+            try {
+                Object component = org.geysermc.geyser.translator.text.MessageTranslator.class
+                        .getMethod("componentFromNbtTag", Object.class).invoke(null, tag);
+                Object laid = TextSurfaces.layoutValue(component, table, TextLayout.Mode.LEFT, options);
+                return laid == component ? tag : GeyserMessages.convert(laid, locale, true);
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException(failure);
+            }
+        });
     }
 
     private synchronized void attach() {
@@ -260,7 +296,7 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
             return encoded;
         };
         TextSurfaces.Options options = new TextSurfaces.Options(translations(session), false, tracked, 1, true,
-                table.layerCount(TextLayoutTable.BOSS_LAYERS)).codesOnly();
+                table.layerCount(TextLayoutTable.BOSS_LAYERS));
         ClientboundBossEventPacket laidOut = TextSurfaces.rewrite(packet, table, options, TextLayout.Mode.CENTERED, "Title");
         // Layered titles carry the marker in their first block; others get it in front.
         return lead.isEmpty() || layered[0] ? laidOut : TextSurfaces.prepend(laidOut, "Title", lead);
@@ -270,11 +306,6 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
     private static final List<String> BOSS_BAR_COLOURS = List.of("pink", "blue", "red", "green", "yellow", "purple", "white");
 
     /** Action bar and boss bar options: the generated HUD shows layered lines. */
-    /** Titles: Bedrock spaces its own letters there unlike pack glyphs, so RGB text uses colour codes only. */
-    private TextSurfaces.Options titleOptions(GeyserSession session) {
-        return new TextSurfaces.Options(translations(session), false, null).codesOnly();
-    }
-
     private TextSurfaces.Options hud(GeyserSession session, String surface) {
         // The action bar label is centred vertically: half of every added line moves it up.
         int lines = TextLayoutTable.ACTIONBAR_LAYERS.equals(surface) ? 2 : 1;

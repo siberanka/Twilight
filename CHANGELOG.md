@@ -4,11 +4,18 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.4 - 2026-12-18
+
+### Added
+
+- Java dialogs (Minecraft 1.21.6 and newer) use chat's Java text layout in Bedrock forms: custom-font icons show as pack images and translation keys resolve. Plain text, legacy colours and Turkish letters stay unchanged.
+- Covers titles, external titles, body text, item descriptions, button and input labels, single-option choice names and inline nested dialogs up to 8 levels. On Paper with Geyser-Spigot and twilight-proxy (Velocity and BungeeCord), this follows `ui.java-text-surfaces` (default `true`); no new option or rebuild is needed. It works with Geyser 2.11.3 to 2.12.2 and falls back to Geyser's original dialog on failure.
+- Not covered: registry-id dialogs and the server-links dialog retain Geyser's text; Geyser does not show button tooltips. Typed text, defaults, action ids, commands, URLs and option ids are never changed.
+
 ## 1.0.6-pre.3 - 2026-12-18
 
 ### Added
 
-- `ui.java-rgb-text` opts into Java RGB and gradient text on Bedrock. It uses pre-coloured Java font letters and Bedrock's 28 colours; chat, action bar, sidebar, names and text displays use extra colours, while titles, subtitles, boss bars and bold text use the 28 codes. It needs `ui.java-text-layout`, `generation.download-vanilla-assets` and a rebuild.
 - `ui.scoreboard-numbers` selects `shown` (default), `hidden`, or `java`, which hides numbers for blank or fixed number formats. `java` needs Java text layout and otherwise falls back to `shown` with a notice. Changes need a rebuild.
 - The Geyser-Spigot backend and twilight-proxy bridge custom trident Riptide launches, applying 0.75 x (1 + level) blocks per tick along the look direction when the server starts a spin. Vanilla tridents are untouched. With Twilight's mappings on Geyser 2.12.2 the Bedrock client does not charge a custom trident, so the spin does not start; the bridge applies where the client can use it (observed in rain on 2.12.1). Making custom tridents usable on Bedrock is planned separately.
 
@@ -20,7 +27,7 @@ All notable changes in Twilight are documented here.
 
 ### Credits
 
-- The RGB text ([#5](https://github.com/engrkarlo/Twilight/pull/5)), scoreboard number ([#7](https://github.com/engrkarlo/Twilight/pull/7), bundled packs) and custom trident Riptide ([#8](https://github.com/engrkarlo/Twilight/pull/8)) ideas came from Karlo_W ([engrkarlo](https://github.com/engrkarlo)) in the [fork](https://github.com/engrkarlo/Twilight). siberanka reimplemented them with independent code and tests and extended the colour model measured on Bedrock, page budget, surface rules, byte-identical off state and Java-exact scoreboard mode. Karlo_W credited [KaizerHUD-Studio](https://github.com/tomzangsad/KaizerHUD-Studio) as prior art for pre-coloured glyphs; Twilight copies no code or assets from it.
+- The scoreboard number ([#7](https://github.com/engrkarlo/Twilight/pull/7), bundled packs) and custom trident Riptide ([#8](https://github.com/engrkarlo/Twilight/pull/8)) ideas came from Karlo_W ([engrkarlo](https://github.com/engrkarlo)) in the [fork](https://github.com/engrkarlo/Twilight). siberanka reimplemented them with independent code and tests and extended them with Java-exact scoreboard mode.
 
 ## 1.0.6-pre.2 - 2026-12-18
 
@@ -551,11 +558,18 @@ First public beta of Twilight and twilight-proxy.
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
 
+#### 1.0.6-pre.4 - 2026-12-18
+
+##### Eklenenler
+
+- Java diyalogları (Minecraft 1.21.6 ve yenisi), Bedrock formlarında sohbetle aynı Java yazı yerleşimini kullanır: özel font simgeleri paket görselleriyle gösterilir ve çeviri anahtarları çözülür. Düz yazı, eski renkler ve Türkçe harfler değişmez.
+- Başlıklar, dış başlıklar, gövde yazısı, eşya açıklamaları, düğme ve giriş etiketleri, tek seçenekli seçim adları ve 8 seviyeye kadar satır içinde iç içe diyaloglar kapsanır. Geyser-Spigot'lu Paper ve twilight-proxy'de (Velocity ve BungeeCord) `ui.java-text-surfaces` (varsayılan `true`) izlenir; yeni seçenek veya yeniden derleme gerekmez. Geyser 2.11.3 ile 2.12.2 arasında çalışır ve hata durumunda Geyser'in özgün diyaloğuna geri döner.
+- Kapsam dışı: kayıt kimliğiyle belirtilen diyaloglar ve sunucu bağlantıları diyaloğu Geyser'in yazısını korur; Geyser düğme ipuçlarını göstermez. Yazılan metin, varsayılanlar, eylem kimlikleri, komutlar, URL'ler ve seçenek kimlikleri hiç değiştirilmez.
+
 #### 1.0.6-pre.3 - 2026-12-18
 
 ##### Eklenenler
 
-- `ui.java-rgb-text`, Bedrock'ta Java RGB ve geçişli yazıyı isteğe bağlı açar. Önceden renklendirilmiş Java font harflerini ve Bedrock'un 28 rengini kullanır; sohbet, aksiyon çubuğu, yan skor tablosu, adlar ve yazı görüntüleri ek renkleri, başlıklar, alt başlıklar, boss çubukları ve kalın yazı 28 kodu kullanır. `ui.java-text-layout`, `generation.download-vanilla-assets` ve yeniden derleme gerektirir.
 - `ui.scoreboard-numbers`, `shown` (varsayılan), `hidden` veya boş ya da sabit sayı biçimleri için sayıları gizleyen `java` değerini seçer. `java`, Java yazı yerleşimini gerektirir; yoksa bildirimle `shown` kullanılır. Değişiklik yeniden derleme gerektirir.
 - Geyser-Spigot arka ucu ve twilight-proxy özel üç dişli mızrak Riptide fırlatışlarını köprüler; sunucu dönüşü başlattığında bakış yönünde tick başına 0,75 x (1 + seviye) blok uygular. Vanilla mızraklara dokunulmaz. Twilight eşlemeleriyle Geyser 2.12.2 üzerinde Bedrock istemcisi özel mızrağı doldurmaz, bu yüzden dönüş başlamaz; köprü istemcinin mızrağı kullanabildiği yerlerde çalışır (2.12.1 üzerinde yağmurda gözlendi). Özel mızrakların Bedrock'ta kullanılabilir olması ayrıca planlanıyor.
 
@@ -567,7 +581,7 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
 
 ##### Katkıda bulunanlar
 
-- RGB yazı ([#5](https://github.com/engrkarlo/Twilight/pull/5)), skor tablosu sayıları ([#7](https://github.com/engrkarlo/Twilight/pull/7), birlikte sunulan paketler) ve özel mızrak Riptide ([#8](https://github.com/engrkarlo/Twilight/pull/8)) fikirleri Karlo_W'nun ([engrkarlo](https://github.com/engrkarlo)) [fork'undan](https://github.com/engrkarlo/Twilight) gelir. siberanka bunları bağımsız kod ve testlerle yeniden uyguladı; Bedrock'ta ölçülen renk modeli, sayfa bütçesi, yüzey kuralları, kapalı durumda baytların aynı kalması ve Java ile birebir skor tablosu moduyla genişletti. Karlo_W, önceden renklendirilmiş glifler için [KaizerHUD-Studio](https://github.com/tomzangsad/KaizerHUD-Studio) projesini önceki çalışma olarak belirtti; Twilight ondan kod veya varlık kopyalamaz.
+- Skor tablosu sayıları ([#7](https://github.com/engrkarlo/Twilight/pull/7), birlikte sunulan paketler) ve özel mızrak Riptide ([#8](https://github.com/engrkarlo/Twilight/pull/8)) fikirleri Karlo_W'nun ([engrkarlo](https://github.com/engrkarlo)) [fork'undan](https://github.com/engrkarlo/Twilight) gelir. siberanka bunları bağımsız kod ve testlerle yeniden uyguladı; bunları Java ile birebir skor tablosu moduyla genişletti.
 
 #### 1.0.6-pre.2 - 2026-12-18
 
