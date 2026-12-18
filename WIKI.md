@@ -268,6 +268,7 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 | `java-container-layout` | `true` | Java's chest layout and title position in Bedrock chest screens |
 | `java-text-layout` | `true` | Lay out text with Java font metrics (spaces, negative spaces, images) |
 | `scoreboard-numbers` | `shown` | `shown`, `hidden`, or `java` (hide for blank or fixed number formats); `java` needs Java text layout or falls back to `shown` with a notice. Changes need a rebuild |
+| `sidebar-width` | `bedrock` | `bedrock` keeps the pack unchanged; `java` removes sidebar title and line cuts. Changes need a pack rebuild |
 | `java-text-surfaces` | `true` | Apply the layout to chat, dialogs, action bar, titles, boss bars, scoreboards, names and text displays |
 | `java-item-text` | `false` | Show pack images in item names and lore; requires `java-text-layout` and a restart |
 | `java-tab-names` | `false` | Show Java tab list names in Bedrock's player list; requires `java-text-layout` and a restart |
@@ -281,6 +282,8 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 
 
 
+
+`ui.sidebar-width: java` replaces the sidebar body in the Twilight pack so long lines and wide custom-font titles show in full; Bedrock otherwise cuts titles at 170 pixels and lines at 100 pixels with `...`. The default `bedrock` keeps the pack unchanged. Rebuild the pack after changing it; it works wherever the pack is used, including Paper with Geyser-Spigot and setups behind twilight-proxy, where the backend builds it. Numbers follow `ui.scoreboard-numbers`. A wide image combined with negative spaces for a background panel may place text next to the image instead of over it; the sidebar background colour and tab list scoreboard are unchanged.
 
 #### Java dialogs
 
@@ -1719,6 +1722,7 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 | `java-container-layout` | `true` | Bedrock sandık ekranlarında Java'nın sandık yerleşimi ve başlık konumu |
 | `java-text-layout` | `true` | Yazıyı Java font ölçüleriyle yerleştirir (boşluklar, negatif boşluklar, görseller) |
 | `scoreboard-numbers` | `shown` | `shown`, `hidden` veya `java` (boş ya da sabit sayı biçimlerinde gizle); `java` Java yazı yerleşimi gerektirir, yoksa bildirimle `shown` kullanır. Değişiklik yeniden derleme gerektirir |
+| `sidebar-width` | `bedrock` | `bedrock` paketi değiştirmez; `java` yan tablo başlığı ve satırlarındaki kırpmaları kaldırır. Değişiklik paket yeniden derlemesi gerektirir |
 | `java-text-surfaces` | `true` | Yerleşimi sohbete, diyaloglara, aksiyon çubuğuna, başlıklara, boss çubuklarına, skor tablolarına, adlara ve yazı görüntülerine uygular |
 | `java-item-text` | `false` | Eşya adlarında ve açıklamalarında paket görsellerini gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
 | `java-tab-names` | `false` | Java sekme listesi adlarını Bedrock oyuncu listesinde gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
@@ -1732,6 +1736,8 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 
 
 
+
+`ui.sidebar-width: java`, uzun satırların ve geniş özel font başlıklarının tam görünmesi için Twilight paketindeki yan tablo gövdesini değiştirir; Bedrock normalde başlıkları 170, satırları 100 pikselde kırpıp `...` ekler. Varsayılan `bedrock` paketi değiştirmez. Değişiklikten sonra paketi yeniden derleyin; Geyser-Spigot'lu Paper ve paketin arka uçta oluşturulduğu twilight-proxy arkasındaki kurulumlar dahil paketin kullanıldığı her yerde çalışır. Sayılar `ui.scoreboard-numbers` ayarını izler. Arka plan paneli için geniş görsel ve negatif boşluklar kullanıldığında yazı görselin üzerine değil yanına yerleşebilir; yan tablonun arka plan rengi ve sekme listesindeki skor tablosu değişmez.
 
 ###### Java diyalogları
 

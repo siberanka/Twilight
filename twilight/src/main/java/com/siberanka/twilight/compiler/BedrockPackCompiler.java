@@ -234,6 +234,7 @@ public final class BedrockPackCompiler {
     }
     private boolean pocketJavaLayout = true;
     private String scoreboardNumbers = "shown";
+    private String sidebarWidth = "bedrock";
     private boolean customBlocks = true;
     private Map<String, CustomItemDescriptor.Equipment> baseEquipment = Map.of();
 
@@ -272,6 +273,12 @@ public final class BedrockPackCompiler {
     /** Selects how the sidebar displays score numbers. */
     public BedrockPackCompiler withScoreboardNumbers(String mode) {
         this.scoreboardNumbers = mode;
+        return this;
+    }
+
+    /** Selects the sidebar width. */
+    public BedrockPackCompiler withSidebarWidth(String mode) {
+        this.sidebarWidth = mode;
         return this;
     }
     private int maxGlyphCell = 512;
@@ -910,7 +917,7 @@ public final class BedrockPackCompiler {
             notices.add("ui.scoreboard-numbers: java needs ui.java-text-layout");
             scoreboardMode = "shown";
         }
-        JsonObject scoreboardUi = ScoreboardUi.build(scoreboardMode);
+        JsonObject scoreboardUi = ScoreboardUi.build(scoreboardMode, "java".equals(sidebarWidth));
         if (scoreboardUi != null) packFiles.put("ui/scoreboards.json", jsonBytes(scoreboardUi));
 
         String background = config.nametagBackground();

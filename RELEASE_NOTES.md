@@ -1,4 +1,22 @@
-# Twilight 1.0.6-pre.7 - prerelease
+# Twilight 1.0.6-pre.8 - prerelease
+
+> Türkçe: [aşağıda](#türkçe)
+
+2026-12-18.
+
+**Sidebar width.** Bedrock cuts objective titles at 170 pixels and lines at 100 pixels, ending them with `...`; Java grows the sidebar instead. `ui.sidebar-width: java` replaces the sidebar body in the Twilight pack with its own layout without these cuts, showing long lines and wide custom-font titles such as logos in full. Score numbers still follow `ui.scoreboard-numbers`. This works wherever the Twilight pack is used, including Paper backends with Geyser-Spigot and setups behind twilight-proxy, because the backend builds the pack.
+
+**Known limits.** Titles combining a wide image with negative spaces for a background panel are not yet placed like on Java: text can land next to the image instead of over it. The sidebar background colour and tab list scoreboard are unchanged.
+
+**Upgrade.** Set `ui.sidebar-width: java` and rebuild the pack. The default is `bedrock`; leaving it there keeps the pack exactly as before.
+
+**Tested.** On Paper 26.3 with Geyser 2.12.2, a 64-pixel logo title, icon lines and an 83-character line appeared in full with `java`; with `bedrock` the long line was cut as before. 1193 backend tests (1 skipped) and 92 proxy tests passed.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.7 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -11,8 +29,6 @@
 **Upgrade.** On Paper backends with Geyser-Spigot, set `ui.java-chat-sprites: true`, enable `ui.java-text-layout` and restart. The setting defaults to `false`; when off, no file or extra pack content is created and chat stays as before.
 
 **Tested.** On Paper 26.3 with Geyser 2.12.2, a stone block sprite, a diamond item sprite and a sprite between coloured text appeared inline after one restart; with the setting off chat looked as before. 1190 backend tests (1 skipped) and 92 proxy tests passed.
-
-The notes below describe previous releases.
 
 ---
 
@@ -783,6 +799,22 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.8 - ön sürüm
+
+2026-12-18.
+
+**Yan tablo genişliği.** Bedrock hedef başlıklarını 170 pikselde, satırları 100 pikselde kırpar ve sonlarına `...` ekler; Java bunun yerine yan tabloyu genişletir. `ui.sidebar-width: java`, Twilight paketindeki yan tablo gövdesini bu kırpmalar olmadan kendi yerleşimiyle değiştirir; uzun satırlar ve logo gibi geniş özel font başlıkları tam görünür. Skor sayıları `ui.scoreboard-numbers` ayarını izlemeye devam eder. Paket arka uçta oluşturulduğu için Geyser-Spigot'lu Paper arka uçları ve twilight-proxy arkasındaki kurulumlar dahil Twilight paketinin kullanıldığı her yerde çalışır.
+
+**Bilinen sınırlar.** Arka plan paneli için geniş görseli negatif boşluklarla birleştiren başlıklar henüz Java'daki gibi yerleşmez: yazı görselin üzerine değil yanına gelebilir. Yan tablonun arka plan rengi ve sekme listesindeki skor tablosu değişmez.
+
+**Yükseltme.** `ui.sidebar-width: java` ayarlayın ve paketi yeniden derleyin. Varsayılan `bedrock` değeridir; bu değer bırakıldığında paket tam olarak eskisi gibi kalır.
+
+**Testler.** Paper 26.3 ve Geyser 2.12.2 ile 64 piksellik logo başlığı, simgeli satırlar ve 83 karakterlik bir satır `java` ile tam göründü; `bedrock` ile uzun satır eskisi gibi kırpıldı. 1193 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.7 - ön sürüm
 
 2026-12-18.
@@ -794,8 +826,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Yükseltme.** Geyser-Spigot'lu Paper arka uçlarında `ui.java-chat-sprites: true` ayarlayın, `ui.java-text-layout` seçeneğini açın ve yeniden başlatın. Ayarın varsayılanı `false` değeridir; kapalıyken dosya veya ek paket içeriği oluşmaz ve sohbet eskisi gibi kalır.
 
 **Testler.** Paper 26.3 ve Geyser 2.12.2 ile bir taş blok sprite'ı, bir elmas eşya sprite'ı ve renkli yazı arasındaki bir sprite, bir kez yeniden başlatıldıktan sonra satır içinde göründü; ayar kapalıyken sohbet eskisi gibi göründü. 1190 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 

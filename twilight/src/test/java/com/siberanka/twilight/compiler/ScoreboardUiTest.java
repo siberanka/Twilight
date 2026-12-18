@@ -3,6 +3,7 @@ package com.siberanka.twilight.compiler;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.siberanka.twilight.text.TextLayoutTable;
 import org.junit.jupiter.api.Test;
 
@@ -14,6 +15,69 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ScoreboardUiTest {
+    @Test
+    void defaultWidthKeepsExistingOutput() {
+        assertNull(ScoreboardUi.build("shown"));
+        for (String mode : new String[]{"shown", "hidden", "java"}) {
+            assertEquals(ScoreboardUi.build(mode), ScoreboardUi.build(mode, false));
+        }
+    }
+
+    @Test
+    void javaWidthRebuildsTheEntireSidebar() {
+        JsonObject expected = JsonParser.parseString("""
+                {
+                  "namespace": "scoreboard",
+                  "scoreboard_sidebar_player": {"max_size": [1000, 10]},
+                  "twilight_sidebar_main": {
+                    "type": "image", "texture": "textures/ui/Black", "alpha": "#alpha",
+                    "size": ["100%cm + 4px", "100%c"], "anchor_from": "top_middle", "anchor_to": "top_middle",
+                    "bindings": [{"binding_name": "#objective_background_opacity", "binding_name_override": "#alpha"}],
+                    "controls": [{"title@scoreboard.twilight_sidebar_title": {}}, {"lists@scoreboard.twilight_sidebar_lists": {}}]
+                  },
+                  "twilight_sidebar_title": {
+                    "type": "label", "size": ["default", 10], "max_size": [1000, 10],
+                    "text": "#objective_sidebar_name", "bindings": [{"binding_name": "#objective_sidebar_name", "binding_type": "global"}],
+                    "anchor_from": "top_middle", "anchor_to": "top_middle", "text_alignment": "center",
+                    "locked_alpha": 1.0, "layer": 2, "color": "$objective_title_color", "localize": false
+                  },
+                  "twilight_sidebar_lists": {
+                    "type": "panel", "anchor_from": "top_middle", "anchor_to": "top_middle",
+                    "inherit_max_sibling_width": true, "offset": [0, 10], "size": ["100%c", "100%cm"],
+                    "controls": [
+                      {"players": {"type": "stack_panel", "orientation": "vertical", "anchor_from": "top_left", "anchor_to": "top_left",
+                        "size": ["100%cm", "100%c"], "collection_name": "scoreboard_players",
+                        "factory": {"name": "player_list_factory", "control_name": "scoreboard.scoreboard_sidebar_player"},
+                        "bindings": [{"binding_name": "#scoreboard_sidebar_size", "binding_name_override": "#collection_length", "binding_type": "global"}]}},
+                      {"horizontal_padding": {"type": "panel", "size": [10, "100%c"]}},
+                      {"scores": {"type": "stack_panel", "orientation": "vertical", "anchor_from": "top_right", "anchor_to": "top_right",
+                        "size": ["100%cm", "100%c"], "use_child_anchors": true, "collection_name": "scoreboard_scores",
+                        "factory": {"name": "player_score_factory", "control_name": "scoreboard.scoreboard_sidebar_score"},
+                        "bindings": [{"binding_name": "#scoreboard_sidebar_size", "binding_name_override": "#collection_length", "binding_type": "global"}]}}
+                    ]
+                  },
+                  "scoreboard_sidebar": {"modifications": [
+                    {"array_name": "controls", "operation": "remove", "control_name": "main"},
+                    {"array_name": "controls", "operation": "insert_front", "value": [{"main@scoreboard.twilight_sidebar_main": {}}]}
+                  ]}
+                }
+                """).getAsJsonObject();
+        assertEquals(expected, ScoreboardUi.build("shown", true));
+    }
+
+    @Test
+    void javaWidthRetainsJavaScoreVisibility() {
+        JsonArray bindings = ScoreboardUi.build("java", true)
+                .getAsJsonObject("scoreboard_sidebar_score").getAsJsonArray("bindings");
+        assertEquals(3, bindings.size());
+        assertEquals("#player_score_sidebar", bindings.get(0).getAsJsonObject().get("binding_name").getAsString());
+        assertEquals("#objective_sidebar_name", bindings.get(1).getAsJsonObject().get("binding_name").getAsString());
+        assertEquals("#visible", bindings.get(2).getAsJsonObject().get("target_property_name").getAsString());
+        assertEquals("(not ((('%.9s' * #objective_sidebar_name) = '\u00a7o\u00a7k\u00a7r') or "
+                + "(('%.12s' * #objective_sidebar_name) = '\u00a7r\u00a7o\u00a7k\u00a7r')))",
+                bindings.get(2).getAsJsonObject().get("source_property_name").getAsString());
+    }
+
     @Test
     void shownWritesNoFile() {
         assertNull(ScoreboardUi.build("shown"));

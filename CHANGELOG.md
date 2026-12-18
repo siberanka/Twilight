@@ -4,6 +4,16 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.8 - 2026-12-18
+
+### Added
+
+- `ui.sidebar-width` selects `bedrock` (default, unchanged pack) or `java`, which rebuilds the sidebar body without Bedrock's 170-pixel title and 100-pixel line cuts. Changes need a pack rebuild; numbers still follow `ui.scoreboard-numbers`. This works wherever the Twilight pack is used, including Paper with Geyser-Spigot and setups behind twilight-proxy.
+
+### Known limits
+
+- Titles using a wide image and negative spaces for a background panel may place text next to the image rather than over it. The sidebar background colour and tab list scoreboard are unchanged.
+
 ## 1.0.6-pre.7 - 2026-12-18
 
 ### Added
@@ -592,6 +602,16 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.8 - 2026-12-18
+
+##### Eklenenler
+
+- `ui.sidebar-width`, `bedrock` (varsayılan, paket değişmez) veya Bedrock'un başlık için 170, satır için 100 piksellik kırpmaları olmadan yan tablo gövdesini yeniden oluşturan `java` değerini seçer. Değişiklik paket yeniden derlemesi gerektirir; sayılar `ui.scoreboard-numbers` ayarını izlemeye devam eder. Twilight paketinin kullanıldığı her yerde, Geyser-Spigot'lu Paper ve twilight-proxy arkasındaki kurulumlar dahil çalışır.
+
+##### Bilinen sınırlar
+
+- Arka plan paneli için geniş görsel ve negatif boşluklar kullanan başlıklarda yazı görselin üzerine değil yanına yerleşebilir. Yan tablonun arka plan rengi ve sekme listesindeki skor tablosu değişmez.
 
 #### 1.0.6-pre.7 - 2026-12-18
 

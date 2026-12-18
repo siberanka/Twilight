@@ -251,6 +251,9 @@ ui:
   # (hidden where Java hides them: objectives with a blank or fixed number format).
   # java needs ui.java-text-surfaces. Changes need a rebuild.
   scoreboard-numbers: shown
+  # Sidebar width: bedrock (Bedrock cuts the title at 170 and lines at 100 pixels with "...")
+  # or java (no cut; the sidebar grows like on Java). Changes need a rebuild.
+  sidebar-width: bedrock
 
 world:
   # Geyser shows biomes it does not know (datapack biomes such as Terralith or

@@ -966,6 +966,7 @@ public final class TwilightPlugin extends JavaPlugin {
                         + "|own=" + Integer.toHexString(new java.util.TreeSet<>(shownOwn).hashCode())
                         + "|heads=" + Integer.toHexString(java.util.Objects.hash(headSkins, headNames)) + "|pocket=" + pocketContainerLayout()
                         + "|scoreboard=" + scoreboardNumbers()
+                        + "|sidebar=" + sidebarWidth()
                         + "|experimental=" + features
                         + "|entity-textures=" + nativeTextures
                         + "|entity-texture-variants=" + nativeVariants
@@ -1018,6 +1019,7 @@ public final class TwilightPlugin extends JavaPlugin {
                                 .withMaxAnimatedFrame(maxAnimatedFrame)
                                 .withPocketContainerLayout(pocketContainerLayout())
                                 .withScoreboardNumbers(scoreboardNumbers())
+                                .withSidebarWidth(sidebarWidth())
                                 .withCustomBlocks(getConfig().getBoolean("geyser.custom-blocks", true)).withBlockLights(blockLights)
                                 .withBaseEquipment(runtimeCollection.baseEquipment())
                                 .build(sources, liveItems);
@@ -1045,6 +1047,7 @@ public final class TwilightPlugin extends JavaPlugin {
                                 .withMaxAnimatedFrame(maxAnimatedFrame)
                                 .withPocketContainerLayout(pocketContainerLayout())
                                 .withScoreboardNumbers(scoreboardNumbers())
+                                .withSidebarWidth(sidebarWidth())
                                 .withCustomBlocks(getConfig().getBoolean("geyser.custom-blocks", true)).withBlockLights(blockLights)
                                 .withBaseEquipment(runtimeCollection.baseEquipment())
                                 .build(sources, liveItems);
@@ -1228,6 +1231,12 @@ public final class TwilightPlugin extends JavaPlugin {
             getLogger().warning("ui.pocket-container-layout must be java or bedrock, not '" + setting + "'; using java.");
         }
         return !setting.equals("bedrock");
+    }
+
+    /** Returns the configured sidebar width, falling back to Bedrock. */
+    private String sidebarWidth() {
+        String setting = getConfig().getString("ui.sidebar-width", "bedrock").strip().toLowerCase(java.util.Locale.ROOT);
+        return setting.equals("java") ? "java" : "bedrock";
     }
 
     private String scoreboardNumbers() {

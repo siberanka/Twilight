@@ -23,17 +23,18 @@ public final class BackendConfigCheck implements ConfigMaintenance.Validator {
     /** Sections whose keys are the administrator's own: never added, checked or reported. */
     public static final Set<String> FREE_FORM = Set.of("sources.providers");
 
-    private static final Map<String, Set<String>> OPTIONS = Map.of(
-            "geyser.item-display-models", Set.of("auto", "on", "off", "true", "false"),
-            "geyser.item-display-variants", Set.of("seen", "all"),
-            "geyser.restart-for-item-changes", Set.of("notify", "when-empty"),
-            "ui.pocket-container-layout", Set.of("java", "bedrock"),
-            "ui.scoreboard-numbers", Set.of("shown", "hidden", "java"),
-            "ui.java-item-text", Set.of("true", "false"),
-            "ui.java-tab-names", Set.of("true", "false"),
-            "ui.java-chat-sprites", Set.of("true", "false"),
-            "generation.animated-textures", Set.of("full", "simple", "off", "true", "false", "none"),
-            "models.render", Set.of("auto", "entity", "display"));
+    private static final Map<String, Set<String>> OPTIONS = Map.ofEntries(
+            Map.entry("geyser.item-display-models", Set.of("auto", "on", "off", "true", "false")),
+            Map.entry("geyser.item-display-variants", Set.of("seen", "all")),
+            Map.entry("geyser.restart-for-item-changes", Set.of("notify", "when-empty")),
+            Map.entry("ui.pocket-container-layout", Set.of("java", "bedrock")),
+            Map.entry("ui.scoreboard-numbers", Set.of("shown", "hidden", "java")),
+            Map.entry("ui.sidebar-width", Set.of("bedrock", "java")),
+            Map.entry("ui.java-item-text", Set.of("true", "false")),
+            Map.entry("ui.java-tab-names", Set.of("true", "false")),
+            Map.entry("ui.java-chat-sprites", Set.of("true", "false")),
+            Map.entry("generation.animated-textures", Set.of("full", "simple", "off", "true", "false", "none")),
+            Map.entry("models.render", Set.of("auto", "entity", "display")));
     private static final Map<String, int[]> RANGES = Map.of(
             "geyser.loading-protection-seconds", new int[]{0, 1800},
             "geyser.player-head-skins-of-players", new int[]{0, 4096},
