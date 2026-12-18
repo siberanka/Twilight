@@ -70,11 +70,20 @@ final class AdventureTextLayout {
     /** @param title a container title, whose uncoloured images Java darkens (see {@link TextLayoutTable#shade}) */
     static Object layout(TextLayoutTable table, Object component, TextLayout.Mode mode,
                          Function<String, String> translations, boolean title) throws ReflectiveOperationException {
+        return layout(table, component, mode, translations, title, TextLayout.Align.CENTER);
+    }
+
+    /** @param align how Java aligns the lines of a text display (see {@link TextLayout.Align}) */
+    static Object layout(TextLayoutTable table, Object component, TextLayout.Mode mode,
+                         Function<String, String> translations, boolean title, TextLayout.Align align)
+            throws ReflectiveOperationException {
         Adventure adventure = Adventure.of(component);
         List<TextLayout.Segment> segments = segments(adventure, component, translations, title);
-        TextLayout.Result result = TextLayout.layout(table, segments, mode);
+        TextLayout.Result result = TextLayout.layout(table, segments, mode, align);
         boolean origin = mode == TextLayout.Mode.CONTAINER && table.containerOrigin() > 0;
-        if (result.customCharacters() == 0 && !origin) return component;
+        // Plain centred text stays as it is (today's behaviour); plain aligned text needs its padding.
+        boolean aligned = align == TextLayout.Align.LEFT || align == TextLayout.Align.RIGHT;
+        if (result.customCharacters() == 0 && !origin && (!aligned || unchanged(segments, result))) return component;
         List<String> texts = new ArrayList<>(result.texts());
         String lead = boldLead(table, segments, texts);
         Object rebuilt = rebuild(adventure, component, texts, new int[]{0}, translations);
@@ -84,6 +93,16 @@ final class AdventureTextLayout {
         if (!lead.isEmpty()) wrapper = adventure.append(wrapper, adventure.text(lead));
         wrapper = adventure.append(wrapper, rebuilt);
         return result.suffix().isEmpty() ? wrapper : adventure.append(wrapper, adventure.text(result.suffix()));
+    }
+
+    /** Whether the layout only copied the text: no padding, every segment as it was. */
+    private static boolean unchanged(List<TextLayout.Segment> segments, TextLayout.Result result) {
+        if (!result.suffix().isEmpty()) return false;
+        for (int index = 0; index < segments.size(); index++) {
+            String text = segments.get(index).text();
+            if (!result.texts().get(index).equals(text == null ? "" : text)) return false;
+        }
+        return true;
     }
 
     /**

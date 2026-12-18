@@ -1,4 +1,22 @@
-# Twilight 1.0.6-pre.4 - prerelease
+# Twilight 1.0.6-pre.5 - prerelease
+
+> Türkçe: [aşağıda](#türkçe)
+
+2026-12-18.
+
+**Item names and lore.** The new opt-in item text setting shows custom-font characters as pack images in custom names, item names and lore for Bedrock players, including inventories, chests and other containers, held item names and tooltips. Otherwise they remain plain letters. Twilight changes only text sent by Geyser, never server items. An unchanged anvil name stays as it is; an edited name reaches the server as plain letters, just as with the setting off. Bedrock's anvil field displays colour codes while editing. Translation keys remain as Geyser shows them; on failure items appear exactly as Geyser shows them without Twilight.
+
+**Text displays.** On Geyser 2.12.x, previously invisible `vertical` and `horizontal` billboards now face the camera fully like `center`. Left- and right-aligned multiline displays use Java font widths for padding; lines with unknown widths, including bold text and characters without known widths, remain centred. Text shadow is not drawn, non-uniform scale appears uniform, and Geyser wraps long lines using its own character widths. Background colour, text opacity, see-through, uniform scale and rotation already match Java. Geyser 2.11.3 still shows text displays as name tags.
+
+**Upgrade.** On Paper backends with Geyser-Spigot, set `ui.java-item-text: true` and enable `ui.java-text-layout`; restart for the setting to take effect. On twilight-proxy (Velocity or BungeeCord), set `bedrock.item-text: true` in `proxy-config.yml` and enable `bedrock.text-layout`. Both item text settings default to `false`; when off, Bedrock players see exactly what earlier releases showed. Text display changes need no new option and follow `ui.java-text-surfaces` (default `true`).
+
+**Tested.** 1174 backend tests (1 skipped) and 92 proxy tests passed. The item setting is opt-in because it is new: survival inventory, hotbar, tooltips and unchanged and edited anvil names were tested live on Geyser 2.12.2; its Geyser symbols were checked in 2.11.3 and 2.12.2 builds. Creative inventories have not yet been tested live.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.4 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -13,8 +31,6 @@ The layout covers titles, external titles (the button text for a nested dialog i
 **Upgrade.** On Paper backends with Geyser-Spigot and twilight-proxy (Velocity or BungeeCord), dialogs follow `ui.java-text-surfaces` (default `true`). There is no new option to configure and no rebuild is needed. If anything fails, the dialog is shown exactly as Geyser shows it without Twilight. Geyser 2.11.3 to 2.12.2 is supported.
 
 **Tested.** 1154 backend tests (1 skipped) and 92 proxy tests passed. Live on Bedrock with a Paper 26.3 backend, notice, confirmation, inputs (text, toggle, single option and number range) and a dialog list with a nested dialog were checked with a test font containing two icons: icons, colours and Turkish letters appeared as on Java, with no errors. Proxy test servers run Minecraft 1.21.4, which has no dialogs, so proxy dialogs were checked by unit tests only. Chat, titles, boss bars, scoreboards and the five HUD plugins were checked again live for regressions.
-
-The notes below describe previous releases.
 
 ---
 
@@ -88,8 +104,6 @@ Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom c
 for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer.
 The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
 
-The notes below describe previous releases.
-
 ---
 
 ## Twilight 1.0.6-pre.1 - prerelease
@@ -113,8 +127,6 @@ The [JARs and SHA-256 files](artifacts/) were built locally under siberanka usin
 Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom content enabled;
 for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer.
 The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
-
-The notes below describe previous releases.
 
 ---
 
@@ -158,8 +170,6 @@ Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom c
 for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer.
 The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
 
-The notes below describe previous releases.
-
 ---
 
 ## Twilight 1.0.4 - stable
@@ -190,8 +200,6 @@ The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyse
 **Credits.** The invisible-frame fix follows a branch by Karlo_W ([engrkarlo](https://github.com/engrkarlo)) in
 the [fork](https://github.com/engrkarlo/Twilight). siberanka reimplemented it with independent code and tests and
 added the filled-map guard.
-
-The notes below describe previous releases.
 
 ---
 
@@ -246,8 +254,6 @@ and static analysis, multipart blocks, mob textures and variants, biome ambience
 weapons, player weapon animations, trident projectiles, animated equipment and wearable rigs, provider wearables,
 offhand cosmetics, emissive items, texture deduplication and the animated-frame cap, placed furniture and horse
 armour slots.
-
-The notes below describe previous releases.
 
 ---
 
@@ -745,6 +751,22 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.5 - ön sürüm
+
+2026-12-18.
+
+**Eşya adları ve açıklamaları.** Yeni isteğe bağlı eşya yazısı ayarı, Bedrock oyuncuları için özel adlarda, eşya adlarında ve açıklamalarda özel font karakterlerini paket görselleri olarak gösterir; envanterler, sandıklar ve diğer konteynerler, eldeki eşya adı ve ipuçları buna dahildir. Aksi hâlde bunlar düz harfler olarak kalır. Twilight sunucudaki eşyaları hiç değiştirmez, yalnızca Geyser'in gönderdiği yazıyı değiştirir. Örste değiştirilmemiş ad olduğu gibi kalır; düzenlenen ad, ayar kapalıyken olduğu gibi sunucuya düz harfler olarak ulaşır. Bedrock'un örs alanı düzenleme sırasında renk kodlarını gösterir. Çeviri anahtarları Geyser'in gösterdiği gibi kalır; hata durumunda eşyalar Geyser'in Twilight olmadan gösterdiğiyle tam olarak aynı görünür.
+
+**Yazı görüntüleri.** Geyser 2.12.x üzerinde daha önce görünmeyen `vertical` ve `horizontal` billboard'lar artık `center` gibi tamamen kameraya döner. Sola ve sağa hizalı çok satırlı görüntüler Java font genişlikleriyle doldurulur; kalın yazı ve genişliği bilinmeyen karakterler dahil genişliği bilinmeyen satırlar ortalı kalır. Yazı gölgesi çizilmez, eşit olmayan ölçek eşit görünür ve Geyser uzun satırları kendi karakter genişlikleriyle böler. Arka plan rengi, yazı opaklığı, içinden görünme, eşit ölçek ve döndürme zaten Java ile eşleşir. Geyser 2.11.3 yazı görüntülerini hâlâ ad etiketi olarak gösterir.
+
+**Yükseltme.** Geyser-Spigot'lu Paper arka uçlarında `ui.java-item-text: true` ayarlayın ve `ui.java-text-layout` seçeneğini açın; ayarın uygulanması için yeniden başlatın. twilight-proxy'de (Velocity veya BungeeCord) `proxy-config.yml` içinde `bedrock.item-text: true` ayarlayın ve `bedrock.text-layout` seçeneğini açın. Her iki eşya yazısı ayarı varsayılan olarak `false` değerindedir; kapalıyken Bedrock oyuncuları önceki sürümlerde gördüklerinin tam olarak aynısını görür. Yazı görüntüsü değişiklikleri yeni bir seçenek gerektirmez ve `ui.java-text-surfaces` ayarını (varsayılan `true`) izler.
+
+**Testler.** 1174 arka uç testi (1 atlanan) ve 92 proxy testi geçti. Eşya ayarı yeni olduğu için isteğe bağlıdır: Geyser 2.12.2 üzerinde survival envanteri, hızlı erişim çubuğu, ipuçları ve örste değiştirilmemiş ve düzenlenmiş adlar canlı test edildi; Geyser sembolleri 2.11.3 ve 2.12.2 derlemelerinde kontrol edildi. Yaratıcı mod envanterleri henüz canlı test edilmedi.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.4 - ön sürüm
 
 2026-12-18.
@@ -758,8 +780,6 @@ Yerleşim başlıkları, dış başlıkları (diyalog listesindeki iç içe bir 
 **Yükseltme.** Geyser-Spigot'lu Paper arka uçlarında ve twilight-proxy'de (Velocity veya BungeeCord) diyaloglar `ui.java-text-surfaces` seçeneğini (varsayılan `true`) izler. Yapılandırılacak yeni bir seçenek veya yeniden derleme gerekmez. Herhangi bir hata durumunda diyalog, Geyser'in Twilight olmadan gösterdiğiyle tam olarak aynı gösterilir. Geyser 2.11.3 ile 2.12.2 arası desteklenir.
 
 **Test edildi.** 1154 arka uç testi (1 atlanan) ve 92 proxy testi geçti. Paper 26.3 arka ucuyla Bedrock'ta canlı olarak bildirim, onay, girişler (metin, anahtar, tek seçenek ve sayı aralığı) ve iç içe diyalog içeren bir diyalog listesi iki simgeli bir test fontuyla kontrol edildi: simgeler, renkler ve Türkçe harfler Java'daki gibi göründü, hata olmadı. Proxy test sunucuları diyalog içermeyen Minecraft 1.21.4 çalıştırdığından proxy diyalogları yalnızca birim testleriyle kontrol edildi. Sohbet, başlıklar, boss çubukları, skor tabloları ve beş HUD eklentisi gerileme için yeniden canlı kontrol edildi.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 
@@ -854,8 +874,6 @@ Geyser'i proxy'de çalışan Velocity veya BungeeCord. Varlık modelleri Geyser 
 Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler; diğer Geyser çekirdek sürümleri
 doğrulama gerektirir.
 
-Aşağıdaki notlar önceki sürümleri anlatır.
-
 ---
 
 ### Twilight 1.0.5 - kararlı sürüm
@@ -900,8 +918,6 @@ Geyser'ın proxy'de çalıştığı Velocity veya BungeeCord. Varlık modelleri 
 gerektirir. Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler; diğer Geyser çekirdek
 sürümleri doğrulama gerektirir.
 
-Aşağıdaki notlar önceki sürümleri anlatır.
-
 ---
 
 ### Twilight 1.0.4 - kararlı sürüm
@@ -934,8 +950,6 @@ sürümleri doğrulama gerektirir.
 **Katkıda bulunanlar.** Görünmez çerçeve düzeltmesi, Karlo_W'nun ([engrkarlo](https://github.com/engrkarlo))
 [fork'undaki](https://github.com/engrkarlo/Twilight) bir dala dayanır. siberanka bunu bağımsız kod ve testlerle
 yeniden yazdı ve dolu harita korumasını ekledi.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 
@@ -996,8 +1010,6 @@ mob dokuları ve varyantları, biyom ortamı, vanilla biyom değiştirmeleri, el
 animasyonları, üç dişli mızrak mermileri, animasyonlu ekipman ve giyilebilir rig'ler, sağlayıcıya ait
 giyilebilirler, sol el kozmetikleri, ışıyan eşyalar, doku tekilleştirme ve animasyon karesi sınırı,
 yerleştirilmiş mobilyalar ve at zırhı yuvalarını kapsar.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 

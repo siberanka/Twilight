@@ -104,6 +104,16 @@ public final class BedrockNetwork implements AutoCloseable {
         return network;
     }
 
+    /** Returns the Bedrock channel when the session layout is available. */
+    public static Channel channel(Object geyserSession) {
+        try {
+            if (PEER_CHANNEL == null || !(geyserSession instanceof GeyserSession session)) return null;
+            return (Channel) PEER_CHANNEL.get(session.getUpstream().getSession().getPeer());
+        } catch (Exception | LinkageError failure) {
+            return null;
+        }
+    }
+
     public int threads() {
         return threads;
     }

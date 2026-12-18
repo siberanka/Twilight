@@ -161,7 +161,11 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
         });
         surface(ClientboundSetPlayerTeamPacket.class, (session, packet, table) -> TextSurfaces.rewrite(packet, table, translations(session), TextLayout.Mode.LEFT, "DisplayName", "PlayerPrefix", "PlayerSuffix"));
         surface(ClientboundSetScorePacket.class, (session, packet, table) -> TextSurfaces.rewrite(packet, table, translations(session), TextLayout.Mode.LEFT, "Display"));
-        surface(ClientboundSetEntityDataPacket.class, (session, packet, table) -> TextSurfaces.entityData(packet, table, translations(session)));
+        surface(ClientboundSetEntityDataPacket.class, (session, packet, table) -> TextSurfaces.entityData(packet, table,
+                translations(session), id -> session.getEntityCache().getEntityByJavaId(id)
+                        instanceof org.geysermc.geyser.entity.type.TextDisplayEntity
+                        ? textDisplays.computeIfAbsent(session, ignored -> new TextDisplayState()).update(id, packet.getMetadata())
+                        : null));
     }
 
     /**
@@ -242,6 +246,10 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
         String locale = session.locale() == null ? "en_us" : session.locale();
         return key -> keys.contains(key) ? org.geysermc.geyser.text.MinecraftLocale.getLocaleString(key, locale) : null;
     }
+
+    /** Alignment flags and line width per text display, per session (weak keys: closed sessions are released). */
+    private final Map<Object, TextDisplayState> textDisplays =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     /**
      * Colour, overlay and last Java title of every boss bar of a session: titles arrive without the

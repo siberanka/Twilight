@@ -269,6 +269,7 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 | `java-text-layout` | `true` | Lay out text with Java font metrics (spaces, negative spaces, images) |
 | `scoreboard-numbers` | `shown` | `shown`, `hidden`, or `java` (hide for blank or fixed number formats); `java` needs Java text layout or falls back to `shown` with a notice. Changes need a rebuild |
 | `java-text-surfaces` | `true` | Apply the layout to chat, dialogs, action bar, titles, boss bars, scoreboards, names and text displays |
+| `java-item-text` | `false` | Show pack images in item names and lore; requires `java-text-layout` and a restart |
 | `java-glyph-tint` | `true` | Darkened image copies for container titles without a colour, as Java draws them |
 | `java-text-layers` | `true` | Text and images drawn back over earlier ones get one label per layer (chest titles, action bar, boss bars) |
 | `nametag-background` | `auto` | Bedrock's name tag box: `auto` (hidden when CustomNameplates' name tags are on), `hidden`, `bedrock` |
@@ -286,6 +287,14 @@ Minecraft 1.21.6 and newer Java dialogs use chat's Java text layout when Geyser 
 This covers titles, external titles (the button text for a nested dialog in a dialog list), body text, item descriptions, notice, confirmation, multi-action and exit button labels, input labels, single-option choice names and inline dialogs nested in a dialog list up to 8 levels. Dialogs named only by registry id (such as datapack dialogs referenced as `namespace:id`) and the server-links dialog retain Geyser's text; Geyser does not show button tooltips. Typed text, default values, action ids, commands, URLs and option ids never change.
 
 On Paper backends with Geyser-Spigot and twilight-proxy (Velocity and BungeeCord), this follows `ui.java-text-surfaces` (default `true`), with no new option or rebuild. It works with Geyser 2.11.3 to 2.12.2; on failure the dialog is shown exactly as Geyser shows it without Twilight.
+
+#### Item names and lore
+
+On Paper with Geyser-Spigot, opt in with `ui.java-item-text: true` and `ui.java-text-layout` enabled, then restart. On twilight-proxy (Velocity or BungeeCord), enable `bedrock.item-text` and `bedrock.text-layout` in `proxy-config.yml`. Item text defaults to `false`. When enabled, custom-font characters in custom names, item names and lore appear as pack images in inventories, chests and other containers, held item names and tooltips; otherwise they appear as plain letters.
+
+Twilight changes only text Geyser sends to Bedrock, never server items. An unchanged anvil name stays as it is; an edited name reaches the server as plain letters as it does with the setting off. Bedrock's anvil field shows colour codes during editing. Translation keys stay as Geyser shows them; on failure items appear exactly as Geyser shows them without Twilight.
+
+The setting is opt-in because it is new. Survival inventory, hotbar, tooltips and unchanged and edited anvil names were tested live on Geyser 2.12.2; Geyser symbols were checked in 2.11.3 and 2.12.2 builds. Creative inventories have not yet been tested live. When off, Bedrock players see exactly what earlier releases showed.
 
 ### `world`
 
@@ -379,6 +388,8 @@ update-check:            # see "Updates"
   notify-players: true
 bedrock:                 # see "Bedrock runtime on the proxy"
   text-layout: true
+  # Opt in to pack images in item names and lore.
+  item-text: false
   translations: true
   loading-protection-seconds: 300
   custom-blocks: true
@@ -594,11 +605,11 @@ when plugins send them only as packets):
 | Item display of a custom item | Its model, 3D or as Java's one-pixel extrusion of a flat sprite |
 | Item display of an item without custom data | The item's own model (from the server's packs or the vanilla client), tinted like Java (dyes, potions, grass) |
 | Block display | The block state's model, rotated as its block state file says (stairs, logs, fences, furnaces) and tinted like Java without a world (grass, leaves, redstone) |
-| Billboard (`fixed`, `vertical`, `horizontal`, `center`) | Faces the camera like Java |
+| Billboard (`fixed`, `vertical`, `horizontal`, `center`) | For text displays on Geyser 2.12.x, `vertical` and `horizontal` face the camera fully like `center` |
 | Brightness override | The display ignores the world's light and is drawn at Java's light level |
 | Translation, rotations, scale, interpolation | As Java (see above) |
 | Dropped item (item entity) of a custom item with a 3D model | Its model in Java's ground pose, bobbing and spinning like Java; flat and vanilla items stay Bedrock's own dropped items |
-| Text display | Geyser's name tag (Bedrock has no scalable text entity) |
+| Text display | Geyser 2.12.x uses text entities; left and right multiline alignment uses Java widths, with unknown-width lines centred. Shadows are absent, non-uniform scale appears uniform, and long lines wrap using Geyser's widths. Background colour, opacity, see-through, uniform scale and rotation match Java. Geyser 2.11.3 uses name tags. Follows `ui.java-text-surfaces` (default `true`). |
 | Glow outline, shadow, glow colour | Not drawn (no Bedrock counterpart for a model) |
 
 Items and block states get their models the same way custom items do: once a display shows them
@@ -1691,6 +1702,7 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 | `java-text-layout` | `true` | Yazıyı Java font ölçüleriyle yerleştirir (boşluklar, negatif boşluklar, görseller) |
 | `scoreboard-numbers` | `shown` | `shown`, `hidden` veya `java` (boş ya da sabit sayı biçimlerinde gizle); `java` Java yazı yerleşimi gerektirir, yoksa bildirimle `shown` kullanır. Değişiklik yeniden derleme gerektirir |
 | `java-text-surfaces` | `true` | Yerleşimi sohbete, diyaloglara, aksiyon çubuğuna, başlıklara, boss çubuklarına, skor tablolarına, adlara ve yazı görüntülerine uygular |
+| `java-item-text` | `false` | Eşya adlarında ve açıklamalarında paket görsellerini gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
 | `java-glyph-tint` | `true` | Renksiz konteyner başlıkları için Java'nın çizdiği gibi koyulaştırılmış görsel kopyaları |
 | `java-text-layers` | `true` | Öncekilerin üzerine geri çizilen yazı ve görseller katman başına bir etiket alır (sandık başlıkları, aksiyon çubuğu, boss çubukları) |
 | `nametag-background` | `auto` | Bedrock'un ad etiketi kutusu: `auto` (CustomNameplates'in ad etiketleri açıkken gizli), `hidden`, `bedrock` |
@@ -1708,6 +1720,14 @@ Minecraft 1.21.6 ve yenisindeki Java diyalogları, Geyser bunları Bedrock formu
 Başlıklar, dış başlıklar (diyalog listesindeki iç içe bir diyalog için düğme yazısı), gövde yazısı, eşya açıklamaları, bildirim, onay, çok eylemli ve çıkış düğmelerinin etiketleri, giriş etiketleri, tek seçenekli seçim adları ve diyalog listesinde satır içinde 8 seviyeye kadar iç içe diyaloglar kapsanır. Yalnızca kayıt kimliğiyle belirtilen diyaloglar (`namespace:id` ile başvurulan datapack diyalogları gibi) ve sunucu bağlantıları diyaloğu Geyser'in yazısını korur; Geyser düğme ipuçlarını göstermez. Yazılan metin, varsayılan değerler, eylem kimlikleri, komutlar, URL'ler ve seçenek kimlikleri hiç değişmez.
 
 Geyser-Spigot'lu Paper arka uçlarında ve twilight-proxy'de (Velocity ve BungeeCord) `ui.java-text-surfaces` (varsayılan `true`) izlenir; yeni seçenek veya yeniden derleme gerekmez. Geyser 2.11.3 ile 2.12.2 arasında çalışır; hata durumunda diyalog Geyser'in Twilight olmadan gösterdiğiyle tam olarak aynı gösterilir.
+
+###### Eşya adları ve açıklamaları
+
+Geyser-Spigot'lu Paper'da `ui.java-item-text: true` ayarlayıp `ui.java-text-layout` seçeneğini açın ve yeniden başlatın. twilight-proxy'de (Velocity veya BungeeCord) `proxy-config.yml` içinde `bedrock.item-text` ve `bedrock.text-layout` seçeneklerini açın. Eşya yazısı varsayılan olarak `false` değerindedir. Açıldığında özel adlardaki, eşya adlarındaki ve açıklamalardaki özel font karakterleri envanterlerde, sandıklarda ve diğer konteynerlerde, eldeki eşya adında ve ipuçlarında paket görselleri olarak görünür; aksi hâlde düz harfler olarak görünür.
+
+Twilight sunucudaki eşyaları hiç değiştirmez, yalnızca Geyser'in Bedrock'a gönderdiği yazıyı değiştirir. Örste değiştirilmemiş ad olduğu gibi kalır; düzenlenen ad, ayar kapalıyken olduğu gibi sunucuya düz harfler olarak ulaşır. Bedrock'un örs alanı düzenleme sırasında renk kodlarını gösterir. Çeviri anahtarları Geyser'in gösterdiği gibi kalır; hata durumunda eşyalar Geyser'in Twilight olmadan gösterdiğiyle tam olarak aynı görünür.
+
+Ayar yeni olduğu için isteğe bağlıdır. Survival envanteri, hızlı erişim çubuğu, ipuçları ve örste değiştirilmemiş ve düzenlenmiş adlar Geyser 2.12.2 üzerinde canlı test edildi; Geyser sembolleri 2.11.3 ve 2.12.2 derlemelerinde kontrol edildi. Yaratıcı mod envanterleri henüz canlı test edilmedi. Ayar kapalıyken Bedrock oyuncuları önceki sürümlerde gördüklerinin tam olarak aynısını görür.
 
 ##### `world`
 
@@ -1801,6 +1821,8 @@ update-check:            # "Güncellemeler" bölümüne bakın
   notify-players: true
 bedrock:                 # "Proxy'de Bedrock çalışma zamanı" bölümüne bakın
   text-layout: true
+  # Eşya adlarında ve açıklamalarında paket görsellerini isteğe bağlı açın.
+  item-text: false
   translations: true
   loading-protection-seconds: 300
   custom-blocks: true
@@ -2017,11 +2039,11 @@ yapıları; eklentiler onları yalnızca paket olarak gönderdiğinde de):
 | Özel bir eşyanın eşya görüntüsü | Modeli; 3B ya da düz bir sprite için Java'nın bir piksellik kabartması olarak |
 | Özel verisi olmayan bir eşyanın eşya görüntüsü | Eşyanın kendi modeli (sunucunun paketlerinden veya vanilla istemciden), Java gibi renklendirilmiş (boyalar, iksirler, çimen) |
 | Blok görüntüsü | Blok durumunun modeli; blok durumu dosyasının dediği gibi döndürülmüş (merdivenler, kütükler, çitler, fırınlar) ve Java'nın dünyasız renkleriyle (çimen, yaprak, kızıltaş) |
-| Billboard (`fixed`, `vertical`, `horizontal`, `center`) | Java gibi kameraya döner |
+| Billboard (`fixed`, `vertical`, `horizontal`, `center`) | Geyser 2.12.x üzerindeki yazı görüntülerinde `vertical` ve `horizontal`, `center` gibi tamamen kameraya döner |
 | Parlaklık geçersiz kılma | Görüntü dünyanın ışığını yok sayar ve Java'nın ışık seviyesinde çizilir |
 | Öteleme, döndürmeler, ölçek, ara geçiş | Java'daki gibi (yukarıya bakın) |
 | 3B modeli olan özel bir eşyanın düşen eşyası (eşya varlığı) | Java'nın yer pozunda modeli; Java gibi zıplayıp döner. Düz ve vanilla eşyalar Bedrock'un kendi düşen eşyaları olarak kalır |
-| Yazı görüntüsü | Geyser'ın ad etiketi (Bedrock'ta ölçeklenebilir bir yazı varlığı yoktur) |
+| Yazı görüntüsü | Geyser 2.12.x yazı varlıkları kullanır; sola ve sağa çok satırlı hizalamada Java genişlikleri kullanılır, genişliği bilinmeyen satırlar ortalı kalır. Gölge yoktur, eşit olmayan ölçek eşit görünür ve uzun satırlar Geyser'ın genişlikleriyle bölünür. Arka plan rengi, opaklık, içinden görünme, eşit ölçek ve döndürme Java ile eşleşir. Geyser 2.11.3 ad etiketleri kullanır. `ui.java-text-surfaces` ayarını (varsayılan `true`) izler. |
 | Parlama çerçevesi, gölge, parlama rengi | Çizilmez (bir model için Bedrock karşılığı yok) |
 
 Eşyalar ve blok durumları modellerini özel eşyalar gibi alır: bir görüntü onları gösterdiğinde

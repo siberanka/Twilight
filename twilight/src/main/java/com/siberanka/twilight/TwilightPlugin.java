@@ -73,6 +73,7 @@ public final class TwilightPlugin extends JavaPlugin {
     /** Sends Bedrock players the pack deployed when they join; null when Geyser's start-up pack is all there is. */
     private com.siberanka.twilight.integration.pack.LivePacks livePacks;
     private com.siberanka.twilight.integration.text.GeyserTextLayoutBridge textBridge;
+    private com.siberanka.twilight.integration.text.ItemTextBridge itemTextBridge;
     private com.siberanka.twilight.integration.world.GeyserBiomeBridge biomeBridge;
     private com.siberanka.twilight.integration.display.GeyserRiderNames riderNames;
     private com.siberanka.twilight.integration.mob.GeyserCustomRiptide customRiptide;
@@ -628,11 +629,14 @@ public final class TwilightPlugin extends JavaPlugin {
             }
             if (effectiveConfig().javaTextLayout()) {
                 try {
-                    textBridge = livePacks == null
-                            ? com.siberanka.twilight.integration.text.GeyserTextLayoutBridge.create(this,
-                                    servedPack(), getLogger(), effectiveConfig().javaTextSurfaces())
-                            : com.siberanka.twilight.integration.text.GeyserTextLayoutBridge.create(this,
-                                    livePacks.layouts(), getLogger(), effectiveConfig().javaTextSurfaces());
+                    var layouts = livePacks == null
+                            ? com.siberanka.twilight.integration.text.GeyserTextLayoutBridge.servedPack(servedPack())
+                            : livePacks.layouts();
+                    textBridge = com.siberanka.twilight.integration.text.GeyserTextLayoutBridge.create(this,
+                            layouts, getLogger(), effectiveConfig().javaTextSurfaces());
+                    if (getConfig().getBoolean("ui.java-item-text", false)) {
+                        itemTextBridge = com.siberanka.twilight.integration.text.ItemTextBridge.create(this, layouts, getLogger());
+                    }
                 } catch (Exception | LinkageError failure) {
                     getLogger().log(Level.SEVERE, "Java text layout is unavailable; Bedrock chest titles of a pack "
                             + "built with the layout will be misplaced. Rebuild with ui.java-text-layout: false.", failure);
@@ -803,6 +807,10 @@ public final class TwilightPlugin extends JavaPlugin {
         if (biomeBridge != null) {
             try { biomeBridge.close(); }
             catch (Exception failure) { getLogger().log(Level.WARNING, "Could not close biome matching", failure); }
+        }
+        if (itemTextBridge != null) {
+            try { itemTextBridge.close(); }
+            catch (Exception failure) { getLogger().log(Level.WARNING, "Could not close item text", failure); }
         }
         if (textBridge != null) {
             try { textBridge.close(); }

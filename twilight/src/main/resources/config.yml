@@ -199,6 +199,10 @@ ui:
   # bars, scoreboards, entity names and text displays (holograms). Text without
   # custom font characters passes through unchanged. Takes effect on restart.
   java-text-surfaces: true
+  # Show custom-font characters in item names and lore on Bedrock, including
+  # inventories, menus and held item names. Off by default; needs java-text-layout.
+  # Takes effect on restart.
+  java-item-text: false
   # Java multiplies bitmap glyph images by the text colour, so a menu title
   # without a colour code (drawn at 0x404040) shows its images darkened. Bedrock
   # never tints resource-pack glyphs: the pack gets darkened copies of the

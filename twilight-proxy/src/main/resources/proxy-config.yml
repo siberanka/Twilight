@@ -88,6 +88,8 @@ bedrock:
   # glyphs Twilight moved to other characters, named fonts and spacing. Without it such text shows the
   # plain characters.
   text-layout: true
+  # Show custom-font characters in item names and lore; requires text-layout. Takes effect on restart.
+  item-text: false
   # Show the server packs' translations (item and menu names from datapacks and plugins).
   translations: true
   # Keep a Bedrock player connected while its client is still loading the resource packs after joining

@@ -49,6 +49,12 @@ public final class TextLayout {
     }
 
     /**
+     * Where Java places the lines of a multi-line block (text displays): Java aligns each line within the
+     * widest one, Bedrock centres every line on its own.
+     */
+    public enum Align { CENTER, LEFT, RIGHT }
+
+    /**
      * Text in render order; {@code text == null} marks a component Twilight cannot measure.
      *
      * @param bold Java widens bold characters by one unit; such lines are not width-corrected
@@ -106,6 +112,10 @@ public final class TextLayout {
     private boolean javaWidthKnown;
     // Default-font spaces whose four units have not been emitted yet (left and centred lines).
     private int pendingSpaces;
+    // Aligned blocks: extra balance per line (negative = trailing) and the measured Java width per line.
+    private double[] alignExtra;
+    private final List<Double> lineWidths = new ArrayList<>();
+    private int lineNumber;
 
     private TextLayout(TextLayoutTable table, Mode mode) {
         this.table = table;
@@ -132,10 +142,44 @@ public final class TextLayout {
     }
 
     public static Result layout(TextLayoutTable table, List<Segment> segments, Mode mode) {
+        return run(table, segments, mode, null).result;
+    }
+
+    /**
+     * A centred block whose lines Java aligns {@code align} within the widest line. Each line gets
+     * the extra spacers that move Bedrock's centred line where Java draws it: left-aligned lines
+     * {@code widest - width} trailing units, right-aligned lines as many leading units. Centre, a
+     * single line, or a line whose Java width is unknown (bold, unmeasured characters) give exactly
+     * {@link #layout(TextLayoutTable, List, Mode)}.
+     */
+    public static Result layout(TextLayoutTable table, List<Segment> segments, Mode mode, Align align) {
+        TextLayout measured = run(table, segments, mode, null);
+        if (align == null || align == Align.CENTER || mode != Mode.CENTERED || measured.lineWidths.size() < 2) {
+            return measured.result;
+        }
+        double widest = 0;
+        for (double width : measured.lineWidths) {
+            if (Double.isNaN(width)) return measured.result;
+            widest = Math.max(widest, width);
+        }
+        double[] extra = new double[measured.lineWidths.size()];
+        boolean any = false;
+        for (int line = 0; line < extra.length; line++) {
+            double gap = widest - measured.lineWidths.get(line);
+            extra[line] = align == Align.LEFT ? -gap : gap;
+            any |= gap != 0;
+        }
+        return any ? run(table, segments, mode, extra).result : measured.result;
+    }
+
+    private Result result;
+
+    private static TextLayout run(TextLayoutTable table, List<Segment> segments, Mode mode, double[] alignExtra) {
         checkInput(segments);
         // Without Twilight's chest UI the title label is Bedrock's own: nothing to align it with.
         if (mode == Mode.CONTAINER && table.containerOrigin() == 0) mode = Mode.LEFT;
         TextLayout layout = new TextLayout(table, mode);
+        layout.alignExtra = alignExtra;
         StringBuilder last = null;
         for (Segment segment : segments) {
             StringBuilder out = new StringBuilder();
@@ -152,7 +196,8 @@ public final class TextLayout {
         }
         String suffix = last == null ? "" : layout.endLine(null);
         List<String> texts = layout.outputs.stream().map(StringBuilder::toString).toList();
-        return new Result(texts, suffix, layout.customCharacters, layout.approximations);
+        layout.result = new Result(texts, suffix, layout.customCharacters, layout.approximations);
+        return layout;
     }
 
     /**
@@ -283,12 +328,18 @@ public final class TextLayout {
     private String endLine(StringBuilder out) {
         forgetGlyph();
         pendingSpaces = 0;
-        if (mode != Mode.CENTERED || floating) return "";
-        int balance = (int) Math.round(lineOffset + delta);
-        // Java centres at -width / 2 in integer arithmetic (truncated towards zero) while Bedrock centres
-        // exactly, so an odd Java width places Java's line half a unit towards its far end.
-        if (javaWidthKnown && javaWidth == Math.rint(javaWidth) && Math.abs(javaWidth) % 2 == 1) {
-            balance += javaWidth > 0 ? 1 : -1;
+        lineWidths.add(javaWidthKnown ? javaWidth : Double.NaN);
+        int line = lineNumber++;
+        int extra = alignExtra == null || line >= alignExtra.length ? 0 : (int) Math.round(alignExtra[line]);
+        if (mode != Mode.CENTERED || floating && extra == 0) return "";
+        int balance = extra;
+        if (!floating) {
+            balance += (int) Math.round(lineOffset + delta);
+            // Java centres at -width / 2 in integer arithmetic (truncated towards zero) while Bedrock centres
+            // exactly, so an odd Java width places Java's line half a unit towards its far end.
+            if (javaWidthKnown && javaWidth == Math.rint(javaWidth) && Math.abs(javaWidth) % 2 == 1) {
+                balance += javaWidth > 0 ? 1 : -1;
+            }
         }
         int lead = Math.max(balance, 0), trail = Math.max(-balance, 0);
         // No spacer advances by one unit; balance it against a larger spacer on the other side.

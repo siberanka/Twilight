@@ -7,6 +7,7 @@ import com.siberanka.twilight.text.TextLayoutTable;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.EntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataType;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ObjectEntityMetadata;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.inventory.ContainerType;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundSetEntityDataPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.inventory.ClientboundOpenScreenPacket;
@@ -102,6 +103,48 @@ final class TextSurfaces {
             Object value = entry.getValue();
             if (value instanceof String) continue; // only component values are display text
             Object laidOut = layoutValue(value, table, TextLayout.Mode.CENTERED, translations);
+            if (laidOut == value) continue;
+            if (replaced == null) replaced = metadata.clone();
+            replaced[index] = new ObjectEntityMetadata(entry.getId(), (MetadataType) entry.getType(), laidOut);
+        }
+        return replaced == null ? packet : packet.withMetadata(replaced);
+    }
+
+    static ClientboundSetEntityDataPacket entityData(ClientboundSetEntityDataPacket packet, TextLayoutTable table,
+                                                     Function<String, String> translations,
+                                                     Function<Integer, TextDisplayState.Settings> textDisplays)
+            throws ReflectiveOperationException {
+        TextDisplayState.Settings display = textDisplays.apply(packet.getEntityId());
+        if (display == null) return entityData(packet, table, translations);
+        EntityMetadata<?, ?>[] metadata = packet.getMetadata();
+        EntityMetadata<?, ?>[] replaced = null;
+        for (int index = 0; index < metadata.length; index++) {
+            if (metadata[index] instanceof ByteEntityMetadata entry && entry.getId() == 15
+                    && (entry.getPrimitiveValue() == 1 || entry.getPrimitiveValue() == 2)) {
+                if (replaced == null) replaced = metadata.clone();
+                replaced[index] = new ByteEntityMetadata(entry.getId(), entry.getType(), (byte) 3);
+            }
+        }
+        ClientboundSetEntityDataPacket billboarded = replaced == null ? packet : packet.withMetadata(replaced);
+        TextLayout.Align align = display.align();
+        if (align == TextLayout.Align.CENTER) return entityData(billboarded, table, translations);
+        return alignedText(billboarded, table, translations, align);
+    }
+
+    /** A text display Java aligns left or right: its text (index 23) is padded per line, the rest as usual. */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static ClientboundSetEntityDataPacket alignedText(ClientboundSetEntityDataPacket packet, TextLayoutTable table,
+                                                              Function<String, String> translations, TextLayout.Align align)
+            throws ReflectiveOperationException {
+        EntityMetadata<?, ?>[] metadata = packet.getMetadata();
+        EntityMetadata<?, ?>[] replaced = null;
+        for (int index = 0; index < metadata.length; index++) {
+            if (!(metadata[index] instanceof ObjectEntityMetadata<?> entry)) continue;
+            Object value = entry.getValue();
+            if (value instanceof String) continue;
+            Object laidOut = entry.getId() == TextDisplayState.TEXT && AdventureTextLayout.isComponent(value)
+                    ? AdventureTextLayout.layout(table, value, TextLayout.Mode.CENTERED, translations, false, align)
+                    : layoutValue(value, table, TextLayout.Mode.CENTERED, translations);
             if (laidOut == value) continue;
             if (replaced == null) replaced = metadata.clone();
             replaced[index] = new ObjectEntityMetadata(entry.getId(), (MetadataType) entry.getType(), laidOut);

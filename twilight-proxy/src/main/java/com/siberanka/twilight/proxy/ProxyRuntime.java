@@ -13,6 +13,7 @@ import com.siberanka.twilight.integration.mob.GeyserCustomRiptide;
 import com.siberanka.twilight.integration.display.GeyserWornElytra;
 import com.siberanka.twilight.integration.text.GeyserLanguageBridge;
 import com.siberanka.twilight.integration.text.GeyserTextLayoutBridge;
+import com.siberanka.twilight.integration.text.ItemTextBridge;
 import org.geysermc.geyser.api.GeyserApi;
 import org.geysermc.geyser.session.GeyserSession;
 
@@ -40,6 +41,7 @@ final class ProxyRuntime implements AutoCloseable {
     private static final int MAX_CACHED = 64;
 
     private final GeyserTextLayoutBridge text;
+    private ItemTextBridge itemText;
     private final GeyserLanguageBridge language;
     private final LoadingGuard guard;
     private volatile GeyserDisplayBridge displays;
@@ -78,10 +80,11 @@ final class ProxyRuntime implements AutoCloseable {
         Logger logger = logger(platform);
         var decision = ProxyConflicts.assess(platform.dataDirectory(), platform, config.conflicts());
         GeyserTextLayoutBridge text = null;
+        SessionLayouts layouts = new SessionLayouts(packOf);
         GeyserLanguageBridge language = null;
         LoadingGuard guard = null;
         try {
-            if (config.textLayout() && !decision.craftEngine().surfaces()) text = GeyserTextLayoutBridge.create(owner, new SessionLayouts(packOf), logger, true);
+            if (config.textLayout() && !decision.craftEngine().surfaces()) text = GeyserTextLayoutBridge.create(owner, layouts, logger, true);
         } catch (RuntimeException | LinkageError failure) {
             platform.warn("Java text layout is unavailable for this Geyser build; custom font glyphs keep Bedrock's layout.", failure);
         }
@@ -96,6 +99,13 @@ final class ProxyRuntime implements AutoCloseable {
             platform.warn("Loading protection is unavailable for this Geyser build.", failure);
         }
         ProxyRuntime runtime = new ProxyRuntime(text, language, guard);
+        try {
+            if (text != null && config.textLayout() && config.itemText()) {
+                runtime.itemText = ItemTextBridge.create(owner, layouts, logger);
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            platform.warn("Item text is unavailable for this Geyser build.", failure);
+        }
         runtime.networkSettings = config.network();
         if (config.network().enabled()) {
             int threads = com.siberanka.twilight.network.Threads.network(config.network().threads(), 0);
@@ -287,7 +297,7 @@ final class ProxyRuntime implements AutoCloseable {
 
     @Override
     public void close() {
-        for (AutoCloseable part : new AutoCloseable[]{network, text, language, guard, blocks, skulls, displays, riderNames, customRiptide, wornElytra, models}) {
+        for (AutoCloseable part : new AutoCloseable[]{network, itemText, text, language, guard, blocks, skulls, displays, riderNames, customRiptide, wornElytra, models}) {
             if (part == null) continue;
             try {
                 part.close();

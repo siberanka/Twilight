@@ -4,6 +4,20 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.5 - 2026-12-18
+
+### Added
+
+- Opt in to pack images in item names and lore with `ui.java-item-text` on Paper with Geyser-Spigot or `bedrock.item-text` on twilight-proxy. Both default to `false` and require their respective text layout setting. Server items are unchanged; anvil edits reach the server as plain letters.
+
+### Fixed
+
+- On Geyser 2.12.x, vertical and horizontal text display billboards now face the camera, and left- or right-aligned lines use Java font widths; lines with unknown widths remain centred. This follows `ui.java-text-surfaces` (default `true`).
+
+### Known limits
+
+- Creative inventories have not yet been tested live. Text display shadows are not drawn, non-uniform scale appears uniform, and Geyser wraps long lines using its own widths. Geyser 2.11.3 still uses name tags.
+
 ## 1.0.6-pre.4 - 2026-12-18
 
 ### Added
@@ -557,6 +571,20 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.5 - 2026-12-18
+
+##### Eklenenler
+
+- Geyser-Spigot'lu Paper'da `ui.java-item-text` veya twilight-proxy'de `bedrock.item-text` ile eşya adlarında ve açıklamalarında paket görsellerini isteğe bağlı açın. İkisi de varsayılan olarak `false` değerindedir ve ilgili yazı yerleşimi ayarını gerektirir. Sunucudaki eşyalar değişmez; örste düzenlenen adlar sunucuya düz harfler olarak ulaşır.
+
+##### Düzeltilenler
+
+- Geyser 2.12.x üzerinde dikey ve yatay yazı görüntüsü billboard'ları artık kameraya döner; sola veya sağa hizalı satırlarda Java font genişlikleri kullanılır. Genişliği bilinmeyen satırlar ortalı kalır. Bu, `ui.java-text-surfaces` ayarını (varsayılan `true`) izler.
+
+##### Bilinen sınırlar
+
+- Yaratıcı mod envanterleri henüz canlı test edilmedi. Yazı görüntüsü gölgeleri çizilmez, eşit olmayan ölçek eşit görünür ve Geyser uzun satırları kendi genişliklerine göre böler. Geyser 2.11.3 hâlâ ad etiketleri kullanır.
 
 #### 1.0.6-pre.4 - 2026-12-18
 
