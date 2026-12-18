@@ -28,6 +28,7 @@ public final class BackendConfigCheck implements ConfigMaintenance.Validator {
             "geyser.item-display-variants", Set.of("seen", "all"),
             "geyser.restart-for-item-changes", Set.of("notify", "when-empty"),
             "ui.pocket-container-layout", Set.of("java", "bedrock"),
+            "ui.scoreboard-numbers", Set.of("shown", "hidden", "java"),
             "generation.animated-textures", Set.of("full", "simple", "off", "true", "false", "none"),
             "models.render", Set.of("auto", "entity", "display"));
     private static final Map<String, int[]> RANGES = Map.of(

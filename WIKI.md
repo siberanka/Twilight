@@ -267,6 +267,8 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 |---|---|---|
 | `java-container-layout` | `true` | Java's chest layout and title position in Bedrock chest screens |
 | `java-text-layout` | `true` | Lay out text with Java font metrics (spaces, negative spaces, images) |
+| `java-rgb-text` | `false` | Opt into extra colours for Java RGB text; needs Java text layout, `generation.download-vanilla-assets` and a rebuild |
+| `scoreboard-numbers` | `shown` | `shown`, `hidden`, or `java` (hide for blank or fixed number formats); `java` needs Java text layout or falls back to `shown` with a notice. Changes need a rebuild |
 | `java-text-surfaces` | `true` | Apply the layout to chat, action bar, titles, boss bars, scoreboards, names and text displays |
 | `java-glyph-tint` | `true` | Darkened image copies for container titles without a colour, as Java draws them |
 | `java-text-layers` | `true` | Text and images drawn back over earlier ones get one label per layer (chest titles, action bar, boss bars) |
@@ -274,6 +276,12 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 | `java-translations` | `true` | Use the resource packs' translations for Bedrock players |
 | `pocket-container-layout` | `java` | Chest screens on Bedrock's pocket UI profile (the default on phones and tablets). `java`: the same Java layout as on desktop, so menu art fits its slots; `bedrock`: Bedrock's two-column pocket screens, where the title sits in a header bar and menu art ends up behind the slots. Needs `java-container-layout` and a rebuild |
 | `max-glyph-cell` | `512` | Largest glyph cell in pixels (512, 256, 128, 64). A page is 16 cells wide and as large as its largest cell: a glyph that needs 512 makes its page 8192x8192 (256 MiB in the client), which the build names. With the text layout, glyphs of 256 and more go to pages of their own, so small glyphs stay on small pages. With 256, glyphs Java draws far above or below the line are moved vertically to fit, and menu art then no longer lines up with the slots. Needs a rebuild |
+
+#### RGB and gradient text
+
+Bedrock has 28 colour codes and draws resource-pack glyphs in their own colours without tinting them. With `ui.java-rgb-text` on, the build pre-colours 162 Java font letters (ASCII, Latin-1 letters and Ğ ğ İ ı Ş ş) in up to 64 extra colours on free private-use pages. It fills the largest gaps between the 28 colours first; free pages limit the count (20 measured with five HUD plugins installed), which the build report states. Each hex-coloured letter uses the closest of the 28 codes or extra colours. The server downloads the Java font itself through `generation.download-vanilla-assets`; no Mojang file is in the JAR. Java text layout and a rebuild are required.
+
+Extra colours apply to chat, action bar, scoreboard sidebar, nametags and entity names, and text displays. Titles, subtitles, boss bars and bold text use only the 28 codes because Bedrock spaces its own letters differently on those surfaces (measured live) and does not widen pack glyphs in bold. The 16 named Java colours remain as before; custom font images are never changed, and container titles and item names and lore keep Geyser's colours. Line widths and HUD layering are unchanged; layers that no longer fit with colour are encoded again without colour. With the option off, text passes through unchanged and the pack is byte-identical to 1.0.6-pre.2 (3787 files measured with all five HUD plugins installed).
 
 ### `world`
 
@@ -1033,6 +1041,10 @@ background, another boss bar colour, Magic's GUI moved to the boss bar), through
 `-Dtwilight.textDump=<file>` on the server's Java command line records the text packets Twilight lays out (before
 and after) for a support report; remove it afterwards.
 
+### Custom tridents
+
+On the Geyser-Spigot backend and twilight-proxy, when the Java server starts a Riptide spin for a Bedrock player holding a Geyser custom trident, Twilight sends a launch of 0.75 x (1 + level) blocks per tick along the look direction. Vanilla `minecraft:trident` is untouched because the client launches it. With Twilight's item mappings on Geyser 2.12.2 the Bedrock client does not charge a custom trident, so the spin never starts; the bridge applies where the client can use it, observed in rain on Geyser 2.12.1. Making custom tridents usable on Bedrock is planned separately. No setting or rebuild is needed.
+
 ## Pack hosting
 
 Geyser normally sends a pack inside the game connection, in small chunks, which takes a while for
@@ -1673,6 +1685,8 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 |---|---|---|
 | `java-container-layout` | `true` | Bedrock sandık ekranlarında Java'nın sandık yerleşimi ve başlık konumu |
 | `java-text-layout` | `true` | Yazıyı Java font ölçüleriyle yerleştirir (boşluklar, negatif boşluklar, görseller) |
+| `java-rgb-text` | `false` | Java RGB yazısı için ek renkleri isteğe bağlı açar; Java yazı yerleşimi, `generation.download-vanilla-assets` ve yeniden derleme gerektirir |
+| `scoreboard-numbers` | `shown` | `shown`, `hidden` veya `java` (boş ya da sabit sayı biçimlerinde gizle); `java` Java yazı yerleşimi gerektirir, yoksa bildirimle `shown` kullanır. Değişiklik yeniden derleme gerektirir |
 | `java-text-surfaces` | `true` | Yerleşimi sohbete, aksiyon çubuğuna, başlıklara, boss çubuklarına, skor tablolarına, adlara ve yazı görüntülerine uygular |
 | `java-glyph-tint` | `true` | Renksiz konteyner başlıkları için Java'nın çizdiği gibi koyulaştırılmış görsel kopyaları |
 | `java-text-layers` | `true` | Öncekilerin üzerine geri çizilen yazı ve görseller katman başına bir etiket alır (sandık başlıkları, aksiyon çubuğu, boss çubukları) |
@@ -1680,6 +1694,12 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 | `java-translations` | `true` | Bedrock oyuncuları için kaynak paketlerinin çevirilerini kullanır |
 | `pocket-container-layout` | `java` | Bedrock'un pocket arayüz profilindeki (telefon ve tabletlerde varsayılan) sandık ekranları. `java`: masaüstündekiyle aynı Java yerleşimi, menü görselleri yuvalarına oturur; `bedrock`: Bedrock'un iki sütunlu pocket ekranları, başlık bir başlık çubuğunda durur ve menü görselleri yuvaların arkasında kalır. `java-container-layout` ve yeniden derleme gerektirir |
 | `max-glyph-cell` | `512` | Piksel olarak en büyük glif hücresi (512, 256, 128, 64). Bir sayfa 16 hücre genişliğinde ve en büyük hücresi kadar büyüktür: 512 gerektiren bir glif sayfasını 8192x8192 yapar (istemcide 256 MiB); derleme bu sayfaları adlarıyla bildirir. Yazı yerleşimiyle 256 ve daha büyük glifler kendi sayfalarına yerleşir; küçük glifler küçük sayfalarda kalır. 256 ile Java'nın satırın çok üstüne veya altına çizdiği glifler sığmaları için dikeyde kaydırılır ve menü görselleri artık yuvalarla hizalanmaz. Yeniden derleme gerektirir |
+
+###### RGB ve renk geçişli yazı
+
+Bedrock'un 28 renk kodu vardır ve kaynak paketi gliflerini renklendirmeden kendi renklerinde çizer. `ui.java-rgb-text` açıkken derleme Java fontunun 162 harfini (ASCII, Latin-1 harfleri ve Ğ ğ İ ı Ş ş) boş özel kullanım sayfalarında en fazla 64 ek renkte önceden renklendirir. Önce 28 renk arasındaki en büyük boşlukları doldurur; boş sayfalar sayıyı sınırlar (beş HUD eklentisi kurulu iken 20 ölçüldü), sayı derleme raporunda yer alır. Hex renkli her harf 28 koddan veya ek renklerden en yakınını kullanır. Sunucu Java fontunu `generation.download-vanilla-assets` ile kendisi indirir; JAR içinde Mojang dosyası yoktur. Java yazı yerleşimi ve yeniden derleme gereklidir.
+
+Ek renkler sohbet, aksiyon çubuğu, yan skor tablosu, ad etiketleri ve varlık adları ile yazı görüntülerine uygulanır. Başlıklar, alt başlıklar, boss çubukları ve kalın yazı yalnızca 28 kodu kullanır; çünkü canlı ölçüme göre Bedrock bu yüzeylerde kendi harflerini farklı aralıklarla yerleştirir ve paket gliflerini kalın yazıda genişletmez. Adlandırılmış 16 Java rengi aynı kalır; özel font görselleri hiç değiştirilmez, konteyner başlıkları ile eşya adları ve açıklamaları Geyser'in renklerini korur. Satır genişlikleri ve HUD katmanları değişmez; renkle artık sığmayan katmanlar renksiz yeniden kodlanır. Seçenek kapalıyken yazı değişmeden geçer ve paket 1.0.6-pre.2 ile bayt bayt aynıdır (beş HUD eklentisinin tamamı kurulu iken 3787 dosya ölçüldü).
 
 ##### `world`
 
@@ -2435,6 +2455,10 @@ başka boss çubuğu rengi, Magic arayüzünün boss çubuğuna taşınması), `
 
 Sunucunun Java komut satırındaki `-Dtwilight.textDump=<dosya>`, destek bildirimi için Twilight'ın yerleştirdiği yazı
 paketlerini (önce ve sonra) kaydeder; sonra kaldırın.
+
+##### Özel üç dişli mızraklar
+
+Geyser-Spigot arka ucunda ve twilight-proxy'de Java sunucusu Geyser özel mızrağı tutan bir Bedrock oyuncusu için Riptide dönüşünü başlattığında Twilight bakış yönünde tick başına 0,75 x (1 + seviye) blokluk fırlatma gönderir. Vanilla `minecraft:trident` istemcinin kendisi tarafından fırlatıldığı için değiştirilmez. Twilight eşlemeleriyle Geyser 2.12.2 üzerinde Bedrock istemcisi özel mızrağı doldurmaz, dolayısıyla dönüş hiç başlamaz; köprü istemcinin mızrağı kullanabildiği yerlerde geçerlidir, Geyser 2.12.1 üzerinde yağmurda gözlenmiştir. Özel mızrakları Bedrock'ta kullanılabilir yapmak ayrıca planlanıyor. Ayar veya yeniden derleme gerekmez.
 
 #### Paket sunucusu
 

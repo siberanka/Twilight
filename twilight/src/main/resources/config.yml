@@ -205,6 +205,13 @@ ui:
   # laid-out glyphs on free private-use pages, used by such titles. Titles that
   # set a colour (usually white) are unaffected. Changing it requires a rebuild.
   java-glyph-tint: true
+  # Java's hex/RGB text colours (gradients, rainbows) on Bedrock. Each letter
+  # gets the closest of Bedrock's 28 colour codes or of up to 64 extra colours:
+  # the pack stores the Java font's letters pre-coloured in those colours on free
+  # private-use glyph pages (as many colours as the pages hold; the build report
+  # says how many). Needs ui.java-text-layout and generation.download-vanilla-assets
+  # (the Java font). Container titles keep Geyser's colours. Changes need a rebuild.
+  java-rgb-text: false
   # Java draws text that moves back over earlier text or images (a banner over a
   # header, a name over its nameplate background) on top of it. Bedrock labels
   # only move forward: chest titles, the action bar and boss bars get up to four
@@ -234,6 +241,10 @@ ui:
   # slots. java: the same Java layout as on desktop, so menu art fits its slots on phones too;
   # bedrock: Bedrock's own pocket screens. Needs ui.java-container-layout; changing it needs a rebuild.
   pocket-container-layout: java
+  # Red score numbers on the Bedrock sidebar: shown (Bedrock's default), hidden (never), java
+  # (hidden where Java hides them: objectives with a blank or fixed number format).
+  # java needs ui.java-text-surfaces. Changes need a rebuild.
+  scoreboard-numbers: shown
 
 world:
   # Geyser shows biomes it does not know (datapack biomes such as Terralith or

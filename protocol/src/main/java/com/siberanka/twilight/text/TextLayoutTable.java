@@ -25,6 +25,8 @@ import java.util.TreeMap;
 public final class TextLayoutTable {
     /** Pack path of the serialized table. */
     public static final String PATH = "twilight/text-layout.json";
+    /** Marker for objectives whose sidebar numbers are hidden. */
+    public static final String SCOREBOARD_NUMBERS_HIDDEN = "\u00a7o\u00a7k\u00a7r";
     /** With Twilight's chest UI, the Bedrock title label starts this many GUI units left of Java's title origin. */
     public static final int ORIGIN = 256;
     public static final String DEFAULT_FONT = "minecraft:default";
@@ -55,6 +57,10 @@ public final class TextLayoutTable {
     private java.util.Set<String> styledBossBars = java.util.Set.of();
     private boolean pocketJavaLayout;
     private boolean plainTitles;
+    private boolean scoreboardNumbersJava;
+    private int[] rgbChars = new int[0];
+    private int[][] rgbGlyphs = new int[0][];
+    private Map<Integer, Integer> rgbIndices = Map.of();
     /**
      * UTF-8 size of the plain title block: with {@link #plainTitles} the chest UI shows the first this many bytes of
      * a title in a label at Java's title position and the rest in the labels {@link #ORIGIN} units left of it. A
@@ -114,8 +120,17 @@ public final class TextLayoutTable {
     public TextLayoutTable withContainerOrigin(int origin) {
         TextLayoutTable copy = new TextLayoutTable(fonts, spacerFirst, spacerCount, origin, textAdvances, shades, layerSurfaces)
                 .withNativeFonts(nativeFonts).withHiddenBossBars(hiddenBossBars)
-                .withStyledBossBars(styledBossBars).withPocketJavaLayout(pocketJavaLayout).withPlainTitles(plainTitles);
+                .withStyledBossBars(styledBossBars).withPocketJavaLayout(pocketJavaLayout).withPlainTitles(plainTitles)
+                .withScoreboardNumbersJava(scoreboardNumbersJava);
         copy.layerCounts = layerCounts;
+        return carryRgbBank(copy);
+    }
+
+    /** Copies the RGB bank onto a table built from these metrics (the bank arrays are never modified). */
+    private TextLayoutTable carryRgbBank(TextLayoutTable copy) {
+        copy.rgbChars = rgbChars;
+        copy.rgbGlyphs = rgbGlyphs;
+        copy.rgbIndices = rgbIndices;
         return copy;
     }
 
@@ -146,13 +161,14 @@ public final class TextLayoutTable {
     public TextLayoutTable withLayers(java.util.Set<String> surfaces) {
         TextLayoutTable copy = new TextLayoutTable(fonts, spacerFirst, spacerCount, containerOrigin, textAdvances, shades, surfaces)
                 .withNativeFonts(nativeFonts).withHiddenBossBars(hiddenBossBars)
-                .withStyledBossBars(styledBossBars).withPocketJavaLayout(pocketJavaLayout).withPlainTitles(plainTitles);
+                .withStyledBossBars(styledBossBars).withPocketJavaLayout(pocketJavaLayout).withPlainTitles(plainTitles)
+                .withScoreboardNumbersJava(scoreboardNumbersJava);
         Map<String, Integer> counts = new TreeMap<>();
         for (String surface : surfaces) {
             if (LayerEncoding.layers(surface) != 4) counts.put(surface, LayerEncoding.layers(surface));
         }
         copy.layerCounts = Map.copyOf(counts);
-        return copy;
+        return carryRgbBank(copy);
     }
 
     /**
@@ -169,6 +185,10 @@ public final class TextLayoutTable {
         copy.styledBossBars = styledBossBars;
         copy.pocketJavaLayout = pocketJavaLayout;
         copy.plainTitles = plainTitles;
+        copy.scoreboardNumbersJava = scoreboardNumbersJava;
+        copy.rgbChars = rgbChars;
+        copy.rgbGlyphs = rgbGlyphs;
+        copy.rgbIndices = rgbIndices;
         copy.layerCounts = layerCounts;
         return copy;
     }
@@ -178,6 +198,40 @@ public final class TextLayoutTable {
         TextLayoutTable copy = withNativeFonts(nativeFonts);
         copy.hiddenBossBars = java.util.Set.copyOf(colours);
         return copy;
+    }
+
+    /** Same metrics with Java scoreboard number visibility enabled or disabled. */
+    public TextLayoutTable withScoreboardNumbersJava(boolean value) {
+        TextLayoutTable copy = withNativeFonts(nativeFonts);
+        copy.scoreboardNumbersJava = value;
+        return copy;
+    }
+
+    /** Whether objective formats control sidebar number visibility. */
+    public boolean scoreboardNumbersJava() { return scoreboardNumbersJava; }
+
+    /** Same metrics with the characters and pre-coloured glyphs of the RGB bank. */
+    public TextLayoutTable withRgbBank(int[] chars, int[][] glyphs) {
+        TextLayoutTable copy = withNativeFonts(nativeFonts);
+        copy.rgbChars = chars.clone();
+        copy.rgbGlyphs = new int[glyphs.length][];
+        Map<Integer, Integer> indices = new TreeMap<>();
+        for (int i = 0; i < chars.length; i++) indices.put(chars[i], i);
+        for (int i = 0; i < glyphs.length; i++) {
+            if (glyphs[i].length != chars.length) throw new IllegalArgumentException("RGB bank row length");
+            copy.rgbGlyphs[i] = glyphs[i].clone();
+        }
+        copy.rgbIndices = Collections.unmodifiableMap(indices);
+        return copy;
+    }
+
+    /** Number of available RGB base colours. */
+    public int rgbBaseCount() { return rgbGlyphs.length; }
+
+    /** Glyph for a base and character, or -1 when unavailable. */
+    public int rgbGlyph(int base, int codePoint) {
+        Integer index = rgbIndices.get(codePoint);
+        return base < 0 || base >= rgbGlyphs.length || index == null ? -1 : rgbGlyphs[base][index];
     }
 
     /** Same metrics plus the boss bar colours the generated HUD draws with the packs' sprites. */
@@ -303,6 +357,15 @@ public final class TextLayoutTable {
             new java.util.TreeSet<>(hiddenBossBars).forEach(hidden::add);
             root.add("hidden_boss_bars", hidden);
         }
+        if (scoreboardNumbersJava) root.addProperty("scoreboard_numbers", "java");
+        if (rgbBaseCount() > 0) {
+            JsonObject bank = new JsonObject();
+            bank.addProperty("chars", new String(rgbChars, 0, rgbChars.length));
+            JsonArray rows = new JsonArray();
+            for (int[] row : rgbGlyphs) rows.add(new String(row, 0, row.length));
+            bank.add("glyphs", rows);
+            root.add("rgb_bank", bank);
+        }
         if (!styledBossBars.isEmpty()) {
             JsonArray styled = new JsonArray();
             new java.util.TreeSet<>(styledBossBars).forEach(styled::add);
@@ -387,8 +450,17 @@ public final class TextLayoutTable {
         TextLayoutTable result = new TextLayoutTable(fonts, root.get("spacer_first").getAsInt(), root.get("spacer_count").getAsInt(),
                 origin, text, shades, layerSurfaces).withNativeFonts(nativeFonts)
                 .withHiddenBossBars(colours(root, "hidden_boss_bars")).withStyledBossBars(colours(root, "styled_boss_bars"))
+                .withScoreboardNumbersJava(root.has("scoreboard_numbers") && "java".equals(root.get("scoreboard_numbers").getAsString()))
                 .withPocketJavaLayout(root.has("pocket_layout") && "java".equals(root.get("pocket_layout").getAsString()))
                 .withPlainTitles(root.has("plain_titles") && root.get("plain_titles").getAsInt() == PLAIN_TITLE_BYTES);
+        if (root.has("rgb_bank")) {
+            JsonObject bank = root.getAsJsonObject("rgb_bank");
+            int[] chars = bank.get("chars").getAsString().codePoints().toArray();
+            JsonArray rows = bank.getAsJsonArray("glyphs");
+            int[][] glyphs = new int[rows.size()][];
+            for (int i = 0; i < rows.size(); i++) glyphs[i] = rows.get(i).getAsString().codePoints().toArray();
+            result = result.withRgbBank(chars, glyphs);
+        }
         Map<String, Integer> counts = new TreeMap<>();
         if (root.has("layer_counts") && root.get("layer_counts").isJsonObject()) {
             for (var entry : root.getAsJsonObject("layer_counts").entrySet()) {

@@ -75,6 +75,7 @@ public final class TwilightPlugin extends JavaPlugin {
     private com.siberanka.twilight.integration.text.GeyserTextLayoutBridge textBridge;
     private com.siberanka.twilight.integration.world.GeyserBiomeBridge biomeBridge;
     private com.siberanka.twilight.integration.display.GeyserRiderNames riderNames;
+    private com.siberanka.twilight.integration.mob.GeyserCustomRiptide customRiptide;
     private com.siberanka.twilight.integration.display.GeyserWornElytra wornElytra;
     private com.siberanka.twilight.integration.mob.MobSkinBridge mobSkins;
     private com.siberanka.twilight.integration.mob.TridentProjectileBridge tridentProjectiles;
@@ -381,6 +382,7 @@ public final class TwilightPlugin extends JavaPlugin {
         layers.add(layer("custom biomes", biomeBridge != null, "exact biome looks", geyser ? "off (geyser.bedrock-biome-matching) or unavailable" : none));
         layers.add(layer("custom elytras on other players", wornElytra != null, "Java elytra models", geyser ? "unavailable for this Geyser build" : none));
         layers.add(layer("rider name rule", riderNames != null, "ridden mobs show no name, as on Java", geyser ? "unavailable for this Geyser build" : none));
+        layers.add(layer("custom trident riptide", customRiptide != null, "custom tridents launch Bedrock players like Java", geyser ? "unavailable for this Geyser build" : none));
         layers.add(layer("loading protection", loadingGuard != null, "keeps clients alive while packs load", geyser ? "off or unavailable" : none));
         layers.add(layer("custom blocks", customBlocks != null, "note block / tripwire / mushroom blocks", geyser ? "off (geyser.custom-blocks) or unavailable" : none));
         layers.add(layer("Bedrock network layer", bedrockNetwork != null, "held-back updates, per-connection limits", geyser ? "off (bedrock-network.enabled) or unavailable" : none));
@@ -569,6 +571,11 @@ public final class TwilightPlugin extends JavaPlugin {
                 riderNames = com.siberanka.twilight.integration.display.GeyserRiderNames.create(this, getLogger());
             } catch (Exception | LinkageError failure) {
                 getLogger().log(Level.WARNING, "Java's rider name rule is unavailable for this Geyser build.", failure);
+            }
+            try {
+                customRiptide = com.siberanka.twilight.integration.mob.GeyserCustomRiptide.create(this, getLogger());
+            } catch (Exception | LinkageError failure) {
+                getLogger().log(Level.WARNING, "Custom trident Riptide is unavailable for this Geyser build.", failure);
             }
             try {
                 wornElytra = com.siberanka.twilight.integration.display.GeyserWornElytra.create(this, getLogger(), ownElytraWings());
@@ -777,6 +784,10 @@ public final class TwilightPlugin extends JavaPlugin {
             try { riderNames.close(); }
             catch (Exception failure) { getLogger().log(Level.WARNING, "Could not close the rider name rule", failure); }
         }
+        if (customRiptide != null) {
+            try { customRiptide.close(); }
+            catch (Exception failure) { getLogger().log(Level.WARNING, "Could not close custom trident Riptide", failure); }
+        }
         if (spearComponents != null) spearComponents.close();
         if (tridentProjectiles != null) {
             try { tridentProjectiles.close(); }
@@ -927,6 +938,8 @@ public final class TwilightPlugin extends JavaPlugin {
                                 : Integer.toHexString(new java.util.TreeSet<>(shownItems).hashCode()))
                         + "|own=" + Integer.toHexString(new java.util.TreeSet<>(shownOwn).hashCode())
                         + "|heads=" + Integer.toHexString(java.util.Objects.hash(headSkins, headNames)) + "|pocket=" + pocketContainerLayout()
+                        + "|scoreboard=" + scoreboardNumbers()
+                        + "|rgb=" + getConfig().getBoolean("ui.java-rgb-text", false)
                         + "|experimental=" + features
                         + "|entity-textures=" + nativeTextures
                         + "|entity-texture-variants=" + nativeVariants
@@ -978,6 +991,8 @@ public final class TwilightPlugin extends JavaPlugin {
                                 .withMaxGlyphCell(getConfig().getInt("ui.max-glyph-cell", 512))
                                 .withMaxAnimatedFrame(maxAnimatedFrame)
                                 .withPocketContainerLayout(pocketContainerLayout())
+                                .withScoreboardNumbers(scoreboardNumbers())
+                                .withRgbText(getConfig().getBoolean("ui.java-rgb-text", false))
                                 .withCustomBlocks(getConfig().getBoolean("geyser.custom-blocks", true)).withBlockLights(blockLights)
                                 .withBaseEquipment(runtimeCollection.baseEquipment())
                                 .build(sources, liveItems);
@@ -1004,6 +1019,8 @@ public final class TwilightPlugin extends JavaPlugin {
                                 .withMaxGlyphCell(getConfig().getInt("ui.max-glyph-cell", 512))
                                 .withMaxAnimatedFrame(maxAnimatedFrame)
                                 .withPocketContainerLayout(pocketContainerLayout())
+                                .withScoreboardNumbers(scoreboardNumbers())
+                                .withRgbText(getConfig().getBoolean("ui.java-rgb-text", false))
                                 .withCustomBlocks(getConfig().getBoolean("geyser.custom-blocks", true)).withBlockLights(blockLights)
                                 .withBaseEquipment(runtimeCollection.baseEquipment())
                                 .build(sources, liveItems);
@@ -1187,6 +1204,11 @@ public final class TwilightPlugin extends JavaPlugin {
             getLogger().warning("ui.pocket-container-layout must be java or bedrock, not '" + setting + "'; using java.");
         }
         return !setting.equals("bedrock");
+    }
+
+    private String scoreboardNumbers() {
+        String setting = getConfig().getString("ui.scoreboard-numbers", "shown").strip().toLowerCase(java.util.Locale.ROOT);
+        return setting.equals("hidden") || setting.equals("java") ? setting : "shown";
     }
 
     /**

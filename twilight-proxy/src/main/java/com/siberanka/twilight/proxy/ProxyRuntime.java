@@ -9,6 +9,7 @@ import com.siberanka.twilight.geyser.LoadingGuard;
 import com.siberanka.twilight.integration.display.DisplayIndex;
 import com.siberanka.twilight.integration.display.GeyserDisplayBridge;
 import com.siberanka.twilight.integration.display.GeyserRiderNames;
+import com.siberanka.twilight.integration.mob.GeyserCustomRiptide;
 import com.siberanka.twilight.integration.display.GeyserWornElytra;
 import com.siberanka.twilight.integration.text.GeyserLanguageBridge;
 import com.siberanka.twilight.integration.text.GeyserTextLayoutBridge;
@@ -43,6 +44,7 @@ final class ProxyRuntime implements AutoCloseable {
     private final LoadingGuard guard;
     private volatile GeyserDisplayBridge displays;
     private volatile GeyserRiderNames riderNames;
+    private volatile GeyserCustomRiptide customRiptide;
     private volatile GeyserWornElytra wornElytra;
     private volatile SessionDisplays sessionDisplays;
     private final DisplaySightings sightings = new DisplaySightings();
@@ -158,6 +160,11 @@ final class ProxyRuntime implements AutoCloseable {
             platform.warn("Java's rider name rule is unavailable for this Geyser build.", failure);
         }
         try {
+            runtime.customRiptide = GeyserCustomRiptide.create(owner, logger);
+        } catch (RuntimeException | LinkageError failure) {
+            platform.warn("Custom trident Riptide is unavailable for this Geyser build.", failure);
+        }
+        try {
             runtime.wornElytra = GeyserWornElytra.createForSessions(owner, logger, packOf);
         } catch (RuntimeException | LinkageError failure) {
             platform.warn("Custom elytras stay vanilla for Bedrock viewers on this Geyser build.", failure);
@@ -215,6 +222,7 @@ final class ProxyRuntime implements AutoCloseable {
         layers.add(layer("custom blocks", blocks != null, "note block / tripwire / mushroom blocks", "off (bedrock.custom-blocks) or unavailable"));
         layers.add(layer("player head skins", skulls != null, "custom skulls", "off (bedrock.player-heads) or unavailable"));
         layers.add(layer("rider name rule", riderNames != null, "ridden mobs show no name", "unavailable for this Geyser build"));
+        layers.add(layer("custom trident riptide", customRiptide != null, "custom tridents launch Bedrock players like Java", "unavailable for this Geyser build"));
         layers.add(layer("custom elytras on other players", wornElytra != null, "Java elytra models", "unavailable for this Geyser build"));
         layers.add(layer("Bedrock network layer", network != null, "held-back updates, per-connection limits", "off (bedrock-network.enabled) or unavailable"));
         return layers;
@@ -279,7 +287,7 @@ final class ProxyRuntime implements AutoCloseable {
 
     @Override
     public void close() {
-        for (AutoCloseable part : new AutoCloseable[]{network, text, language, guard, blocks, skulls, displays, riderNames, wornElytra, models}) {
+        for (AutoCloseable part : new AutoCloseable[]{network, text, language, guard, blocks, skulls, displays, riderNames, customRiptide, wornElytra, models}) {
             if (part == null) continue;
             try {
                 part.close();

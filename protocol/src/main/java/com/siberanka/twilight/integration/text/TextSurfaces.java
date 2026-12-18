@@ -42,8 +42,19 @@ final class TextSurfaces {
      * @param layers       turns the layers of a line that moves back over itself into the component to send,
      *                     or null when the surface's UI cannot show layers (see {@link LayeredTextLayout})
      */
+    /** @param rgbGlyphs whether RGB text may use pre-coloured letters (not on titles and boss bars) */
     record Options(Function<String, String> translations, boolean title, Function<List<Object>, Object> layers,
-                   int linesPerUnit, boolean shadows, int maxLayers) {
+                   int linesPerUnit, boolean shadows, int maxLayers, boolean rgbGlyphs) {
+        Options(Function<String, String> translations, boolean title, Function<List<Object>, Object> layers,
+                int linesPerUnit, boolean shadows, int maxLayers) {
+            this(translations, title, layers, linesPerUnit, shadows, maxLayers, true);
+        }
+
+        /** The same options without pre-coloured letters. */
+        Options codesOnly() {
+            return new Options(translations, title, layers, linesPerUnit, shadows, maxLayers, false);
+        }
+
         Options(Function<String, String> translations, boolean title, Function<List<Object>, Object> layers,
                 int linesPerUnit, boolean shadows) {
             this(translations, title, layers, linesPerUnit, shadows, LayeredTextLayout.MAX_LAYERS);
@@ -214,12 +225,22 @@ final class TextSurfaces {
             throws ReflectiveOperationException {
         if (options.layers() != null && mode != TextLayout.Mode.LEFT) {
             List<Object> layers = AdventureTextLayout.layered(table, component, mode, options.translations(), options.title(),
-                    options.linesPerUnit(), options.shadows(), options.maxLayers());
+                    options.linesPerUnit(), options.shadows(), options.maxLayers(), true, options.rgbGlyphs());
             Object encoded = layers == null ? null : options.layers().apply(layers);
             if (encoded != null) return encoded;
+            if (layers != null && table.rgbBaseCount() > 0) {
+                layers = AdventureTextLayout.layered(table, component, mode, options.translations(), options.title(),
+                        options.linesPerUnit(), options.shadows(), options.maxLayers(), false, false);
+                encoded = layers == null ? null : options.layers().apply(layers);
+                if (encoded != null) return encoded;
+            }
         }
-        return AdventureTextLayout.layout(table, component, mode, options.translations(), options.title());
+        // HUD text (boss bars, action bar) that no layer encoding holds: Bedrock cuts boss names after 256 characters.
+        return AdventureTextLayout.layout(table, component, mode, options.translations(), options.title(),
+                options.layers() != null ? HUD_RGB_BUDGET : AdventureTextLayout.RGB_BUDGET, options.rgbGlyphs());
     }
+
+    private static final int HUD_RGB_BUDGET = 200;
 
     private static Accessor accessor(Class<?> type, String property) throws NoSuchMethodException {
         Map<String, Accessor> byName = ACCESSORS.computeIfAbsent(type, ignored -> new ConcurrentHashMap<>());

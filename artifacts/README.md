@@ -1,4 +1,4 @@
-# Twilight 1.0.6-pre.2 prerelease build
+# Twilight 1.0.6-pre.3 prerelease build
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -8,7 +8,7 @@
 
 Built locally by siberanka using Java 25.0.2 and Gradle 9.6.0, with
 `:twilight:build :twilight-proxy:build --offline --no-daemon --no-configuration-cache`.
-1229 tests passed. No hosted CI was used.
+1261 tests passed. No hosted CI was used.
 
 The corresponding source is in this commit under `twilight/`, `twilight-proxy/` and `protocol/`, with build files
 at the repository root. Licensed under the [Twilight License](../LICENSE) (the PolyForm Noncommercial
@@ -18,7 +18,7 @@ selling it is not permitted, and copied or adapted parts must credit Twilight ([
 Read the [release notes](../RELEASE_NOTES.md), the [wiki](../WIKI.md) and the
 [status and compatibility](../README.md#status-and-compatibility) summary before deployment.
 Install the same version of both JARs and restart once after the first build.
-1.0.6-pre.2 is a prerelease on top of the stable 1.0.5: boss bar and action bar HUDs from CustomNameplates, TAB, AuraSkills and Magic, alone or together, show on Bedrock as on Java, including action bars that embed another plugin's glyph line and Magic wands with vanilla item definitions. 1.0.6-pre.1: action bar HUDs drawn from overlapping glyphs, such as Magic's spell hotbar, show their icons inside their frames on Bedrock. 1.0.5: CraftEngine content is left to CraftEngine's own Geyser extension when it has
+1.0.6-pre.3 is a prerelease on top of the stable 1.0.5: opt-in Java RGB and gradient text on Bedrock (`ui.java-rgb-text`), sidebar score numbers that can follow Java (`ui.scoreboard-numbers`) and a Riptide launch for custom tridents. 1.0.6-pre.2: boss bar and action bar HUDs from CustomNameplates, TAB, AuraSkills and Magic, alone or together, show on Bedrock as on Java, including action bars that embed another plugin's glyph line and Magic wands with vanilla item definitions. 1.0.6-pre.1: action bar HUDs drawn from overlapping glyphs, such as Magic's spell hotbar, show their icons inside their frames on Bedrock. 1.0.5: CraftEngine content is left to CraftEngine's own Geyser extension when it has
 data, items from content plugins keep their Java eating and use behaviour on Bedrock, and new configurations
 remove the shadow under invisible item frames that show a model. It builds on 1.0.4 (vanilla items in invisible
 item frames) and 1.0.3 (datapack content, custom equipment, item displays and mob textures).
@@ -27,7 +27,7 @@ item frames) and 1.0.3 (datapack content, custom equipment, item displays and mo
 
 ## Türkçe
 
-### Twilight 1.0.6-pre.2 ön sürüm derlemesi
+### Twilight 1.0.6-pre.3 ön sürüm derlemesi
 
 [Twilight.jar indir](Twilight.jar?raw=true) | [SHA-256](Twilight.jar.sha256) (arka uç sunucuları)
 
@@ -35,7 +35,7 @@ item frames) and 1.0.3 (datapack content, custom equipment, item displays and mo
 
 siberanka tarafından Java 25.0.2 ve Gradle 9.6.0 ile yerel olarak
 `:twilight:build :twilight-proxy:build --offline --no-daemon --no-configuration-cache`
-komutuyla derlendi. 1229 test geçti. Barındırılan CI kullanılmadı.
+komutuyla derlendi. 1261 test geçti. Barındırılan CI kullanılmadı.
 
 İlgili kaynak kod bu commit içinde `twilight/`, `twilight-proxy/` ve `protocol/` altında, derleme
 dosyaları depo kökündedir. [Twilight License](../LICENSE) ile (ek koşullarla birlikte PolyForm
@@ -46,7 +46,7 @@ satılması yasaktır ve kopyalanan veya uyarlanan parçalar Twilight'ı kaynak 
 Dağıtımdan önce [sürüm notlarını](../RELEASE_NOTES.md), [wiki'yi](../WIKI.md) ve
 [durum ve uyumluluk](../README.md#durum-ve-uyumluluk) özetini okuyun. İki JAR'ın aynı sürümünü
 kurun ve ilk derlemeden sonra bir kez yeniden başlatın.
-1.0.6-pre.2, kararlı 1.0.5 üzerine bir ön sürümdür: CustomNameplates, TAB, AuraSkills ve Magic'in boss çubuğu ve eylem çubuğu HUD'ları, tek başına ya da birlikte, Bedrock'ta Java'daki gibi görünür; buna başka bir eklentinin glif satırını içeren eylem çubukları ve vanilla eşya tanımlı Magic asaları da dahildir. 1.0.6-pre.1: Magic'in büyü çubuğu gibi üst üste binen gliflerle çizilen eylem çubuğu HUD'ları Bedrock'ta simgelerini çerçevelerinin içinde gösterir. 1.0.5: CraftEngine'in kendi Geyser uzantısının verisi varsa CraftEngine içeriği ona bırakılır,
+1.0.6-pre.3, kararlı 1.0.5 üzerine bir ön sürümdür: Bedrock'ta isteğe bağlı Java RGB ve renk geçişli yazı (`ui.java-rgb-text`), Java'yı izleyebilen yan tablo skor sayıları (`ui.scoreboard-numbers`) ve özel üç dişli mızraklar için Riptide fırlatışı. 1.0.6-pre.2: CustomNameplates, TAB, AuraSkills ve Magic'in boss çubuğu ve eylem çubuğu HUD'ları, tek başına ya da birlikte, Bedrock'ta Java'daki gibi görünür; buna başka bir eklentinin glif satırını içeren eylem çubukları ve vanilla eşya tanımlı Magic asaları da dahildir. 1.0.6-pre.1: Magic'in büyü çubuğu gibi üst üste binen gliflerle çizilen eylem çubuğu HUD'ları Bedrock'ta simgelerini çerçevelerinin içinde gösterir. 1.0.5: CraftEngine'in kendi Geyser uzantısının verisi varsa CraftEngine içeriği ona bırakılır,
 içerik eklentilerinin eşyaları Bedrock'ta Java'daki yeme ve kullanma davranışını korur ve yeni yapılandırmalar model
 gösteren görünmez eşya çerçevelerinin altındaki gölgeyi kaldırır. 1.0.4 (görünmez çerçevelerdeki vanilla eşyalar) ve
 1.0.3 (veri paketi içerikleri, özel ekipman, eşya görüntüleri ve mob dokuları) üzerine kuruludur.

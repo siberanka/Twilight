@@ -226,6 +226,8 @@ public final class BedrockPackCompiler {
         return this;
     }
     private boolean pocketJavaLayout = true;
+    private String scoreboardNumbers = "shown";
+    private boolean rgbText;
     private boolean customBlocks = true;
     private Map<String, CustomItemDescriptor.Equipment> baseEquipment = Map.of();
 
@@ -258,6 +260,18 @@ public final class BedrockPackCompiler {
      */
     public BedrockPackCompiler withPocketContainerLayout(boolean java) {
         this.pocketJavaLayout = java;
+        return this;
+    }
+
+    /** Selects how the sidebar displays score numbers. */
+    public BedrockPackCompiler withScoreboardNumbers(String mode) {
+        this.scoreboardNumbers = mode;
+        return this;
+    }
+
+    /** Enables the pre-coloured Java text glyph bank. */
+    public BedrockPackCompiler withRgbText(boolean value) {
+        this.rgbText = value;
         return this;
     }
     private int maxGlyphCell = 512;
@@ -812,11 +826,11 @@ public final class BedrockPackCompiler {
             sounds = new SoundCompiler(resources, config.vanillaOverride(), vanillaAssets).compile(packFiles);
         } else if (vanillaAssets == null) {
             fonts = new BitmapFontCompiler(resources, null, config.vanillaOverride(), textLayout, config.javaGlyphTint())
-                    .maxCell(maxGlyphCell).compile(packFiles);
+                    .rgbText(rgbText).maxCell(maxGlyphCell).compile(packFiles);
             sounds = new SoundCompiler(resources, config.vanillaOverride(), null).compile(packFiles);
         } else {
             fonts = new BitmapFontCompiler(resources, vanillaAssets, config.vanillaOverride(), textLayout, config.javaGlyphTint())
-                    .maxCell(maxGlyphCell).compile(packFiles);
+                    .rgbText(rgbText).maxCell(maxGlyphCell).compile(packFiles);
             sounds = new SoundCompiler(resources, config.vanillaOverride(), vanillaAssets).compile(packFiles);
         }
         problems.addAll(fonts.problems());
@@ -873,7 +887,8 @@ public final class BedrockPackCompiler {
             if (layerSurfaces.contains(TextLayoutTable.BOSS_LAYERS)) {
                 table = table.withHiddenBossBars(BossBars.hidden(resources)).withStyledBossBars(styledBars);
             }
-            packFiles.put(TextLayoutTable.PATH, table.withLayers(layerSurfaces).toJson().toString()
+            packFiles.put(TextLayoutTable.PATH, table.withLayers(layerSurfaces)
+                    .withScoreboardNumbersJava("java".equals(scoreboardNumbers)).toJson().toString()
                     .getBytes(StandardCharsets.UTF_8));
         }
         if (config.javaContainerLayout()) {
@@ -889,6 +904,14 @@ public final class BedrockPackCompiler {
             packFiles.put(JavaHudUi.CLEAR_TEXTURE + ".png", TextureSet.png(
                     new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB)));
         }
+
+        String scoreboardMode = scoreboardNumbers;
+        if ("java".equals(scoreboardMode) && fonts.layout() == null) {
+            notices.add("ui.scoreboard-numbers: java needs ui.java-text-layout");
+            scoreboardMode = "shown";
+        }
+        JsonObject scoreboardUi = ScoreboardUi.build(scoreboardMode);
+        if (scoreboardUi != null) packFiles.put("ui/scoreboards.json", jsonBytes(scoreboardUi));
 
         String background = config.nametagBackground();
         if ("hidden".equals(background) || "auto".equals(background) && nameplatePlugin) {

@@ -5,8 +5,8 @@
 For current release support and validation coverage, see the [compatibility matrix](COMPATIBILITY.md).
 
 Twilight's target is automatic Java/Bedrock content parity with unchanged Java
-assets. The BedrockGen review broadens the checklist; it does not establish that
-Twilight already implements the compared features. The current evidence remains
+assets. This review broadens the checklist; it does not establish that
+Twilight already implements every listed feature. The current evidence remains
 the locally tested `30511e9` snapshot, with 87 tests and the published client
 comparisons. Complete interactive UI and animation parity remain open.
 
@@ -16,47 +16,6 @@ their cells while ignoring blank code points. The local full build passes
 **89 tests in 19 suites**; the product JAR is byte-identical to the baseline.
 [Validation results](acceptance/validation-2026-10-03.json) also record rejection
 of incomplete acceptance and an attempted evidence-free status promotion.
-
-## External material reviewed
-
-The [BBB listing](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/)
-identifies v3 / 1.0.349. The user-supplied menu/tooltip panel distinguishes custom
-chest artwork from framed hover text that requires the HUD add-on. The listing
-marks the software closed-source. No binary, code or artwork was imported.
-
-The [official wiki](https://docs.bedrockgen.com/) documents source integrations,
-item geometry/poses/components, blocks, equipment, furniture, models, glyphs,
-sounds, animated textures, chest menus, scoreboards, skulls and delivery.
-Its runtime is split across converter, server integration and Geyser extension.
-The HUD add-on covers BetterHud, MythicHUD, CustomNameplates, LuxDialogues and
-CustomFishing. Menu import uses configuration or live inventory measurements.
-Glyph tools include review, overrides, page protection and optional source
-rewriting. Documented limits include some model rotations, mob armor, paintings,
-layered menus and client-specific presentation. The settings and dedicated
-elytra sections disagree about gliding; defaults also differ between sections.
-These are published claims, not independently measured competitor results.
-
-Read coverage: all 17 English wiki sections, including installation variants,
-commands/settings, supported/unsupported features and emoji troubleshooting;
-the BBB overview and
-[dependencies](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/field?field=dependencies);
-all four update-list pages. Japanese/Chinese translations were not treated as
-additional feature specifications. The legacy wiki host and full BBB attachment
-images were inaccessible through the available reader. The supplied screenshot
-was reviewed directly; video behavior and a running competitor build were not
-verified. This is not a claim to have inspected unavailable material.
-
-The [latest updates](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/updates)
-mention duplicate GUI filenames, inventory-versus-held display contexts,
-wide ranks, model seats/rotation, tooltips and connection recovery.
-[Page 2](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/updates?page=2)
-adds useful regression triggers around false slot-grid detection, code-point
-collisions, phone paths, memory and source protection.
-[Page 3](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/updates?page=3)
-records armor, item identity, model animation timing and integrated-pack issues.
-[Page 4](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/updates?page=4)
-records early furniture, bow and GUI conversion changes. Historical fixes and
-current marketing claims are not substitutes for reproducing a test ourselves.
 
 ## Twilight's own acceptance contract
 
@@ -143,8 +102,8 @@ by this research/catalog commit; no new gameplay conversion feature is claimed.
 
 Güncel sürüm desteği ve doğrulama kapsamı için [uyumluluk tablosuna](COMPATIBILITY.md#türkçe) bakın.
 
-Twilight'ın hedefi, Java varlıkları değişmeden otomatik Java/Bedrock içerik eşdeğerliğidir. BedrockGen
-incelemesi denetim listesini genişletir; Twilight'ın karşılaştırılan özellikleri zaten uyguladığını
+Twilight'ın hedefi, Java varlıkları değişmeden otomatik Java/Bedrock içerik eşdeğerliğidir. Bu
+inceleme denetim listesini genişletir; Twilight'ın listelenen her özelliği zaten uyguladığını
 kanıtlamaz. Geçerli kanıt, 87 test ve yayımlanmış istemci karşılaştırmalarıyla yerelde test edilmiş
 `30511e9` anlık sürümü olmaya devam ediyor. Tam etkileşimli arayüz ve animasyon eşdeğerliği açık kalıyor.
 
@@ -153,43 +112,6 @@ kalıyor ve çok satırlı bitmap sayfaları boş kod noktalarını yok sayarken
 derleme **19 paketteki 89 testi** geçiyor; ürün JAR'ı temel çizgiyle bayt bayt aynı.
 [Doğrulama sonuçları](acceptance/validation-2026-10-03.json) eksik kabulün ve kanıtsız bir durum yükseltme
 girişiminin reddedildiğini de kaydeder.
-
-#### İncelenen harici malzeme
-
-[BBB ilanı](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/) v3 / 1.0.349
-sürümünü belirtir. Kullanıcının sağladığı menü/açıklama kutusu paneli, özel sandık görsellerini HUD
-eklentisi gerektiren çerçeveli üzerine gelme yazısından ayırır. İlan yazılımı kapalı kaynak olarak
-işaretler. Hiçbir ikili dosya, kod veya görsel alınmadı.
-
-[Resmî wiki](https://docs.bedrockgen.com/) kaynak entegrasyonlarını, eşya geometrisi/pozları/bileşenlerini,
-blokları, ekipmanı, mobilyayı, modelleri, glifleri, sesleri, animasyonlu dokuları, sandık menülerini, skor
-tablolarını, kafatasılarını ve dağıtımı belgeler. Çalışma zamanı dönüştürücü, sunucu entegrasyonu ve
-Geyser uzantısı arasında bölünmüştür. HUD eklentisi BetterHud, MythicHUD, CustomNameplates, LuxDialogues ve
-CustomFishing'i kapsar. Menü içe aktarma yapılandırma veya canlı envanter ölçümleri kullanır. Glif araçları
-inceleme, geçersiz kılmalar, sayfa koruma ve isteğe bağlı kaynak yeniden yazımı içerir. Belgelenen sınırlar
-bazı model dönüşlerini, mob zırhını, tabloları, katmanlı menüleri ve istemciye özgü sunumu içerir. Ayarlar
-bölümü ile ayrı elytra bölümü süzülme konusunda çelişiyor; varsayılanlar da bölümler arasında farklı.
-Bunlar bağımsız olarak ölçülmüş rakip sonuçları değil, yayımlanmış iddialardır.
-
-Okuma kapsamı: kurulum çeşitleri, komutlar/ayarlar, desteklenen/desteklenmeyen özellikler ve emoji sorun
-giderme dahil 17 İngilizce wiki bölümünün tamamı; BBB genel bakışı ve
-[bağımlılıklar](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/field?field=dependencies);
-dört güncelleme listesi sayfasının tamamı. Japonca/Çince çeviriler ek özellik belirtimi sayılmadı. Eski
-wiki sunucusuna ve tam BBB ek görsellerine mevcut okuyucuyla erişilemedi. Sağlanan ekran görüntüsü
-doğrudan incelendi; video davranışı ve çalışan bir rakip derlemesi doğrulanmadı. Bu, erişilemeyen
-malzemenin incelendiği iddiası değildir.
-
-[Son güncellemeler](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/updates)
-yinelenen arayüz dosya adlarından, envanter ile elde tutma görüntü bağlamlarından, geniş rütbelerden, model
-oturakları/dönüşünden, açıklama kutularından ve bağlantı kurtarmadan söz eder.
-[Sayfa 2](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/updates?page=2)
-yanlış yuva ızgarası algılama, kod noktası çakışmaları, telefon yolları, bellek ve kaynak koruma
-çevresinde yararlı regresyon tetikleyicileri ekler.
-[Sayfa 3](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/updates?page=3)
-zırh, eşya kimliği, model animasyon zamanlaması ve entegre paket sorunlarını kaydeder.
-[Sayfa 4](https://builtbybit.com/resources/bedrockgen-java-to-bedrock-converter.115920/updates?page=4)
-erken mobilya, yay ve arayüz dönüşüm değişikliklerini kaydeder. Geçmiş düzeltmeler ve güncel pazarlama
-iddiaları bir testi kendimiz yeniden üretmenin yerini tutmaz.
 
 #### Twilight'ın kendi kabul sözleşmesi
 

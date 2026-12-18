@@ -1,4 +1,37 @@
-# Twilight 1.0.6-pre.2 - prerelease
+# Twilight 1.0.6-pre.3 - prerelease
+
+> Türkçe: [aşağıda](#türkçe)
+
+2026-12-18.
+
+**RGB text.** `ui.java-rgb-text` is opt-in and brings Java hex colours, gradients and rainbows to Bedrock. Bedrock has 28 colour codes and never tints resource-pack glyphs. The build pre-colours 162 Java font letters (ASCII and Latin-1 letters and Ğ ğ İ ı Ş ş) in up to 64 extra colours on free private-use pages, filling the largest gaps between the 28 colours first. Available pages determine the count: 20 with five HUD plugins installed; the build report states the count. Each hex-coloured letter uses the closest available colour. The Java font is downloaded by the server via `generation.download-vanilla-assets`; no Mojang file is in the JAR. Java text layout is also required.
+
+Chat, action bar, scoreboard sidebar, nametags and entity names, and text displays use extra colours. Titles, subtitles, boss bars and bold text use only the 28 codes: Bedrock spaces its own letters differently there, as measured live, and does not widen pack glyphs in bold. The 16 named Java colours stay unchanged, custom font images are never changed, and container titles and item names and lore retain Geyser's colours. Line widths and HUD layering stay unchanged; HUD layers that no longer fit with colour are encoded again without colour.
+
+**Scoreboard numbers.** `ui.scoreboard-numbers` is `shown` by default; `hidden` always hides the red sidebar numbers, and `java` hides them where Java does, for blank or fixed objective number formats such as those set by TAB. `java` needs Java text layout and falls back to `shown` with a notice when it is unavailable.
+
+**Custom tridents.** On the Geyser-Spigot backend and twilight-proxy, when the Java server starts a Riptide spin for a Bedrock player holding a Geyser custom trident, Twilight sends a launch of 0.75 x (1 + level) blocks per tick along the look direction. Vanilla `minecraft:trident` is untouched because the client launches it. With Twilight's item mappings on Geyser 2.12.2, the Bedrock client does not charge the custom trident, so the spin never starts; the bridge applies where the client can use it, observed in rain on Geyser 2.12.1. Making custom tridents usable on Bedrock is planned separately. No setting or rebuild is needed for the bridge.
+
+**Not included.** GeyserFontFixer is GPL-3.0; Bedrock's own font already draws almost every Java character, with 80 rare differences. Flat glass panes compares fixed Bedrock item IDs that change with the client version and custom items, so it could draw the wrong item. No Red Scoreboard Numbers has no licence and is replaced by the scoreboard option. BetterHud remains Java only, as in pre.2.
+
+**Upgrade.** Replace both JARs with 1.0.6-pre.3; no configuration changes are needed. RGB text defaults to `false` and scoreboard numbers to `shown`, so these options change nothing unless enabled. Changing either needs a rebuild. With RGB text off, the generated pack is byte-identical to 1.0.6-pre.2 (measured at 3787 files with all five HUD plugins installed), and text passes through unchanged.
+
+**Tested.** 1261 tests passed (1169 backend with 1 skipped, 92 proxy). Live on Paper 26.3 with Geyser 2.12.2 and a Bedrock client: RGB text on with CustomNameplates, TAB, AuraSkills, Magic and BetterHud together (chat, title, subtitle, action bar, boss bar, sidebar, bold, Turkish letters); RGB text off with all five plugins, compared with 1.0.6-pre.2; RGB text through Velocity and BungeeCord (Paper 1.21.4 backends); the proxy regression matrix on Velocity and BungeeCord with Paper 1.21.4 and 26.4 backends.
+
+The [JARs and SHA-256 files](artifacts/) were built locally under siberanka using Java 25. Both JARs carry
+`LICENSE` and `NOTICE` in `META-INF`. No hosted CI was run.
+
+Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom content enabled;
+for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer.
+The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
+
+**Credits.** The ideas for RGB text ([#5](https://github.com/engrkarlo/Twilight/pull/5)), scoreboard numbers (bundled packs in [#7](https://github.com/engrkarlo/Twilight/pull/7)) and custom trident Riptide ([#8](https://github.com/engrkarlo/Twilight/pull/8)) came from Karlo_W ([engrkarlo](https://github.com/engrkarlo)) in the [fork](https://github.com/engrkarlo/Twilight). siberanka reimplemented them with independent code and tests and extended them with the Bedrock-measured colour model, page budget, surface rules, byte-identical off state and Java-exact scoreboard mode. Karlo_W credited [KaizerHUD-Studio](https://github.com/tomzangsad/KaizerHUD-Studio) as prior art for pre-coloured glyphs; Twilight copies no code or assets from it.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.2 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -695,6 +728,38 @@ Geyser 2.11.3; other Geyser core versions require validation.
 ---
 
 ## Türkçe
+
+### Twilight 1.0.6-pre.3 - ön sürüm
+
+2026-12-18.
+
+**RGB yazı.** `ui.java-rgb-text` isteğe bağlıdır; Java hex renklerini, renk geçişlerini ve gökkuşağı yazılarını Bedrock'a getirir. Bedrock'un 28 renk kodu vardır ve kaynak paketi gliflerini asla renklendirmez. Derleme, Java fontunun 162 harfini (ASCII ve Latin-1 harfleri ile Ğ ğ İ ı Ş ş) boş özel kullanım sayfalarında en fazla 64 ek renkte önceden renklendirir; önce 28 renk arasındaki en büyük boşlukları doldurur. Sayıyı boş sayfalar belirler: beş HUD eklentisi kurulu iken 20 ölçüldü; derleme raporu sayıyı bildirir. Hex renkli her harf mevcut en yakın rengi kullanır. Java fontunu sunucu `generation.download-vanilla-assets` ile indirir; JAR içinde Mojang dosyası yoktur. Java yazı yerleşimi de gereklidir.
+
+Sohbet, aksiyon çubuğu, yan skor tablosu, ad etiketleri ve varlık adları ile yazı görüntüleri ek renkleri kullanır. Başlıklar, alt başlıklar, boss çubukları ve kalın yazı yalnızca 28 kodu kullanır: canlı ölçüme göre Bedrock buralarda kendi harflerini farklı aralıklarla yerleştirir ve paket gliflerini kalın yazıda genişletmez. Adlandırılmış 16 Java rengi değişmez, özel font görselleri hiç değiştirilmez ve konteyner başlıkları ile eşya adları ve açıklamaları Geyser'in renklerini korur. Satır genişlikleri ve HUD katmanları değişmez; renkle artık sığmayan HUD katmanları renksiz yeniden kodlanır.
+
+**Skor tablosu sayıları.** `ui.scoreboard-numbers` varsayılan olarak `shown` değerindedir; `hidden` kırmızı yan tablo sayılarını daima gizler, `java` ise TAB gibi eklentilerin ayarladığı boş veya sabit hedef sayı biçimlerinde Java'nın gizlediği gibi gizler. `java` Java yazı yerleşimini gerektirir; yoksa bildirimle `shown` kullanılır.
+
+**Özel üç dişli mızraklar.** Geyser-Spigot arka ucunda ve twilight-proxy'de Java sunucusu Geyser özel mızrağı tutan bir Bedrock oyuncusu için Riptide dönüşünü başlattığında Twilight bakış yönünde tick başına 0,75 x (1 + seviye) blokluk fırlatma gönderir. Vanilla `minecraft:trident` istemcinin kendisi tarafından fırlatıldığı için değiştirilmez. Twilight eşlemeleriyle Geyser 2.12.2 üzerinde Bedrock istemcisi özel mızrağı doldurmaz, dolayısıyla dönüş hiç başlamaz; köprü istemcinin mızrağı kullanabildiği yerlerde geçerlidir, Geyser 2.12.1 üzerinde yağmurda gözlenmiştir. Özel mızrakları Bedrock'ta kullanılabilir yapmak ayrıca planlanıyor. Köprü ayar veya yeniden derleme gerektirmez.
+
+**Dahil edilmeyenler.** GeyserFontFixer GPL-3.0 lisanslıdır; Bedrock'un kendi fontu Java karakterlerinin neredeyse tamamını çizer, 80 nadir fark vardır. Flat glass panes, istemci sürümü ve özel eşyalara göre değişen sabit Bedrock eşya kimliklerini karşılaştırdığı için yanlış eşya çizebilir. No Red Scoreboard Numbers lisanssızdır ve yerini skor tablosu seçeneği alır. BetterHud pre.2'deki gibi yalnızca Java'da kalır.
+
+**Yükseltme.** İki JAR'ı da 1.0.6-pre.3 ile değiştirin; yapılandırma değişikliği gerekmez. RGB yazı varsayılan olarak `false`, skor tablosu sayıları `shown` değerindedir; bu nedenle açılmadıkça bu seçenekler bir şeyi değiştirmez. İkisinden birini değiştirmek yeniden derleme gerektirir. RGB yazı kapalıyken üretilen paket 1.0.6-pre.2 ile bayt bayt aynıdır (beş HUD eklentisinin tamamı kurulu iken 3787 dosya ölçüldü) ve yazı değişmeden geçer.
+
+**Test edildi.** 1261 test geçti (1 atlanan ile 1169 arka uç, 92 proxy). Paper 26.3, Geyser 2.12.2 ve bir Bedrock istemcisiyle canlı olarak: CustomNameplates, TAB, AuraSkills, Magic ve BetterHud birlikteyken RGB yazı açık (sohbet, başlık, alt başlık, aksiyon çubuğu, boss çubuğu, yan tablo, kalın yazı, Türkçe harfler); beş eklentiyle RGB yazı kapalı, 1.0.6-pre.2 ile karşılaştırıldı; Velocity ve BungeeCord üzerinden RGB yazı (Paper 1.21.4 arka uçları); Paper 1.21.4 ve 26.4 arka uçlarıyla Velocity ve BungeeCord'da proxy gerileme matrisi.
+
+[JAR'lar ve SHA-256 dosyaları](artifacts/) siberanka tarafından Java 25 ile yerelde derlendi. İki JAR da
+`META-INF` içinde `LICENSE` ve `NOTICE` taşır. Barındırılan CI çalıştırılmadı.
+
+Çalışma gereksinimleri: Java 21+, Paper/Folia/Spigot 1.21.4+, özel içeriği açık Geyser; twilight-proxy için
+Geyser'i proxy'de çalışan Velocity veya BungeeCord. Varlık modelleri Geyser 2.11.3 veya daha yenisini gerektirir.
+Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler; diğer Geyser çekirdek sürümleri
+doğrulama gerektirir.
+
+**Katkıda bulunanlar.** RGB yazı ([#5](https://github.com/engrkarlo/Twilight/pull/5)), skor tablosu sayıları ([#7](https://github.com/engrkarlo/Twilight/pull/7) içindeki paketler) ve özel mızrak Riptide ([#8](https://github.com/engrkarlo/Twilight/pull/8)) fikirleri Karlo_W'nun ([engrkarlo](https://github.com/engrkarlo)) [fork'undan](https://github.com/engrkarlo/Twilight) gelir. siberanka bunları bağımsız kod ve testlerle yeniden uyguladı; Bedrock'ta ölçülen renk modeli, sayfa bütçesi, yüzey kuralları, baytları aynı kalan kapalı durum ve Java ile birebir skor tablosu moduyla genişletti. Karlo_W önceden renklendirilmiş glifler için [KaizerHUD-Studio](https://github.com/tomzangsad/KaizerHUD-Studio) projesini önceki çalışma olarak belirtti; Twilight ondan kod veya varlık kopyalamaz.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
 
 ### Twilight 1.0.6-pre.2 - ön sürüm
 
