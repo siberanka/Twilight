@@ -270,6 +270,7 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 | `scoreboard-numbers` | `shown` | `shown`, `hidden`, or `java` (hide for blank or fixed number formats); `java` needs Java text layout or falls back to `shown` with a notice. Changes need a rebuild |
 | `java-text-surfaces` | `true` | Apply the layout to chat, dialogs, action bar, titles, boss bars, scoreboards, names and text displays |
 | `java-item-text` | `false` | Show pack images in item names and lore; requires `java-text-layout` and a restart |
+| `java-tab-names` | `false` | Show Java tab list names in Bedrock's player list; requires `java-text-layout` and a restart |
 | `java-glyph-tint` | `true` | Darkened image copies for container titles without a colour, as Java draws them |
 | `java-text-layers` | `true` | Text and images drawn back over earlier ones get one label per layer (chest titles, action bar, boss bars) |
 | `nametag-background` | `auto` | Bedrock's name tag box: `auto` (hidden when CustomNameplates' name tags are on), `hidden`, `bedrock` |
@@ -295,6 +296,12 @@ On Paper with Geyser-Spigot, opt in with `ui.java-item-text: true` and `ui.java-
 Twilight changes only text Geyser sends to Bedrock, never server items. An unchanged anvil name stays as it is; an edited name reaches the server as plain letters as it does with the setting off. Bedrock's anvil field shows colour codes during editing. Translation keys stay as Geyser shows them; on failure items appear exactly as Geyser shows them without Twilight.
 
 The setting is opt-in because it is new. Survival inventory, hotbar, tooltips and unchanged and edited anvil names were tested live on Geyser 2.12.2; Geyser symbols were checked in 2.11.3 and 2.12.2 builds. Creative inventories have not yet been tested live. When off, Bedrock players see exactly what earlier releases showed.
+
+#### Tab list names
+
+On Paper backends with Geyser-Spigot, enable `ui.java-tab-names` and `ui.java-text-layout`, then restart. On twilight-proxy (Velocity or BungeeCord), enable `bedrock.tab-names` and `bedrock.text-layout` in `proxy-config.yml`. The tab name settings default to `false`. When enabled, plugin-set Java tab list names, including ranks, colours and custom-font icons, appear as Bedrock player-list names on the pause screen, including above the player's own entry. Otherwise Geyser ignores them and shows plain usernames.
+
+Changes are resent; a cleared name returns to the username. On failure the list stays as Geyser shows it. The setting is opt-in because Bedrock also suggests player-list names when typing commands, so suggestions show tab names instead of usernames. Bedrock's player list has no header or footer; ping and names built only from scoreboard team prefixes and suffixes without a tab list name are not covered.
 
 ### `world`
 
@@ -390,6 +397,8 @@ bedrock:                 # see "Bedrock runtime on the proxy"
   text-layout: true
   # Opt in to pack images in item names and lore.
   item-text: false
+  # Opt in to Java tab list names on Bedrock.
+  tab-names: false
   translations: true
   loading-protection-seconds: 300
   custom-blocks: true
@@ -1703,6 +1712,7 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 | `scoreboard-numbers` | `shown` | `shown`, `hidden` veya `java` (boş ya da sabit sayı biçimlerinde gizle); `java` Java yazı yerleşimi gerektirir, yoksa bildirimle `shown` kullanır. Değişiklik yeniden derleme gerektirir |
 | `java-text-surfaces` | `true` | Yerleşimi sohbete, diyaloglara, aksiyon çubuğuna, başlıklara, boss çubuklarına, skor tablolarına, adlara ve yazı görüntülerine uygular |
 | `java-item-text` | `false` | Eşya adlarında ve açıklamalarında paket görsellerini gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
+| `java-tab-names` | `false` | Java sekme listesi adlarını Bedrock oyuncu listesinde gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
 | `java-glyph-tint` | `true` | Renksiz konteyner başlıkları için Java'nın çizdiği gibi koyulaştırılmış görsel kopyaları |
 | `java-text-layers` | `true` | Öncekilerin üzerine geri çizilen yazı ve görseller katman başına bir etiket alır (sandık başlıkları, aksiyon çubuğu, boss çubukları) |
 | `nametag-background` | `auto` | Bedrock'un ad etiketi kutusu: `auto` (CustomNameplates'in ad etiketleri açıkken gizli), `hidden`, `bedrock` |
@@ -1728,6 +1738,12 @@ Geyser-Spigot'lu Paper'da `ui.java-item-text: true` ayarlayıp `ui.java-text-lay
 Twilight sunucudaki eşyaları hiç değiştirmez, yalnızca Geyser'in Bedrock'a gönderdiği yazıyı değiştirir. Örste değiştirilmemiş ad olduğu gibi kalır; düzenlenen ad, ayar kapalıyken olduğu gibi sunucuya düz harfler olarak ulaşır. Bedrock'un örs alanı düzenleme sırasında renk kodlarını gösterir. Çeviri anahtarları Geyser'in gösterdiği gibi kalır; hata durumunda eşyalar Geyser'in Twilight olmadan gösterdiğiyle tam olarak aynı görünür.
 
 Ayar yeni olduğu için isteğe bağlıdır. Survival envanteri, hızlı erişim çubuğu, ipuçları ve örste değiştirilmemiş ve düzenlenmiş adlar Geyser 2.12.2 üzerinde canlı test edildi; Geyser sembolleri 2.11.3 ve 2.12.2 derlemelerinde kontrol edildi. Yaratıcı mod envanterleri henüz canlı test edilmedi. Ayar kapalıyken Bedrock oyuncuları önceki sürümlerde gördüklerinin tam olarak aynısını görür.
+
+###### Sekme listesi adları
+
+Geyser-Spigot'lu Paper arka uçlarında `ui.java-tab-names` ve `ui.java-text-layout` seçeneklerini açıp yeniden başlatın. twilight-proxy'de (Velocity veya BungeeCord) `proxy-config.yml` içinde `bedrock.tab-names` ve `bedrock.text-layout` seçeneklerini açın. Sekme adı ayarları varsayılan olarak `false` değerindedir. Açıldığında eklentilerin belirlediği, rütbe, renk ve özel font simgeleri içerebilen Java sekme listesi adları, Bedrock'un duraklatma ekranında, oyuncunun kendi kaydının üstünde de oyuncu listesi adı olarak görünür. Aksi hâlde Geyser bunları yok sayar ve düz kullanıcı adlarını gösterir.
+
+Değişiklikler yeniden gönderilir; temizlenen ad kullanıcı adına döner. Hata durumunda liste Geyser'in gösterdiği gibi kalır. Ayar isteğe bağlıdır, çünkü Bedrock komut yazarken oyuncu listesi adlarını da önerir; böylece öneriler kullanıcı adları yerine sekme adlarını gösterir. Bedrock oyuncu listesinde üst veya alt bilgi yoktur; ping ve sekme listesi adı olmadan yalnızca skor tablosu takım önekleri ve soneklerinden oluşan adlar kapsanmaz.
 
 ##### `world`
 
@@ -1823,6 +1839,8 @@ bedrock:                 # "Proxy'de Bedrock çalışma zamanı" bölümüne bak
   text-layout: true
   # Eşya adlarında ve açıklamalarında paket görsellerini isteğe bağlı açın.
   item-text: false
+  # Java sekme listesi adlarını Bedrock'ta isteğe bağlı açın.
+  tab-names: false
   translations: true
   loading-protection-seconds: 300
   custom-blocks: true

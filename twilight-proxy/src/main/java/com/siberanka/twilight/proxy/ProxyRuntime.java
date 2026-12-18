@@ -14,6 +14,7 @@ import com.siberanka.twilight.integration.display.GeyserWornElytra;
 import com.siberanka.twilight.integration.text.GeyserLanguageBridge;
 import com.siberanka.twilight.integration.text.GeyserTextLayoutBridge;
 import com.siberanka.twilight.integration.text.ItemTextBridge;
+import com.siberanka.twilight.integration.text.TabNameBridge;
 import org.geysermc.geyser.api.GeyserApi;
 import org.geysermc.geyser.session.GeyserSession;
 
@@ -42,6 +43,7 @@ final class ProxyRuntime implements AutoCloseable {
 
     private final GeyserTextLayoutBridge text;
     private ItemTextBridge itemText;
+    private TabNameBridge tabNames;
     private final GeyserLanguageBridge language;
     private final LoadingGuard guard;
     private volatile GeyserDisplayBridge displays;
@@ -105,6 +107,13 @@ final class ProxyRuntime implements AutoCloseable {
             }
         } catch (RuntimeException | LinkageError failure) {
             platform.warn("Item text is unavailable for this Geyser build.", failure);
+        }
+        try {
+            if (text != null && config.textLayout() && config.tabNames()) {
+                runtime.tabNames = TabNameBridge.create(owner, layouts, logger);
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            platform.warn("Player-list names are unavailable for this Geyser build.", failure);
         }
         runtime.networkSettings = config.network();
         if (config.network().enabled()) {
@@ -297,7 +306,7 @@ final class ProxyRuntime implements AutoCloseable {
 
     @Override
     public void close() {
-        for (AutoCloseable part : new AutoCloseable[]{network, itemText, text, language, guard, blocks, skulls, displays, riderNames, customRiptide, wornElytra, models}) {
+        for (AutoCloseable part : new AutoCloseable[]{network, tabNames, itemText, text, language, guard, blocks, skulls, displays, riderNames, customRiptide, wornElytra, models}) {
             if (part == null) continue;
             try {
                 part.close();

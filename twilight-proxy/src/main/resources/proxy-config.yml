@@ -90,6 +90,9 @@ bedrock:
   text-layout: true
   # Show custom-font characters in item names and lore; requires text-layout. Takes effect on restart.
   item-text: false
+  # Show Java tab names in the Bedrock player list; command suggestions also use them.
+  # Requires text-layout. Takes effect on restart.
+  tab-names: false
   # Show the server packs' translations (item and menu names from datapacks and plugins).
   translations: true
   # Keep a Bedrock player connected while its client is still loading the resource packs after joining

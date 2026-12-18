@@ -4,6 +4,16 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.6 - 2026-12-18
+
+### Added
+
+- Opt in to Java tab list names for Bedrock's player list with `ui.java-tab-names` on Paper with Geyser-Spigot or `bedrock.tab-names` on twilight-proxy. Both default to `false` and require their respective text layout setting; the backend setting takes effect on restart. Name changes are resent, cleared names revert to usernames, and failures leave Geyser's list unchanged.
+
+### Known limits
+
+- Bedrock also uses these names as command suggestions. Tab list headers, footers, ping and names built only from scoreboard team prefixes and suffixes are not covered.
+
 ## 1.0.6-pre.5 - 2026-12-18
 
 ### Added
@@ -571,6 +581,16 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.6 - 2026-12-18
+
+##### Eklenenler
+
+- Geyser-Spigot'lu Paper'da `ui.java-tab-names` veya twilight-proxy'de `bedrock.tab-names` ile Java sekme listesi adlarını Bedrock oyuncu listesi için isteğe bağlı açın. İkisi de varsayılan olarak `false` değerindedir ve ilgili yazı yerleşimi ayarını gerektirir; arka uç ayarı yeniden başlatıldığında uygulanır. Ad değişiklikleri yeniden gönderilir, temizlenen adlar kullanıcı adına döner ve hata durumunda Geyser'in listesi değişmez.
+
+##### Bilinen sınırlar
+
+- Bedrock bu adları komut önerilerinde de kullanır. Sekme listesi üst ve alt bilgileri, ping ve yalnızca skor tablosu takım önekleri ve soneklerinden oluşan adlar kapsanmaz.
 
 #### 1.0.6-pre.5 - 2026-12-18
 

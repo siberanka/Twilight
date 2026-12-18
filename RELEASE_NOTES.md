@@ -1,4 +1,22 @@
-# Twilight 1.0.6-pre.5 - prerelease
+# Twilight 1.0.6-pre.6 - prerelease
+
+> Türkçe: [aşağıda](#türkçe)
+
+2026-12-18.
+
+**Tab list names.** When enabled, names set by plugins for the Java tab list, including ranks, colours and custom-font icons, become Bedrock player-list names shown on the pause screen, including above the player's own entry. Geyser otherwise ignores Java tab list names and shows plain usernames. Changes are resent, cleared names return to usernames, and on failure the list remains as Geyser shows it.
+
+**Known limits.** The setting is opt-in because Bedrock also offers player-list names as command suggestions, so suggestions show tab names instead of usernames. Bedrock's player list has no header or footer; ping and names built only from scoreboard team prefixes and suffixes without a tab list name are not covered.
+
+**Upgrade.** On Paper backends with Geyser-Spigot, set `ui.java-tab-names: true` and enable `ui.java-text-layout`, then restart. On twilight-proxy (Velocity or BungeeCord), set `bedrock.tab-names: true` and enable `bedrock.text-layout` in `proxy-config.yml`. Both settings default to `false`; leaving them off changes nothing.
+
+**Tested.** On Paper 26.3 with Geyser 2.12.2 and TAB 6.2.1, a rank prefix with a custom-font icon, a colour and a suffix appeared on Bedrock, including after `/tab reload`; with the setting off the plain username appeared. 1180 backend tests (1 skipped) and 92 proxy tests passed.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.5 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -11,8 +29,6 @@
 **Upgrade.** On Paper backends with Geyser-Spigot, set `ui.java-item-text: true` and enable `ui.java-text-layout`; restart for the setting to take effect. On twilight-proxy (Velocity or BungeeCord), set `bedrock.item-text: true` in `proxy-config.yml` and enable `bedrock.text-layout`. Both item text settings default to `false`; when off, Bedrock players see exactly what earlier releases showed. Text display changes need no new option and follow `ui.java-text-surfaces` (default `true`).
 
 **Tested.** 1174 backend tests (1 skipped) and 92 proxy tests passed. The item setting is opt-in because it is new: survival inventory, hotbar, tooltips and unchanged and edited anvil names were tested live on Geyser 2.12.2; its Geyser symbols were checked in 2.11.3 and 2.12.2 builds. Creative inventories have not yet been tested live.
-
-The notes below describe previous releases.
 
 ---
 
@@ -751,6 +767,22 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.6 - ön sürüm
+
+2026-12-18.
+
+**Sekme listesi adları.** Açıldığında eklentilerin Java sekme listesi için belirlediği rütbe, renk ve özel font simgeleri içerebilen adlar, Bedrock'un duraklatma ekranında, oyuncunun kendi kaydının üstünde de gösterdiği oyuncu listesi adları olur. Aksi hâlde Geyser Java sekme listesi adlarını yok sayar ve düz kullanıcı adlarını gösterir. Değişiklikler yeniden gönderilir, temizlenen adlar kullanıcı adına döner ve hata durumunda liste Geyser'in gösterdiği gibi kalır.
+
+**Bilinen sınırlar.** Ayar isteğe bağlıdır, çünkü Bedrock oyuncu listesi adlarını komut önerilerinde de sunar; böylece öneriler kullanıcı adları yerine sekme adlarını gösterir. Bedrock oyuncu listesinde üst veya alt bilgi yoktur; ping ve sekme listesi adı olmadan yalnızca skor tablosu takım önekleri ve soneklerinden oluşan adlar kapsanmaz.
+
+**Yükseltme.** Geyser-Spigot'lu Paper arka uçlarında `ui.java-tab-names: true` ayarlayın, `ui.java-text-layout` seçeneğini açın ve yeniden başlatın. twilight-proxy'de (Velocity veya BungeeCord) `proxy-config.yml` içinde `bedrock.tab-names: true` ayarlayın ve `bedrock.text-layout` seçeneğini açın. İki ayar da varsayılan olarak `false` değerindedir; kapalı bırakıldığında hiçbir şey değişmez.
+
+**Testler.** Paper 26.3, Geyser 2.12.2 ve TAB 6.2.1 ile özel font simgeli rütbe öneki, renk ve sonek Bedrock'ta, `/tab reload` sonrasında da göründü; ayar kapalıyken düz kullanıcı adı göründü. 1180 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.5 - ön sürüm
 
 2026-12-18.
@@ -762,8 +794,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Yükseltme.** Geyser-Spigot'lu Paper arka uçlarında `ui.java-item-text: true` ayarlayın ve `ui.java-text-layout` seçeneğini açın; ayarın uygulanması için yeniden başlatın. twilight-proxy'de (Velocity veya BungeeCord) `proxy-config.yml` içinde `bedrock.item-text: true` ayarlayın ve `bedrock.text-layout` seçeneğini açın. Her iki eşya yazısı ayarı varsayılan olarak `false` değerindedir; kapalıyken Bedrock oyuncuları önceki sürümlerde gördüklerinin tam olarak aynısını görür. Yazı görüntüsü değişiklikleri yeni bir seçenek gerektirmez ve `ui.java-text-surfaces` ayarını (varsayılan `true`) izler.
 
 **Testler.** 1174 arka uç testi (1 atlanan) ve 92 proxy testi geçti. Eşya ayarı yeni olduğu için isteğe bağlıdır: Geyser 2.12.2 üzerinde survival envanteri, hızlı erişim çubuğu, ipuçları ve örste değiştirilmemiş ve düzenlenmiş adlar canlı test edildi; Geyser sembolleri 2.11.3 ve 2.12.2 derlemelerinde kontrol edildi. Yaratıcı mod envanterleri henüz canlı test edilmedi.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 

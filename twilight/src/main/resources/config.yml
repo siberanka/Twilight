@@ -203,6 +203,10 @@ ui:
   # inventories, menus and held item names. Off by default; needs java-text-layout.
   # Takes effect on restart.
   java-item-text: false
+  # Show Java tab list names (ranks, colours, custom-font icons) in the Bedrock
+  # pause-screen player list. Off by default: Bedrock also suggests these names
+  # when typing commands. Needs java-text-layout. Takes effect on restart.
+  java-tab-names: false
   # Java multiplies bitmap glyph images by the text colour, so a menu title
   # without a colour code (drawn at 0x404040) shows its images darkened. Bedrock
   # never tints resource-pack glyphs: the pack gets darkened copies of the

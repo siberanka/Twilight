@@ -74,6 +74,7 @@ public final class TwilightPlugin extends JavaPlugin {
     private com.siberanka.twilight.integration.pack.LivePacks livePacks;
     private com.siberanka.twilight.integration.text.GeyserTextLayoutBridge textBridge;
     private com.siberanka.twilight.integration.text.ItemTextBridge itemTextBridge;
+    private com.siberanka.twilight.integration.text.TabNameBridge tabNameBridge;
     private com.siberanka.twilight.integration.world.GeyserBiomeBridge biomeBridge;
     private com.siberanka.twilight.integration.display.GeyserRiderNames riderNames;
     private com.siberanka.twilight.integration.mob.GeyserCustomRiptide customRiptide;
@@ -637,6 +638,9 @@ public final class TwilightPlugin extends JavaPlugin {
                     if (getConfig().getBoolean("ui.java-item-text", false)) {
                         itemTextBridge = com.siberanka.twilight.integration.text.ItemTextBridge.create(this, layouts, getLogger());
                     }
+                    if (getConfig().getBoolean("ui.java-tab-names", false)) {
+                        tabNameBridge = com.siberanka.twilight.integration.text.TabNameBridge.create(this, layouts, getLogger());
+                    }
                 } catch (Exception | LinkageError failure) {
                     getLogger().log(Level.SEVERE, "Java text layout is unavailable; Bedrock chest titles of a pack "
                             + "built with the layout will be misplaced. Rebuild with ui.java-text-layout: false.", failure);
@@ -807,6 +811,10 @@ public final class TwilightPlugin extends JavaPlugin {
         if (biomeBridge != null) {
             try { biomeBridge.close(); }
             catch (Exception failure) { getLogger().log(Level.WARNING, "Could not close biome matching", failure); }
+        }
+        if (tabNameBridge != null) {
+            try { tabNameBridge.close(); }
+            catch (Exception failure) { getLogger().log(Level.WARNING, "Could not close tab names", failure); }
         }
         if (itemTextBridge != null) {
             try { itemTextBridge.close(); }

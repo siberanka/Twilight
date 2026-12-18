@@ -30,6 +30,7 @@ public final class BackendConfigCheck implements ConfigMaintenance.Validator {
             "ui.pocket-container-layout", Set.of("java", "bedrock"),
             "ui.scoreboard-numbers", Set.of("shown", "hidden", "java"),
             "ui.java-item-text", Set.of("true", "false"),
+            "ui.java-tab-names", Set.of("true", "false"),
             "generation.animated-textures", Set.of("full", "simple", "off", "true", "false", "none"),
             "models.render", Set.of("auto", "entity", "display"));
     private static final Map<String, int[]> RANGES = Map.of(
