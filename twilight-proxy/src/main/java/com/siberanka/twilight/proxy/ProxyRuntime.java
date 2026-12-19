@@ -52,6 +52,7 @@ final class ProxyRuntime implements AutoCloseable {
     private volatile GeyserWornElytra wornElytra;
     private volatile SessionDisplays sessionDisplays;
     private final DisplaySightings sightings = new DisplaySightings();
+    private final SpriteSightings spriteSightings = new SpriteSightings();
     private volatile com.siberanka.twilight.network.NetworkSettings networkSettings =
             com.siberanka.twilight.network.NetworkSettings.DEFAULTS;
     private volatile com.siberanka.twilight.network.BedrockNetwork network;
@@ -101,6 +102,17 @@ final class ProxyRuntime implements AutoCloseable {
             platform.warn("Loading protection is unavailable for this Geyser build.", failure);
         }
         ProxyRuntime runtime = new ProxyRuntime(text, language, guard);
+        try {
+            if (text != null) {
+                SpriteSightings sprites = runtime.spriteSightings;
+                text.onSprites((session, key) -> {
+                    java.util.UUID player = session.javaUuid();
+                    if (player != null) platform.currentServer(player).ifPresent(server -> sprites.seen(server, key));
+                });
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            platform.warn("Chat sprites cannot be reported to the servers for this Geyser build.", failure);
+        }
         try {
             if (text != null && config.textLayout() && config.itemText()) {
                 runtime.itemText = ItemTextBridge.create(owner, layouts, logger);
@@ -262,6 +274,11 @@ final class ProxyRuntime implements AutoCloseable {
         return sightings;
     }
 
+    /** Chat sprites to report to their servers. */
+    SpriteSightings spriteSightings() {
+        return spriteSightings;
+    }
+
     /** Reads a new pack's display variants off the event loop, before a session needs them. */
     void prepare(Path pack) {
         SessionDisplays variants = sessionDisplays;
@@ -306,6 +323,10 @@ final class ProxyRuntime implements AutoCloseable {
 
     @Override
     public void close() {
+        try {
+            if (text != null) text.onSprites(null);
+        } catch (RuntimeException ignored) {
+        }
         for (AutoCloseable part : new AutoCloseable[]{network, tabNames, itemText, text, language, guard, blocks, skulls, displays, riderNames, customRiptide, wornElytra, models}) {
             if (part == null) continue;
             try {

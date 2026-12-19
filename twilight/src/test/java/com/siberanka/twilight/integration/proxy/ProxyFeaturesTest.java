@@ -12,6 +12,23 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProxyFeaturesTest {
     @TempDir Path root;
 
+    @Test void spritesRoundTripAndRejectTamperingAndOtherSecrets() {
+        long now = 1_000_000_000_000L;
+        var key = PackChannel.Key.derive("a sufficiently long shared secret");
+        var other = PackChannel.Key.derive("another sufficiently long secret");
+        var keys = java.util.List.of("minecraft:blocks|minecraft:block/stone");
+        byte[] message = PackChannel.sprites(key, now, keys);
+        var sprites = assertInstanceOf(PackChannel.Sprites.class, PackChannel.read(message, java.util.List.of(key), now));
+        assertEquals(java.util.List.of("minecraft:blocks|minecraft:block/stone"), sprites.keys());
+        assertNull(PackChannel.read(message, java.util.List.of(other), now));
+        byte[] tampered = message.clone();
+        tampered[tampered.length - 1] ^= 1;
+        assertNull(PackChannel.read(tampered, java.util.List.of(key), now));
+        assertNull(PackChannel.read(message, java.util.List.of(key), now + 10 * 60 * 1000));
+        assertInstanceOf(PackChannel.Displayed.class,
+                PackChannel.read(PackChannel.displayed(key, now, keys), java.util.List.of(key), now));
+    }
+
     @Test void craftEngineCapabilityRoundTripsChangesAndExpires() {
         long now = 1_000_000_000_000L;
         var key = PackChannel.Key.derive("a sufficiently long shared secret");

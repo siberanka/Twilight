@@ -276,7 +276,7 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 | `java-text-surfaces` | `true` | Apply the layout to chat, dialogs, action bar, titles, boss bars, scoreboards, names and text displays |
 | `java-item-text` | `false` | Show pack images in item names and lore; requires `java-text-layout` and a restart |
 | `java-tab-names` | `false` | Show Java tab list names in Bedrock's player list; requires `java-text-layout` and a restart |
-| `java-chat-sprites` | `false` | Show Java chat block and item sprites inline; requires `java-text-layout` and a restart on Paper with Geyser-Spigot |
+| `java-chat-sprites` | `false` | Show Java chat block and item sprites inline; requires `java-text-layout` and a restart (Geyser-Spigot or Geyser on twilight-proxy) |
 | `java-glyph-tint` | `true` | Darkened image copies for container titles without a colour, as Java draws them |
 | `java-text-layers` | `true` | Text and images drawn back over earlier ones get one label per layer (up to four) in chest titles, the action bar, titles, subtitles and boss bars. Bedrock's title box stays for ordinary titles and is omitted for layered ones because Java draws no box. |
 | `nametag-background` | `auto` | Bedrock's name tag box: `auto` (hidden when CustomNameplates' name tags are on), `hidden`, `bedrock` |
@@ -293,7 +293,7 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 
 Minecraft 1.21.6 and newer Java dialogs use chat's Java text layout when Geyser shows them as Bedrock forms: custom-font icons appear as pack images and Java translation keys resolve. Plain text, legacy colours and Turkish letters stay unchanged.
 
-This covers titles, external titles (the button text for a nested dialog in a dialog list), body text, item descriptions, notice, confirmation, multi-action and exit button labels, input labels, single-option choice names and inline dialogs nested in a dialog list up to 8 levels. Dialogs named only by registry id (such as datapack dialogs referenced as `namespace:id`) and the server-links dialog retain Geyser's text; Geyser does not show button tooltips. Typed text, default values, action ids, commands, URLs and option ids never change.
+This covers titles, external titles (the button text for a nested dialog in a dialog list), body text, item descriptions, notice, confirmation, multi-action and exit button labels, input labels, single-option choice names and inline dialogs nested in a dialog list up to 8 levels. Dialogs that datapacks register and servers show by id (`namespace:id`, including pause-menu and quick-action dialogs) are laid out when the server sends the dialog registry, and the labels of custom server links in the server-links dialog get the same layout. Geyser does not show button tooltips. Typed text, default values, action ids, commands, URLs and option ids never change.
 
 On Paper backends with Geyser-Spigot and twilight-proxy (Velocity and BungeeCord), this follows `ui.java-text-surfaces` (default `true`), with no new option or rebuild. It works with Geyser 2.11.3 to 2.12.2; on failure the dialog is shown exactly as Geyser shows it without Twilight.
 
@@ -313,11 +313,11 @@ Changes are resent; a cleared name returns to the username. On failure the list 
 
 #### Chat sprites
 
-On Paper backends with Geyser-Spigot, enable `ui.java-chat-sprites` and `ui.java-text-layout`, then restart. The setting defaults to `false`; when off, no file or extra pack content is created and chat stays as before. Java 26.1+ chat can include block and item objects, for example `{"type":"object","atlas":"minecraft:blocks","sprite":"block/stone"}` in tellraw or plugin messages. Geyser shows a name such as `[block/stone]`.
+On Paper backends with Geyser-Spigot, or behind twilight-proxy with Geyser on the proxy, enable `ui.java-chat-sprites` and `ui.java-text-layout` on the backend, then restart. The setting defaults to `false`; when off, no file or extra pack content is created and chat stays as before. Java 26.1+ chat can include block and item objects, for example `{"type":"object","atlas":"minecraft:blocks","sprite":"block/stone"}` in tellraw or plugin messages. Geyser shows a name such as `[block/stone]`.
 
 Twilight remembers up to 1024 used sprites in `plugins/Twilight/chat-sprites.txt` and schedules a pack build about a minute after a new one appears. The next pack draws up to 512 sprites inline at Java size in Bedrock chat and other text surfaces using the text layout. Until that pack is built and the player has it, sprites show as names. Textures come from server resource packs or official vanilla assets downloaded when `generation.download-vanilla-assets` is on (default); animated, non-square and missing textures are skipped and keep their names.
 
-Player head objects (`"object":"player"`) remain text such as `[Notch head]`; chat click and hover events are not shown because Bedrock chat has no clickable text, and `fallback` is not used. Sprites are not learned when Geyser runs on twilight-proxy, where chat is laid out on the proxy.
+Player head objects (`"object":"player"`) remain text such as `[Notch head]`; chat click and hover events are not shown because Bedrock chat has no clickable text, and `fallback` is not used. When Geyser runs on twilight-proxy, chat is laid out on the proxy: it reports the sprites it meets to the backend the player is on over the signed pack channel (about every 5 seconds), and that backend learns them as described above. This needs Twilight and twilight-proxy 1.0.6-pre.16 or newer and a working `proxy.secret` or forwarding secret.
 
 ### `world`
 
@@ -1736,7 +1736,7 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 | `java-text-surfaces` | `true` | Yerleşimi sohbete, diyaloglara, aksiyon çubuğuna, başlıklara, boss çubuklarına, skor tablolarına, adlara ve yazı görüntülerine uygular |
 | `java-item-text` | `false` | Eşya adlarında ve açıklamalarında paket görsellerini gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
 | `java-tab-names` | `false` | Java sekme listesi adlarını Bedrock oyuncu listesinde gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
-| `java-chat-sprites` | `false` | Java sohbetindeki blok ve eşya sprite'larını satır içinde gösterir; Geyser-Spigot'lu Paper'da `java-text-layout` ve yeniden başlatma gerektirir |
+| `java-chat-sprites` | `false` | Java sohbetindeki blok ve eşya sprite'larını satır içinde gösterir; `java-text-layout` ve yeniden başlatma gerektirir (Geyser-Spigot veya twilight-proxy'de Geyser) |
 | `java-glyph-tint` | `true` | Renksiz konteyner başlıkları için Java'nın çizdiği gibi koyulaştırılmış görsel kopyaları |
 | `java-text-layers` | `true` | Öncekilerin üzerine geri çizilen yazı ve görseller sandık başlıklarında, aksiyon çubuğunda, başlıklarda, alt başlıklarda ve boss çubuklarında katman başına bir etiket alır (en fazla dört). Bedrock'un başlık kutusu normal başlıklarda kalır, Java kutu çizmediği için katmanlılarda çıkarılır. |
 | `nametag-background` | `auto` | Bedrock'un ad etiketi kutusu: `auto` (CustomNameplates'in ad etiketleri açıkken gizli), `hidden`, `bedrock` |
@@ -1753,7 +1753,7 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 
 Minecraft 1.21.6 ve yenisindeki Java diyalogları, Geyser bunları Bedrock formu olarak gösterdiğinde sohbetle aynı Java yazı yerleşimini kullanır: özel font simgeleri paket görselleri olarak görünür ve Java çeviri anahtarları çözülür. Düz yazı, eski renkler ve Türkçe harfler değişmez.
 
-Başlıklar, dış başlıklar (diyalog listesindeki iç içe bir diyalog için düğme yazısı), gövde yazısı, eşya açıklamaları, bildirim, onay, çok eylemli ve çıkış düğmelerinin etiketleri, giriş etiketleri, tek seçenekli seçim adları ve diyalog listesinde satır içinde 8 seviyeye kadar iç içe diyaloglar kapsanır. Yalnızca kayıt kimliğiyle belirtilen diyaloglar (`namespace:id` ile başvurulan datapack diyalogları gibi) ve sunucu bağlantıları diyaloğu Geyser'in yazısını korur; Geyser düğme ipuçlarını göstermez. Yazılan metin, varsayılan değerler, eylem kimlikleri, komutlar, URL'ler ve seçenek kimlikleri hiç değişmez.
+Başlıklar, dış başlıklar (diyalog listesindeki iç içe bir diyalog için düğme yazısı), gövde yazısı, eşya açıklamaları, bildirim, onay, çok eylemli ve çıkış düğmelerinin etiketleri, giriş etiketleri, tek seçenekli seçim adları ve diyalog listesinde satır içinde 8 seviyeye kadar iç içe diyaloglar kapsanır. Datapack'lerin kaydettiği ve sunucunun kimlikle gösterdiği diyaloglar (`namespace:id`, duraklatma menüsü ve hızlı eylem diyalogları dahil) sunucu diyalog kaydını gönderdiğinde yerleştirilir; sunucu bağlantıları diyaloğundaki özel bağlantı etiketleri de aynı yerleşimi alır. Geyser düğme ipuçlarını göstermez. Yazılan metin, varsayılan değerler, eylem kimlikleri, komutlar, URL'ler ve seçenek kimlikleri hiç değişmez.
 
 Geyser-Spigot'lu Paper arka uçlarında ve twilight-proxy'de (Velocity ve BungeeCord) `ui.java-text-surfaces` (varsayılan `true`) izlenir; yeni seçenek veya yeniden derleme gerekmez. Geyser 2.11.3 ile 2.12.2 arasında çalışır; hata durumunda diyalog Geyser'in Twilight olmadan gösterdiğiyle tam olarak aynı gösterilir.
 
@@ -1773,11 +1773,11 @@ Değişiklikler yeniden gönderilir; temizlenen ad kullanıcı adına döner. Ha
 
 ###### Sohbet sprite'ları
 
-Geyser-Spigot'lu Paper arka uçlarında `ui.java-chat-sprites` ve `ui.java-text-layout` seçeneklerini açıp yeniden başlatın. Ayarın varsayılanı `false` değeridir; kapalıyken dosya veya ek paket içeriği oluşmaz ve sohbet eskisi gibi kalır. Java 26.1+ sohbeti, örneğin tellraw veya eklenti mesajlarında `{"type":"object","atlas":"minecraft:blocks","sprite":"block/stone"}` gibi blok ve eşya nesneleri içerebilir. Geyser bunları `[block/stone]` gibi adlarla gösterir.
+Geyser-Spigot'lu Paper arka uçlarında veya Geyser'in proxy'de çalıştığı twilight-proxy arkasında, arka uçta `ui.java-chat-sprites` ve `ui.java-text-layout` seçeneklerini açıp yeniden başlatın. Ayarın varsayılanı `false` değeridir; kapalıyken dosya veya ek paket içeriği oluşmaz ve sohbet eskisi gibi kalır. Java 26.1+ sohbeti, örneğin tellraw veya eklenti mesajlarında `{"type":"object","atlas":"minecraft:blocks","sprite":"block/stone"}` gibi blok ve eşya nesneleri içerebilir. Geyser bunları `[block/stone]` gibi adlarla gösterir.
 
 Twilight kullanılan en fazla 1024 sprite'ı `plugins/Twilight/chat-sprites.txt` dosyasında hatırlar ve yeni bir sprite görüldükten yaklaşık bir dakika sonra paket oluşturmayı planlar. Sonraki paket en fazla 512 sprite'ı Bedrock sohbetinde ve yazı yerleşimini kullanan diğer yazı yüzeylerinde Java boyutunda satır içinde gösterir. Paket oluşturulup oyuncuya ulaşana kadar sprite'lar adlarıyla görünür. Dokular sunucu kaynak paketlerinden veya `generation.download-vanilla-assets` açıkken (varsayılan) indirilen resmî vanilla varlıklarından alınır; animasyonlu, kare olmayan ve eksik dokular atlanır ve adlarıyla görünmeye devam eder.
 
-Oyuncu kafası nesneleri (`"object":"player"`) `[Notch head]` gibi yazı olarak kalır; Bedrock sohbetinde tıklanabilir yazı olmadığından sohbetin tıklama ve üzerine gelme olayları gösterilmez ve `fallback` kullanılmaz. Sohbetin proxy'de yerleştirildiği twilight-proxy üzerinde Geyser çalışırken sprite'lar öğrenilmez.
+Oyuncu kafası nesneleri (`"object":"player"`) `[Notch head]` gibi yazı olarak kalır; Bedrock sohbetinde tıklanabilir yazı olmadığından sohbetin tıklama ve üzerine gelme olayları gösterilmez ve `fallback` kullanılmaz. Geyser twilight-proxy üzerinde çalışırken sohbet proxy'de yerleştirilir: proxy karşılaştığı sprite'ları imzalı paket kanalı üzerinden oyuncunun bulunduğu arka uca bildirir (yaklaşık 5 saniyede bir) ve o arka uç bunları yukarıda anlatıldığı gibi öğrenir. Bunun için Twilight ve twilight-proxy 1.0.6-pre.16 veya daha yenisi ile çalışan bir `proxy.secret` ya da yönlendirme gizli anahtarı gerekir.
 
 ##### `world`
 

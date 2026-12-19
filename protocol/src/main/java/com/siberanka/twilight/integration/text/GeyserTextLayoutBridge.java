@@ -14,6 +14,8 @@ import org.geysermc.geyser.session.GeyserSession;
 import org.geysermc.geyser.translator.protocol.PacketTranslator;
 import org.geysermc.mcprotocollib.network.packet.Packet;
 import org.geysermc.mcprotocollib.protocol.data.game.Holder;
+import org.geysermc.mcprotocollib.protocol.data.game.RegistryEntry;
+import org.geysermc.mcprotocollib.protocol.data.game.ServerLink;
 import org.geysermc.mcprotocollib.protocol.data.game.chat.numbers.BlankFormat;
 import org.geysermc.mcprotocollib.protocol.data.game.chat.numbers.FixedFormat;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundBossEventPacket;
@@ -22,6 +24,8 @@ import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.Clientbound
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundSystemChatPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.ClientboundShowDialogGamePacket;
 import org.geysermc.mcprotocollib.protocol.packet.configuration.clientbound.ClientboundShowDialogConfigurationPacket;
+import org.geysermc.mcprotocollib.protocol.packet.configuration.clientbound.ClientboundRegistryDataPacket;
+import org.geysermc.mcprotocollib.protocol.packet.common.clientbound.ClientboundServerLinksPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.entity.ClientboundSetEntityDataPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.inventory.ClientboundOpenScreenPacket;
 import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.scoreboard.ClientboundSetObjectivePacket;
@@ -64,6 +68,23 @@ import java.util.zip.ZipFile;
  * Geyser relocates Adventure on some platforms; components are handled by {@link AdventureTextLayout}.
  */
 public final class GeyserTextLayoutBridge implements AutoCloseable {
+    private static final ThreadLocal<GeyserSession> LAYING_OUT = new ThreadLocal<>();
+
+    /**
+     * Reports the chat atlas sprites laid out for a session (on the thread that lays them out; keep it cheap),
+     * or stops reporting with null. Replaces any other sprite observer of this runtime.
+     */
+    public void onSprites(java.util.function.BiConsumer<GeyserSession, String> listener) {
+        if (listener == null) {
+            AdventureTextLayout.observeSprites(null);
+        } else {
+            AdventureTextLayout.observeSprites(key -> {
+                GeyserSession session = LAYING_OUT.get();
+                if (session != null) listener.accept(session, key);
+            });
+        }
+    }
+
     /** The layout table and pack translation keys of one pack. */
     public record Layout(TextLayoutTable table, Set<String> packKeys) {}
 
@@ -137,10 +158,57 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
                 var rewritten = dialogText(session, original, table);
                 return rewritten == original ? packet : packet.withDialog(rewritten);
             });
+            surface(ClientboundRegistryDataPacket.class, (session, packet, table) -> {
+                Object key = ClientboundRegistryDataPacket.class.getMethod("getRegistry").invoke(packet);
+                // The key class is package-private; asString is called through its public interface.
+                String registry = null;
+                for (Class<?> type : key.getClass().getInterfaces()) {
+                    try {
+                        registry = String.valueOf(type.getMethod("asString").invoke(key));
+                        break;
+                    } catch (NoSuchMethodException ignored) {
+                        // Another interface of the key class.
+                    }
+                }
+                if (registry == null) registry = String.valueOf(key);
+                if (!registry.equals("minecraft:dialog")) return packet;
+                List<Object> entries = DialogText.registryEntries(packet.getEntries(), dialog -> dialogText(session, dialog, table));
+                if (entries == (Object) packet.getEntries()) return packet;
+                @SuppressWarnings("unchecked")
+                List<RegistryEntry> rewritten = (List<RegistryEntry>) (List<?>) entries;
+                return packet.withEntries(rewritten);
+            });
+            surface(ClientboundServerLinksPacket.class, (session, packet, table) -> {
+                List<ServerLink> links = new ArrayList<>();
+                boolean changed = false;
+                for (ServerLink link : packet.getLinks()) {
+                    Object label = ServerLink.class.getMethod("unknownType").invoke(link);
+                    ServerLink replacement = link;
+                    if (label != null) {
+                        Object laid = TextSurfaces.layoutValue(label, table, TextLayout.Mode.LEFT,
+                                new TextSurfaces.Options(translations(session), false, null));
+                        if (laid != label) {
+                            replacement = null;
+                            for (var constructor : ServerLink.class.getConstructors()) {
+                                if (constructor.getParameterCount() == 3) {
+                                    replacement = (ServerLink) constructor.newInstance(link.knownType(), laid, link.link());
+                                    break;
+                                }
+                            }
+                            if (replacement == null) throw new NoSuchMethodException("ServerLink constructor");
+                            changed = true;
+                        }
+                    }
+                    links.add(replacement);
+                }
+                return changed ? packet.withLinks(links) : packet;
+            });
         } catch (NoClassDefFoundError missing) {
             surfaces.keySet().removeIf(type -> type.getSimpleName().equals("ClientboundShowDialogGamePacket")
-                    || type.getSimpleName().equals("ClientboundShowDialogConfigurationPacket"));
-            logger.info("Geyser dialog packet classes are unavailable; dialog text keeps Bedrock's layout.");
+                    || type.getSimpleName().equals("ClientboundShowDialogConfigurationPacket")
+                    || type.getSimpleName().equals("ClientboundRegistryDataPacket")
+                    || type.getSimpleName().equals("ClientboundServerLinksPacket"));
+            logger.info("Geyser dialog or server link packet classes are unavailable; their text keeps Bedrock's layout.");
         }
         surface(ClientboundSystemChatPacket.class, (session, packet, table) -> packet.isOverlay()
                 ? TextSurfaces.rewrite(packet, table, hud(session, TextLayoutTable.ACTIONBAR_LAYERS), TextLayout.Mode.CENTERED, "Content")
@@ -539,7 +607,12 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
             TextLayoutTable current = layout == null ? null : layout.table();
             if (current != null) {
                 try {
-                    forwarded = rewrite.apply(session, packet, current);
+                    LAYING_OUT.set(session);
+                    try {
+                        forwarded = rewrite.apply(session, packet, current);
+                    } finally {
+                        LAYING_OUT.remove();
+                    }
                 } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
                     logOnce(type, failure);
                 }

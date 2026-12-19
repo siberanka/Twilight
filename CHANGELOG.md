@@ -4,6 +4,17 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.16 - 2026-12-19
+
+### Added
+
+- With Geyser on twilight-proxy, the proxy reports the chat block and item sprites it lays out to the player's backend over the signed pack channel; with `ui.java-chat-sprites` on, that backend draws them after its next build. Twilight and twilight-proxy must both be updated.
+- Dialogs registered by datapacks and shown by id (including pause-menu and quick-action dialogs) and custom server link labels get the Java text layout and custom-font icons on Bedrock.
+
+### Fixed
+
+- A newly seen chat sprite always starts a pack build; before, the automatic build was skipped when nothing else had changed.
+
 ## 1.0.6-pre.15 - 2026-12-19
 
 ### Fixed
@@ -44,9 +55,9 @@ All notable changes in Twilight are documented here.
 - With `ui.java-text-surfaces` and `ui.java-text-layers` (both default), layered titles and subtitles use up to four labels. Ordinary titles keep Bedrock's box; layered ones omit it because Java draws no box. Ordinary titles and subtitles look as before. The next pack build applies this.
 - Tested CustomFishing 2.3.29 with its resource pack and EcoItems 2026.50 free edition with eco 2026.50 on Paper 26.3, Geyser 2.12.2 and a Bedrock client: CustomFishing's minigame title and subtitle bars were at Java's positions, and competition messages, items and market menu were checked; EcoItems showed item names and has no custom textures to convert in its free edition.
 
-### Known limits
+### Notes
 
-- Emoji drawn by Java's font but missing from Bedrock's font, such as CustomFishing's fishing rod emoji, show as a missing-character box.
+- Emoji that no font provides, such as CustomFishing's fishing rod emoji, show as a missing-character box on Java and on Bedrock alike.
 
 ## 1.0.6-pre.10 - 2026-12-19
 
@@ -668,6 +679,17 @@ First public beta of Twilight and twilight-proxy.
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
 
+#### 1.0.6-pre.16 - 2026-12-19
+
+##### Eklenenler
+
+- Geyser twilight-proxy üzerindeyken proxy, yerleştirdiği sohbet blok ve eşya sprite'larını imzalı paket kanalı üzerinden oyuncunun arka ucuna bildirir; `ui.java-chat-sprites` açıksa o arka uç bunları sonraki derlemeden sonra çizer. Twilight ve twilight-proxy'nin ikisi de güncellenmelidir.
+- Datapack'lerin kaydettiği ve kimlikle gösterilen diyaloglar (duraklatma menüsü ve hızlı eylem diyalogları dahil) ile özel sunucu bağlantısı etiketleri Bedrock'ta Java yazı yerleşimini ve özel font simgelerini alır.
+
+##### Düzeltilenler
+
+- Yeni görülen bir sohbet sprite'ı her zaman paket derlemesi başlatır; önceden başka bir şey değişmemişse otomatik derleme atlanıyordu.
+
 #### 1.0.6-pre.15 - 2026-12-19
 
 ##### Düzeltilenler
@@ -708,9 +730,9 @@ Twilight'taki tüm önemli değişiklikler burada belgelenir.
 - `ui.java-text-surfaces` ve `ui.java-text-layers` ile (ikisi de varsayılan) katmanlı başlık ve alt başlıklar en fazla dört etiket kullanır. Normal başlıklar Bedrock kutusunu korur; Java kutu çizmediği için katmanlılarda kutu çıkarılır. Normal başlık ve alt başlıklar eskisi gibi görünür. Değişiklik sonraki paket derlemesinde uygulanır.
 - CustomFishing 2.3.29 kaynak paketiyle ve EcoItems 2026.50 ücretsiz sürümü eco 2026.50 ile Paper 26.3, Geyser 2.12.2 ve bir Bedrock istemcisinde test edildi: CustomFishing mini oyun başlık ve alt başlık çubukları Java'daki konumlarındaydı; yarışma mesajları, eşyalar ve pazar menüsü kontrol edildi. EcoItems eşya adlarını gösterdi ve ücretsiz sürümünde dönüştürülecek özel doku yoktur.
 
-##### Bilinen sınırlar
+##### Notlar
 
-- Java fontunun çizdiği fakat Bedrock fontunda bulunmayan emojiler, örneğin CustomFishing'in olta emojisi, eksik karakter kutusu olarak görünür.
+- Hiçbir fontun sağlamadığı emojiler, örneğin CustomFishing'in olta emojisi, Java'da da Bedrock'ta da eksik karakter kutusu olarak görünür.
 
 #### 1.0.6-pre.10 - 2026-12-19
 

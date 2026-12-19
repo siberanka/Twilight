@@ -671,6 +671,10 @@ public final class TwilightPlugin extends JavaPlugin {
                         var items = displayedItems;
                         if (items != null) items.report(keys);
                     });
+                    proxyChannel.onSprites(keys -> {
+                        var sprites = chatSprites;
+                        if (sprites != null) keys.forEach(sprites::record);
+                    });
                 }
             } catch (RuntimeException | LinkageError failure) {
                 getLogger().log(Level.WARNING, "twilight-proxy pack sharing is unavailable.", failure);
@@ -1068,6 +1072,7 @@ public final class TwilightPlugin extends JavaPlugin {
                         + "|displays=" + displays + "|shown=" + (shownItems == null ? "all"
                                 : Integer.toHexString(new java.util.TreeSet<>(shownItems).hashCode()))
                         + "|own=" + Integer.toHexString(new java.util.TreeSet<>(shownOwn).hashCode())
+                        + "|sprites=" + Integer.toHexString(new java.util.TreeSet<>(chatSpriteKeys).hashCode())
                         + "|heads=" + Integer.toHexString(java.util.Objects.hash(headSkins, headNames)) + "|pocket=" + pocketContainerLayout()
                         + "|scoreboard=" + scoreboardNumbers()
                         + "|sidebar=" + sidebarWidth()

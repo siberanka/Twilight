@@ -1,14 +1,29 @@
-# Twilight 1.0.6-pre.15 - prerelease
+# Twilight 1.0.6-pre.16 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
 2026-12-19.
 
+**Chat sprites behind twilight-proxy.** With Geyser on twilight-proxy, the proxy now reports the Java chat block and item sprites it lays out to the backend the player is on, over the signed pack channel. With `ui.java-chat-sprites` on that backend, they are drawn inline after its next build, as with Geyser on the backend. Update Twilight and twilight-proxy together.
+
+**Dialogs shown by id.** Dialogs that datapacks register and servers show by id (`namespace:id`, including pause-menu and quick-action dialogs) now get the Java text layout and custom-font icons on Bedrock, like inline dialogs. Custom server link labels in the server-links dialog get the same layout.
+
+**Fixed.** A newly seen chat sprite now always starts a pack build. Before, the automatic build was skipped when nothing else had changed, so a new sprite appeared only after another change or `/twilight convert`.
+
+**Note.** The 1.0.6-pre.11 notes listed emoji missing from Bedrock's font as a limit. Neither Minecraft's fonts nor CustomFishing's pack draw its fishing rod emoji, so Java shows the same missing-character box.
+
+**Tested.** On Velocity with Geyser and Floodgate on the proxy and Paper 1.21.11 behind it, a Bedrock client saw a diamond block sprite as a name; the backend learned it from the proxy within seconds and built the pack, and after rejoining the sprite was drawn inline in chat. On Paper 26.3 with Geyser, a datapack dialog shown by id showed its icons in the title, body and button, where 1.0.6-pre.15 showed plain letters; inline dialogs were unchanged.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.15 - prerelease
+2026-12-19.
+
 **Learned items stay current.** With `geyser.learn-inventory-items`, a learned item whose components change while its model stays the same, for example an elytra given new wings, is updated at the next pack build. Before, the first saved form came back after a restart, and a custom elytra could lose its wings on Bedrock.
 
 **Tested.** On Paper 1.21.4 with Geyser and a Bedrock client, a custom elytra kept its wings after a restart with `elytra-override`, standing and gliding; with `elytra-per-player` the wearer saw the custom wings and a vanilla elytra stayed vanilla. Bow and crossbow pull models, the operator menu, HUD plugins, CustomFishing and dyed item displays were checked again, and unusual situations (missing or CRLF config, damaged learned-item file, reload or stop during a build, `geyser reload`, 20 players joining during a build, rollback) passed. 1235 backend tests (1 skipped) and 92 proxy tests passed.
-
-The notes below describe previous releases.
 
 ---
 
@@ -64,7 +79,7 @@ The notes below describe previous releases.
 
 **Layered titles and subtitles.** With `ui.java-text-surfaces` and `ui.java-text-layers` (both default), images and text drawn over each other use one label per layer, up to four, as the action bar already did. This includes CustomFishing's minigame bar, target area and pointer. Ordinary titles and subtitles look as before; Bedrock's title box remains for ordinary titles and is omitted for layered ones because Java draws no box.
 
-**Known limits.** Emoji drawn by Java's font but missing from Bedrock's font, such as the fishing rod in CustomFishing competition messages, show as a missing-character box.
+**Note.** Emoji that no font provides, such as the fishing rod in CustomFishing competition messages, show as a missing-character box on Java and on Bedrock alike; neither Minecraft's fonts nor CustomFishing's pack draw it.
 
 **Upgrade.** Nothing needs configuring; the next pack build applies the change.
 
@@ -899,6 +914,24 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.16 - ön sürüm
+
+2026-12-19.
+
+**twilight-proxy arkasında sohbet sprite'ları.** Geyser twilight-proxy üzerinde çalışırken proxy, yerleştirdiği Java sohbet blok ve eşya sprite'larını imzalı paket kanalı üzerinden oyuncunun bulunduğu arka uca bildirir. O arka uçta `ui.java-chat-sprites` açıksa sprite'lar, Geyser arka uçtayken olduğu gibi sonraki derlemeden sonra satır içinde çizilir. Twilight ve twilight-proxy birlikte güncellenmelidir.
+
+**Kimlikle gösterilen diyaloglar.** Datapack'lerin kaydettiği ve sunucunun kimlikle gösterdiği diyaloglar (`namespace:id`, duraklatma menüsü ve hızlı eylem diyalogları dahil) artık satır içi diyaloglar gibi Bedrock'ta Java yazı yerleşimini ve özel font simgelerini alır. Sunucu bağlantıları diyaloğundaki özel bağlantı etiketleri de aynı yerleşimi alır.
+
+**Düzeltildi.** Yeni görülen bir sohbet sprite'ı artık her zaman paket derlemesi başlatır. Önceden başka bir şey değişmemişse otomatik derleme atlanıyordu; yeni sprite ancak başka bir değişiklikten veya `/twilight convert` komutundan sonra görünüyordu.
+
+**Not.** 1.0.6-pre.11 notları Bedrock fontunda bulunmayan emojileri bir sınır olarak listeliyordu. Ne Minecraft'ın fontları ne de CustomFishing'in paketi olta emojisini çizer; Java da aynı eksik karakter kutusunu gösterir.
+
+**Testler.** Proxy'de Geyser ve Floodgate bulunan Velocity ile arkasındaki Paper 1.21.11 üzerinde bir Bedrock istemcisi elmas blok sprite'ını önce adıyla gördü; arka uç sprite'ı saniyeler içinde proxy'den öğrenip paketi derledi ve yeniden girişten sonra sprite sohbette satır içinde çizildi. Geyser'li Paper 26.3'te kimlikle gösterilen bir datapack diyaloğu başlıkta, gövdede ve düğmede simgelerini gösterdi; 1.0.6-pre.15 burada düz harfler gösteriyordu. Satır içi diyaloglar değişmedi.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.15 - ön sürüm
 
 2026-12-19.
@@ -906,8 +939,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Öğrenilen eşyalar güncel kalır.** `geyser.learn-inventory-items` açıkken modeli aynı kalıp bileşenleri değişen öğrenilmiş bir eşya, örneğin yeni kanatlar verilen bir elytra, sonraki paket derlemesinde güncellenir. Önceden ilk kaydedilen biçim yeniden başlatmadan sonra geri geliyordu ve özel bir elytra Bedrock'ta kanatlarını kaybedebiliyordu.
 
 **Testler.** Paper 1.21.4, Geyser ve bir Bedrock istemcisinde özel bir elytra `elytra-override` ile yeniden başlatmadan sonra dururken ve süzülürken kanatlarını korudu; `elytra-per-player` ile giyen oyuncu özel kanatları gördü ve vanilla bir elytra vanilla kaldı. Yay ve arbalet çekme modelleri, operatör menüsü, HUD eklentileri, CustomFishing ve boyalı eşya görüntüleri yeniden denetlendi; olağandışı durumlar (eksik veya CRLF yapılandırma, bozuk öğrenilmiş eşya dosyası, derleme sırasında yeniden yükleme veya durdurma, `geyser reload`, derleme sırasında katılan 20 oyuncu, geri alma) geçti. 1235 arka uç testi (1 atlandı) ve 92 proxy testi geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 
@@ -961,7 +992,7 @@ Aşağıdaki notlar önceki sürümleri anlatır.
 
 **Katmanlı başlıklar ve alt başlıklar.** `ui.java-text-surfaces` ve `ui.java-text-layers` ile (ikisi de varsayılan), üst üste çizilen görseller ve yazılar, eylem çubuğunda zaten olduğu gibi, katman başına bir etiket kullanır; en fazla dört katman vardır. Buna CustomFishing mini oyunundaki çubuk, hedef alanı ve gösterge dahildir. Normal başlık ve alt başlıklar eskisi gibi görünür; Bedrock'un başlık kutusu normal başlıklarda korunur, Java kutu çizmediği için katmanlılarda çıkarılır.
 
-**Bilinen sınırlar.** Java fontunun çizdiği fakat Bedrock fontunda bulunmayan emojiler, örneğin CustomFishing yarışma mesajlarındaki olta, eksik karakter kutusu olarak görünür.
+**Not.** Hiçbir fontun sağlamadığı emojiler, örneğin CustomFishing yarışma mesajlarındaki olta, Java'da da Bedrock'ta da eksik karakter kutusu olarak görünür; ne Minecraft'ın fontları ne de CustomFishing'in paketi bu karakteri çizer.
 
 **Yükseltme.** Yapılandırılacak bir şey yoktur; değişiklik sonraki paket derlemesinde uygulanır.
 

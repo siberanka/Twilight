@@ -68,6 +68,7 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
     private long lastCompleted;
     private volatile java.util.function.Consumer<PackChannel.Capabilities> capabilities = ignored -> { };
     private volatile java.util.function.Consumer<List<String>> displayed = ignored -> { };
+    private volatile java.util.function.Consumer<List<String>> sprites = ignored -> { };
     private volatile java.util.function.Consumer<PackChannel.Viewers> viewers = ignored -> { };
     private volatile java.util.function.Consumer<PackChannel.ModelReady> modelReady = ignored -> { };
     private volatile java.util.function.Consumer<UUID> viewerQuit = ignored -> { };
@@ -86,6 +87,11 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
     /** Receives the items the proxy saw in item displays without a model in this server's pack (verified). */
     public void onDisplayed(java.util.function.Consumer<List<String>> listener) {
         displayed = listener;
+    }
+
+    /** Receives the chat atlas sprites the proxy laid out for players on this server (verified). */
+    public void onSprites(java.util.function.Consumer<List<String>> listener) {
+        sprites = listener;
     }
 
     /** Receives the Bedrock players the proxy can show entity models to (verified). */
@@ -283,6 +289,10 @@ public final class ProxyPackChannel implements PluginMessageListener, Listener, 
         }
         if (decoded instanceof PackChannel.Displayed seen) {
             displayed.accept(seen.keys());
+            return;
+        }
+        if (decoded instanceof PackChannel.Sprites seen) {
+            sprites.accept(seen.keys());
             return;
         }
         if (!(decoded instanceof PackChannel.Request request)) return;

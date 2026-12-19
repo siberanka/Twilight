@@ -1060,6 +1060,7 @@ public final class ProxyCore implements TwilightProxyApi {
         if (running == null) return;
         try {
             running.sightings().flush(transfers::keyFor, platform::sendToServer);
+            running.spriteSightings().flush(transfers::keyFor, platform::sendToServer);
         } catch (RuntimeException failure) {
             platform.warn("Could not report item display sightings to the servers: " + failure.getMessage(), null);
         }

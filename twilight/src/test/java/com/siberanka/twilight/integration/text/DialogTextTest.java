@@ -3,6 +3,7 @@ package com.siberanka.twilight.integration.text;
 
 import org.cloudburstmc.nbt.NbtMap;
 import org.cloudburstmc.nbt.NbtType;
+import org.geysermc.mcprotocollib.protocol.data.game.RegistryEntry;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -16,6 +17,37 @@ class DialogTextTest {
 
     private static NbtMap text(String key, String value) {
         return NbtMap.builder().putString(key, value).build();
+    }
+
+    private static RegistryEntry registryEntry(String id, NbtMap data) throws ReflectiveOperationException {
+        for (var constructor : RegistryEntry.class.getConstructors()) {
+            if (constructor.getParameterCount() == 2) {
+                Object key = constructor.getParameterTypes()[0].getMethod("key", String.class).invoke(null, id);
+                return (RegistryEntry) constructor.newInstance(key, data);
+            }
+        }
+        throw new NoSuchMethodException("RegistryEntry constructor");
+    }
+
+    @Test
+    void registryEntriesRewriteOnlyDialogsWithData() throws ReflectiveOperationException {
+        RegistryEntry original = registryEntry("demo:menu", text("title", "Old"));
+        RegistryEntry known = registryEntry("demo:known", null);
+        List<RegistryEntry> entries = List.of(original, known);
+        List<Object> result = DialogText.registryEntries(entries, map -> "Old".equals(map.get("title"))
+                ? NbtMap.builder().putString("title", "New").build() : map);
+        assertEquals(2, result.size());
+        Object data = RegistryEntry.class.getMethod("getData").invoke(result.get(0));
+        assertEquals("New", ((NbtMap) data).get("title"));
+        Object id = RegistryEntry.class.getMethod("getId").invoke(original);
+        assertSame(id, RegistryEntry.class.getMethod("getId").invoke(result.get(0)));
+        assertSame(known, result.get(1));
+    }
+
+    @Test
+    void registryEntriesReturnSameListWhenUnchanged() throws ReflectiveOperationException {
+        List<RegistryEntry> entries = List.of(registryEntry("demo:menu", text("title", "Old")));
+        assertSame(entries, DialogText.registryEntries(entries, map -> map));
     }
 
     @Test

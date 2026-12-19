@@ -17,6 +17,36 @@ final class DialogText {
         return dialog(dialog, text, 0);
     }
 
+    /**
+     * Rewrites dialogs in registry entries while preserving unchanged entries and lists.
+     */
+    @SuppressWarnings("unchecked")
+    static List<Object> registryEntries(List<?> entries, UnaryOperator<NbtMap> dialog) throws ReflectiveOperationException {
+        List<Object> result = new ArrayList<>();
+        boolean changed = false;
+        for (Object entry : entries) {
+            Object data = entry.getClass().getMethod("getData").invoke(entry);
+            Object replacement = entry;
+            if (data instanceof NbtMap map) {
+                NbtMap rewritten = dialog.apply(map);
+                if (rewritten != map) {
+                    Object id = entry.getClass().getMethod("getId").invoke(entry);
+                    replacement = null;
+                    for (var constructor : entry.getClass().getConstructors()) {
+                        if (constructor.getParameterCount() == 2) {
+                            replacement = constructor.newInstance(id, rewritten);
+                            break;
+                        }
+                    }
+                    if (replacement == null) throw new NoSuchMethodException("RegistryEntry constructor");
+                    changed = true;
+                }
+            }
+            result.add(replacement);
+        }
+        return changed ? result : (List<Object>) entries;
+    }
+
     private static NbtMap dialog(NbtMap map, UnaryOperator<Object> text, int depth) {
         NbtMap result = fields(map, text, "title", "external_title");
         result = child(result, "body", value -> value instanceof NbtMap body

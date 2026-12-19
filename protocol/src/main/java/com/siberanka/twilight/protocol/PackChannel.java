@@ -29,8 +29,8 @@ import java.util.List;
  *
  * <p>The proxy answers every announcement with the features its Bedrock runtime offers ({@link #CAPABILITIES}),
  * so that a backend builds only what that runtime uses, and reports the items it saw in Java item displays without
- * a model in the pack ({@link #DISPLAYED}), so that the next build adds them. Backends that predate a message type
- * ignore it.
+ * a model in the pack ({@link #DISPLAYED}), so that the next build adds them, and the chat atlas sprites it laid out
+ * ({@link #SPRITES}), so that the next build draws them. Backends that predate a message type ignore it.
  */
 public final class PackChannel {
     /** Plugin-message channel, lowercase namespace:path as modern servers require. */
@@ -47,6 +47,8 @@ public final class PackChannel {
     public static final byte MODEL_READY = 7;
     /** Proxy to backend: the Bedrock players on that server who can be shown entity models. */
     public static final byte VIEWERS = 8;
+    /** Proxy to backend: chat atlas sprites the proxy laid out for players on that server. */
+    public static final byte SPRITES = 9;
     /** Largest body of a {@link #MODEL_STATE} message, ids per {@link #MODEL_READY}, players per {@link #VIEWERS}. */
     public static final int MAX_MODEL_BODY = 28_000, MAX_READY_IDS = 200, MAX_READY_ID = 64, MAX_VIEWERS = 256;
     /** Keys per {@link #DISPLAYED} message and the longest key. */
@@ -124,6 +126,9 @@ public final class PackChannel {
     /** Items the proxy saw in Java item displays that the server's pack has no model for. */
     public record Displayed(long time, List<String> keys) {}
 
+    /** Chat atlas sprites laid out by the proxy. */
+    public record Sprites(long time, List<String> keys) {}
+
     /** Entity model state from a backend: the body is decoded by {@code ModelWire}. */
     public record ModelState(long time, byte[] body) {}
 
@@ -171,6 +176,21 @@ public final class PackChannel {
     public static byte[] displayed(Key key, long time, List<String> keys) {
         if (keys.isEmpty() || keys.size() > MAX_DISPLAYED) throw new IllegalArgumentException("key count");
         return sign(key, DISPLAYED, out -> {
+            out.writeLong(time);
+            out.writeShort(keys.size());
+            for (String value : keys) {
+                byte[] bytes = value.getBytes(StandardCharsets.US_ASCII);
+                if (bytes.length == 0 || bytes.length > MAX_DISPLAYED_KEY || !printable(bytes)) throw new IllegalArgumentException("key");
+                out.writeShort(bytes.length);
+                out.write(bytes);
+            }
+        });
+    }
+
+    /** At most {@link #MAX_DISPLAYED} printable sprite keys. */
+    public static byte[] sprites(Key key, long time, List<String> keys) {
+        if (keys.isEmpty() || keys.size() > MAX_DISPLAYED) throw new IllegalArgumentException("key count");
+        return sign(key, SPRITES, out -> {
             out.writeLong(time);
             out.writeShort(keys.size());
             for (String value : keys) {
@@ -292,6 +312,23 @@ public final class PackChannel {
                         seen.add(new String(bytes, StandardCharsets.US_ASCII));
                     }
                     yield in.remaining() == 0 && fresh(time, now) ? new Displayed(time, List.copyOf(seen)) : null;
+                }
+                case SPRITES -> {
+                    if (in.remaining() < 8 + 2) yield null;
+                    long time = in.getLong();
+                    int count = Short.toUnsignedInt(in.getShort());
+                    if (count == 0 || count > MAX_DISPLAYED) yield null;
+                    java.util.List<String> seen = new java.util.ArrayList<>(count);
+                    for (int i = 0; i < count; i++) {
+                        if (in.remaining() < 2) yield null;
+                        int length = Short.toUnsignedInt(in.getShort());
+                        if (length == 0 || length > MAX_DISPLAYED_KEY || in.remaining() < length) yield null;
+                        byte[] bytes = new byte[length];
+                        in.get(bytes);
+                        if (!printable(bytes)) yield null;
+                        seen.add(new String(bytes, StandardCharsets.US_ASCII));
+                    }
+                    yield in.remaining() == 0 && fresh(time, now) ? new Sprites(time, List.copyOf(seen)) : null;
                 }
                 case MODEL_STATE -> {
                     if (in.remaining() < 8 + 2) yield null;
