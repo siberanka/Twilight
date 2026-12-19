@@ -28,9 +28,12 @@ import com.siberanka.twilight.source.WorldLayout;
 import com.siberanka.twilight.logging.OperationLog;
 import com.siberanka.twilight.integration.ProviderHookManager;
 import com.siberanka.twilight.integration.ProviderCommandClassifier;
+import com.siberanka.twilight.menu.MenuAction;
+import com.siberanka.twilight.menu.SourceSettings;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.event.EventHandler;
@@ -40,7 +43,12 @@ import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.event.server.ServerLoadEvent;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -54,6 +62,7 @@ import java.util.stream.Collectors;
 
 public final class TwilightPlugin extends JavaPlugin {
     private final AtomicBoolean operationRunning = new AtomicBoolean();
+    private OperatorMenu operatorMenu;
     private final AtomicReference<ContentReport> lastReport = new AtomicReference<>();
     private final AtomicReference<String> lastSuccessfulInputFingerprint = new AtomicReference<>();
     // Inputs of the last automatic strict build that was rejected.
@@ -686,6 +695,8 @@ public final class TwilightPlugin extends JavaPlugin {
             scheduleProviderBuild(reason, config.startupDelayTicks());
         });
         getServer().getPluginManager().registerEvents(new AutomationListener(), this);
+        operatorMenu = new OperatorMenu(this);
+        getServer().getPluginManager().registerEvents(operatorMenu, this);
         for (org.bukkit.plugin.Plugin installed : getServer().getPluginManager().getPlugins()) providerHooks.register(installed);
         configureUpdates();
 
@@ -859,6 +870,91 @@ public final class TwilightPlugin extends JavaPlugin {
         config = TwilightConfig.read(getConfig(), serverRoot);
         if (deployment == null) deployment = new GeyserDeploymentService(serverRoot, getDataFolder().toPath(), config);
         else deployment.reconfigure(config);
+    }
+
+    /** Opens the operator menu for a player. */
+    void openMenu(CommandSender sender) {
+        if (!(sender instanceof Player player)) {
+            send(sender, "The menu needs a player; the console uses /twilight <status|scan|convert|deploy|rollback|reload|network|diagnose>.");
+            return;
+        }
+        openMenuPage(player, OperatorMenu.Page.MAIN);
+    }
+
+    /** Returns the operator menu used to read source settings. */
+    OperatorMenu operatorMenu() {
+        return operatorMenu;
+    }
+
+    /** Opens a form when available, otherwise the inventory menu. */
+    void openMenuPage(Player player, OperatorMenu.Page page) {
+        if (getServer().getPluginManager().getPlugin("Geyser-Spigot") != null) {
+            try {
+                if (BedrockOperatorForms.open(this, player, page)) return;
+            } catch (LinkageError unavailable) {
+                // Geyser without the form API: the chest menu works for every client.
+            }
+        }
+        operatorMenu.open(player, page);
+    }
+
+    /** Runs an operation selected from the operator menu. */
+    void runMenuAction(CommandSender sender, MenuAction action) {
+        switch (action) {
+            case STATUS -> sendStatus(sender);
+            case SCAN -> scan(sender, false);
+            case CONVERT -> scan(sender, true);
+            case DEPLOY -> deploy(sender);
+            case ROLLBACK -> rollback(sender, 1);
+            case RELOAD -> reloadTwilight(sender);
+            case DIAGNOSE -> diagnose(sender);
+            case NETWORK -> network(sender);
+            case SOURCES -> {
+                if (sender instanceof Player player) openMenuPage(player, OperatorMenu.Page.SOURCES);
+            }
+        }
+    }
+
+    /** Updates a provider's source mode. */
+    boolean setSourceMode(CommandSender sender, String key, String mode) {
+        String name = SourceSettings.PROVIDERS.stream().filter(provider -> provider.key().equals(key))
+                .map(SourceSettings.Provider::plugin).findFirst().orElse(key);
+        return changeSources(sender, text -> SourceSettings.withProvider(text, key, mode),
+                name + " source: " + mode + ". Run Convert to rebuild the pack.");
+    }
+
+    /** Updates whether world datapacks are read. */
+    boolean setDatapacks(CommandSender sender, boolean enabled) {
+        return changeSources(sender, text -> SourceSettings.withDatapacks(text, enabled),
+                "World datapacks: " + (enabled ? "on" : "off") + ". Run Convert to rebuild the pack.");
+    }
+
+    private boolean changeSources(CommandSender sender, java.util.function.UnaryOperator<String> edit, String message) {
+        if (operationRunning.get()) {
+            send(sender, "Wait for the active Twilight operation before changing sources.");
+            return false;
+        }
+        Path file = getDataFolder().toPath().resolve("config.yml");
+        try {
+            if (Files.notExists(file)) saveDefaultConfig();
+            String original = Files.readString(file, StandardCharsets.UTF_8);
+            String changed = edit.apply(original);
+            if (!original.equals(changed)) {
+                Path temp = file.resolveSibling("config.yml.tmp");
+                Files.writeString(temp, changed, StandardCharsets.UTF_8);
+                try {
+                    Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                } catch (AtomicMoveNotSupportedException unsupported) {
+                    Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+            send(sender, message);
+            reloadTwilight(sender);
+            return true;
+        } catch (IOException failure) {
+            send(sender, "config.yml could not be changed: " + failure.getMessage());
+            return false;
+        }
     }
 
     void scan(CommandSender sender, boolean buildRequested) {

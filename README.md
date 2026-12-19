@@ -322,6 +322,7 @@ changed ([wiki](WIKI.md#updates-and-repairs-of-the-file)).
 | `/twilight rollback [index]` | Restore a retained Geyser deployment snapshot. |
 | `/twilight reload` | Reload and validate Twilight configuration. |
 | `/twilight menus [reset]` | Analyse the menus players opened: plain or laid-out titles, unreplaced offset tags, characters without an image, heads (`reports/menus.json`). |
+| `/twilight menu` (alias `gui`) | Open the player operator menu for commands and source settings; requires `twilight.admin`. |
 | `/twilight network` | Show the Bedrock network layer per player: ping, inputs, strain, hidden entities, updates merged away. |
 
 Each operation writes a dedicated UTF-8 log under `plugins/Twilight/logs`, for example `convert-log-20260921-153000-000-a1b2c3d4.txt`. Logs include phases, selected sources, counts, isolated conversion problems, the executing thread, and complete stack traces.
@@ -688,6 +689,7 @@ eski dosyanın bir kopyası `config-backups/` içine alınır ve geçerli değer
 | `/twilight rollback [sıra]` | Saklanan bir Geyser dağıtım anlık görüntüsünü geri yükler. |
 | `/twilight reload` | Twilight yapılandırmasını yeniden yükler ve doğrular. |
 | `/twilight menus [reset]` | Oyuncuların açtığı menüleri analiz eder: düz veya yerleştirilmiş başlıklar, değiştirilmemiş offset etiketleri, görseli olmayan karakterler, kafalar (`reports/menus.json`). |
+| `/twilight menu` (takma ad `gui`) | Komutlar ve kaynak ayarları için oyuncu operatör menüsünü açar; `twilight.admin` izni gerekir. |
 | `/twilight network` | Bedrock ağ katmanını oyuncu başına gösterir: ping, girdiler, zorlanma, gizli varlıklar, birleştirilerek düşülen güncellemeler. |
 
 Her işlem `plugins/Twilight/logs` altına ayrı bir UTF-8 günlük yazar, örneğin

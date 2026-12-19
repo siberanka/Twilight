@@ -79,6 +79,8 @@ public final class MenuAudit implements Listener, AutoCloseable {
             if (title == null) return;
             String text = plainText(title);
             String owner = owner(inventory);
+            // Twilight's own operator menu is not content.
+            if (owner.equals("Twilight")) return;
             String key = owner + '|' + inventory.getType() + '|' + inventory.getSize() + '|' + text;
             int heads = 0, custom = 0;
             for (ItemStack stack : inventory.getContents()) {

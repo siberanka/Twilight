@@ -4,6 +4,16 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.12 - 2026-12-19
+
+### Added
+
+- `/twilight menu` (alias `gui`, permission `twilight.admin`) opens an operator menu for players; the console continues to use subcommands and existing commands are unchanged.
+- Status, Scan, Convert, Deploy, Roll back, Reload, Diagnose, Network and Sources run the corresponding command operations; results appear in chat and long operations run in the background. Roll back restores the previous Geyser snapshot.
+- Sources shows the `sources.providers` mode and installed status for ItemsAdder, Nexo, CraftEngine, Oraxen, BetterModel, ModelEngine, CustomNameplates, BetterHud and RealisticSeasons. Selecting a provider cycles through auto, generated, contents and off; a switch controls `sources.datapacks`. Each change writes only that value to `plugins/Twilight/config.yml`, preserving comments, other settings and layout, then reloads configuration. Changes are refused during another Twilight operation; use Convert to rebuild the pack. The page also has Back.
+- Java players use a protected chest menu; Bedrock players using Geyser on the same server get a native form with the same buttons. Bedrock players behind a Velocity or BungeeCord proxy running Geyser get the chest menu shown by Geyser.
+- `/twilight menus` excludes Twilight's own menu from its report.
+
 ## 1.0.6-pre.11 - 2026-12-19
 
 ### Added
@@ -634,6 +644,16 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.12 - 2026-12-19
+
+##### Eklenenler
+
+- `/twilight menu` (takma ad `gui`, izin `twilight.admin`) oyuncular için bir operatör menüsü açar; konsol alt komutları kullanmaya devam eder ve mevcut komutlar değişmez.
+- Status, Scan, Convert, Deploy, Roll back, Reload, Diagnose, Network ve Sources ilgili komutların işlemlerini çalıştırır; sonuçlar sohbette görünür ve uzun işlemler arka planda çalışır. Roll back önceki Geyser anlık görüntüsünü geri yükler.
+- Sources, ItemsAdder, Nexo, CraftEngine, Oraxen, BetterModel, ModelEngine, CustomNameplates, BetterHud ve RealisticSeasons için `sources.providers` modunu ve eklentinin kurulu olup olmadığını gösterir. Bir sağlayıcıyı seçmek auto, generated, contents ve off arasında sırayla geçiş yapar; bir anahtar `sources.datapacks` ayarını kontrol eder. Her değişiklik `plugins/Twilight/config.yml` dosyasında yalnızca o değeri yazar, yorumları, diğer ayarları ve düzeni korur, ardından yapılandırmayı yeniden yükler. Başka bir Twilight işlemi sırasında değişiklikler reddedilir; paketi yeniden derlemek için Convert kullanılır. Sayfada Back de bulunur.
+- Java oyuncuları eşya alınamayan bir sandık menüsü kullanır; aynı sunucudaki Geyser üzerinden gelen Bedrock oyuncuları aynı düğmeleri içeren yerel bir form alır. Geyser çalıştıran Velocity veya BungeeCord proxy arkasındaki Bedrock oyuncuları Geyser'ın gösterdiği sandık menüsünü alır.
+- `/twilight menus` raporunda Twilight'ın kendi menüsüne yer vermez.
 
 #### 1.0.6-pre.11 - 2026-12-19
 

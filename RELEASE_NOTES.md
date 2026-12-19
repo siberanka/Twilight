@@ -1,4 +1,24 @@
-# Twilight 1.0.6-pre.11 - prerelease
+# Twilight 1.0.6-pre.12 - prerelease
+
+> Türkçe: [aşağıda](#türkçe)
+
+2026-12-19.
+
+**Operator menu.** `/twilight menu` (alias `gui`, permission `twilight.admin`) opens an in-game menu for players. The console continues to use subcommands; existing commands are unchanged. Status, Scan, Convert, Deploy, Roll back, Reload, Diagnose, Network and Sources run their corresponding command operations. Results appear in chat and long operations run in the background. Roll back restores the previous Geyser snapshot, like `/twilight rollback`.
+
+**Sources.** The page shows the `sources.providers` mode and installed status of ItemsAdder, Nexo, CraftEngine, Oraxen, BetterModel, ModelEngine, CustomNameplates, BetterHud and RealisticSeasons. Selecting a provider cycles its mode through auto, generated, contents and off; a switch controls world datapacks (`sources.datapacks`). Each change writes only that value to `plugins/Twilight/config.yml`, preserving comments, other settings and layout, then reloads the configuration. Changes are refused while another Twilight operation runs. Use Convert to rebuild the pack with the new sources; Back returns to the main page.
+
+**Player menus.** Java players get a chest menu whose items cannot be taken. Bedrock players joining through Geyser on the same server get a native form with the same buttons; those behind a Velocity or BungeeCord proxy running Geyser get the chest menu shown by Geyser. `/twilight menus` excludes Twilight's own menu from its report.
+
+**Upgrade.** Nothing needs configuring.
+
+**Tested.** On Paper 1.21.4 with Geyser 2.12.2, a Java test client checked every chest button, mode switches, item protection and closing the menu on permission loss; a Bedrock client checked the form, status, sources, mode switch and back. On Folia 26.3, a Bedrock client checked the form, sources and mode switch. After switching every mode back, `config.yml` was byte-for-byte the original. 1229 backend tests (1 skipped) and 92 proxy tests passed.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.11 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -11,8 +31,6 @@
 **Upgrade.** Nothing needs configuring; the next pack build applies the change.
 
 **Tested.** On Paper 26.3 with Geyser 2.12.2 and a Bedrock client, CustomFishing 2.3.29 with its resource pack showed its minigame subtitle bar, composed as CustomFishing composes it and sent as a title, with the target area and pointer where Java's font widths place them; competition messages, items and the market menu were checked. EcoItems 2026.50 free edition with eco 2026.50 showed item names; the free edition has no custom textures to convert. CustomNameplates, TAB, AuraSkills, Magic and BetterHud together looked as in 1.0.6-pre.10. 1217 backend tests (1 skipped) and 92 proxy tests passed.
-
-The notes below describe previous releases.
 
 ---
 
@@ -843,6 +861,24 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.12 - ön sürüm
+
+2026-12-19.
+
+**Operatör menüsü.** `/twilight menu` (takma ad `gui`, izin `twilight.admin`) oyuncular için oyun içi bir menü açar. Konsol alt komutları kullanmaya devam eder; mevcut komutlar değişmez. Status, Scan, Convert, Deploy, Roll back, Reload, Diagnose, Network ve Sources ilgili komutların işlemlerini çalıştırır. Sonuçlar sohbette görünür ve uzun işlemler arka planda çalışır. Roll back, `/twilight rollback` gibi önceki Geyser anlık görüntüsünü geri yükler.
+
+**Kaynaklar.** Sayfa ItemsAdder, Nexo, CraftEngine, Oraxen, BetterModel, ModelEngine, CustomNameplates, BetterHud ve RealisticSeasons için `sources.providers` modunu ve eklentinin kurulu olup olmadığını gösterir. Bir sağlayıcıyı seçmek modunu auto, generated, contents ve off arasında sırayla değiştirir; bir anahtar dünya veri paketlerini (`sources.datapacks`) kontrol eder. Her değişiklik `plugins/Twilight/config.yml` dosyasında yalnızca o değeri yazar, yorumları, diğer ayarları ve düzeni korur, ardından yapılandırmayı yeniden yükler. Başka bir Twilight işlemi çalışırken değişiklikler reddedilir. Paketi yeni kaynaklarla yeniden derlemek için Convert kullanın; Back ana sayfaya döner.
+
+**Oyuncu menüleri.** Java oyuncuları eşyaları alınamayan bir sandık menüsü alır. Aynı sunucudaki Geyser üzerinden katılan Bedrock oyuncuları aynı düğmeleri içeren yerel bir form alır; Geyser çalıştıran Velocity veya BungeeCord proxy arkasındakiler Geyser'ın gösterdiği sandık menüsünü alır. `/twilight menus` raporunda Twilight'ın kendi menüsüne yer vermez.
+
+**Yükseltme.** Yapılandırılacak bir şey yoktur.
+
+**Testler.** Paper 1.21.4 ve Geyser 2.12.2 üzerinde bir Java test istemcisi sandıktaki her düğmeyi, mod geçişlerini, eşya korumasını ve izin kaybında menünün kapanmasını kontrol etti; bir Bedrock istemcisi formu, durumu, kaynakları, mod geçişini ve geri dönüşü kontrol etti. Folia 26.3 üzerinde bir Bedrock istemcisi formu, kaynakları ve mod geçişini kontrol etti. Tüm modlar geri değiştirildikten sonra `config.yml` bayt bayt ilk haliyle aynıydı. 1229 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.11 - ön sürüm
 
 2026-12-19.
@@ -854,8 +890,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Yükseltme.** Yapılandırılacak bir şey yoktur; değişiklik sonraki paket derlemesinde uygulanır.
 
 **Testler.** Paper 26.3, Geyser 2.12.2 ve bir Bedrock istemcisinde kaynak paketiyle CustomFishing 2.3.29, CustomFishing'in oluşturduğu biçimde kurulup başlık olarak gönderilen mini oyun alt başlık çubuğunu, hedef alanı ve gösterge Java'nın font genişliklerinin yerleştirdiği yerde olacak şekilde gösterdi; yarışma mesajları, eşyalar ve pazar menüsü kontrol edildi. EcoItems 2026.50 ücretsiz sürümü eco 2026.50 ile eşya adlarını gösterdi; ücretsiz sürümde dönüştürülecek özel doku yoktur. CustomNameplates, TAB, AuraSkills, Magic ve BetterHud birlikte 1.0.6-pre.10'daki gibi göründü. 1217 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 
