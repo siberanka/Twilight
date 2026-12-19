@@ -4,6 +4,17 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6 - 2026-12-19
+
+Stable release of the 1.0.6 prereleases below (1.0.6-pre.1 to 1.0.6-pre.18), with no changes after 1.0.6-pre.18 other than the version.
+
+### Summary
+
+- HUDs from overlapping glyphs (CustomNameplates, TAB, AuraSkills, Magic, BetterHud, CustomFishing) keep their Java layout on Bedrock; boss bars use Java's colours; Java dialogs, including datapack dialogs shown by id and server link labels, show custom-font icons and translations; text displays follow Java's billboards and alignment.
+- Opt-in Java text: `ui.java-item-text`, `ui.java-tab-names`, `ui.sidebar-width: java`, `ui.scoreboard-numbers` and `ui.java-chat-sprites` (block and item sprites and player heads, also with Geyser on twilight-proxy).
+- Items from Java 1.21.4+ item definitions, datapack trades, learned inventory items, Java bow and crossbow pull times with `generation.held-weapons`, exact dye colours in item displays, Riptide for custom tridents and Java's skin clean-up.
+- `/twilight menu` operator menu for Java and Bedrock players.
+
 ## 1.0.6-pre.18 - 2026-12-19
 
 ### Fixed
@@ -700,6 +711,17 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6 - 2026-12-19
+
+Aşağıdaki 1.0.6 ön sürümlerinin (1.0.6-pre.1 ile 1.0.6-pre.18 arası) kararlı sürümüdür; 1.0.6-pre.18'den sonra sürüm numarası dışında değişiklik yoktur.
+
+##### Özet
+
+- Üst üste binen gliflerden oluşan HUD'lar (CustomNameplates, TAB, AuraSkills, Magic, BetterHud, CustomFishing) Bedrock'ta Java düzenini korur; boss çubukları Java'nın renklerini kullanır; kimlikle gösterilen datapack diyalogları ve sunucu bağlantısı etiketleri dahil Java diyalogları özel font simgelerini ve çevirileri gösterir; yazı görüntüleri Java'nın billboard ve hizalamasını izler.
+- İsteğe bağlı Java yazısı: `ui.java-item-text`, `ui.java-tab-names`, `ui.sidebar-width: java`, `ui.scoreboard-numbers` ve `ui.java-chat-sprites` (blok ve eşya sprite'ları ile oyuncu kafaları, Geyser twilight-proxy üzerindeyken de).
+- Java 1.21.4+ eşya tanımlarından eşyalar, datapack takasları, öğrenilen envanter eşyaları, `generation.held-weapons` ile Java'nın yay ve arbalet çekme süreleri, eşya görüntülerinde tam boya renkleri, özel mızraklar için Riptide ve Java'nın skin temizliği.
+- Java ve Bedrock oyuncuları için `/twilight menu` operatör menüsü.
 
 #### 1.0.6-pre.18 - 2026-12-19
 

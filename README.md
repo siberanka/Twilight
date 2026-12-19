@@ -30,8 +30,8 @@ Twilight is a server-side Java-to-Bedrock custom-content compiler for Geyser. It
 - **Items and models:** Animated textures play on held items and item displays; inventory icons show the first frame. [Details](#conversion-and-safety-contract)
 - **Blocks and furniture:** Custom blocks get their own Bedrock look; item displays include furniture. [Details](#status-and-compatibility)
 - **Menus, HUD and text:** Java font metrics and container layout cover menus and text surfaces, with known limits. [Details](#conversion-and-safety-contract)
-- **Menus, HUD and text:** In 1.0.6-pre.3, `ui.scoreboard-numbers` controls sidebar numbers; `ui.sidebar-width: java` shows long sidebar lines and wide titles in full after a pack rebuild, while the default `bedrock` keeps the pack unchanged. Since 1.0.6-pre.4, Java dialogs use the text layout too. [Details](#conversion-and-safety-contract)
-- **Models and HUD plugins:** ModelEngine and BetterModel entity models, and the HUDs of CustomNameplates, TAB, AuraSkills and Magic, show on Bedrock as on Java. Since 1.0.6-pre.10, BetterHud's HUD also shows on Bedrock when BetterHud sends it there. Since 1.0.6-pre.11, CustomFishing's minigame bars show on Bedrock as on Java. [Details](#status-and-compatibility)
+- **Menus, HUD and text:** `ui.scoreboard-numbers` controls sidebar numbers and `ui.sidebar-width: java` shows long sidebar lines and wide titles in full after a pack rebuild, while the default `bedrock` keeps the pack unchanged. Java dialogs use the text layout, and item names (`ui.java-item-text`), player-list names (`ui.java-tab-names`) and chat sprites and player heads (`ui.java-chat-sprites`) can use it too. [Details](#conversion-and-safety-contract)
+- **Models and HUD plugins:** ModelEngine and BetterModel entity models, and the HUDs of CustomNameplates, TAB, AuraSkills, Magic, BetterHud (when it sends its HUD to Bedrock) and CustomFishing's minigame bars, show on Bedrock as on Java. [Details](#status-and-compatibility)
 - **Datapacks and biomes:** Datapack content is discovered, including Minecraft 26.x trade inputs and outputs and the given-item modifier, and custom biome colours can reach Bedrock. [Details](#discovery-and-automation)
 - **Networks and proxies:** `TwilightProxy.jar` supplies each server's pack to Bedrock players. [Details](#twilight-proxy)
 - **Networks and proxies:** The Bedrock network layer runs on the proxy when Geyser is there. [Details](#bedrock-network)
@@ -42,11 +42,11 @@ Twilight is a server-side Java-to-Bedrock custom-content compiler for Geyser. It
 
 ## Status and compatibility
 
-**Twilight 1.0.5 is the stable release.** Read this section before
+**Twilight 1.0.6 is the stable release.** Read this section before
 installing, keep backups, and [report problems](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
-The latest prerelease, 1.0.6-pre.4, shows Java dialogs with custom-font icons and translations like chat; 1.0.6-pre.3 added sidebar numbers that can follow Java, and Riptide for custom tridents where the client can use them; see the [release notes](RELEASE_NOTES.md).
+1.0.6 keeps HUDs, dialogs and text displays in their Java layout on Bedrock, adds opt-in Java text in item names, the player list, the sidebar and chat (block and item sprites and player heads), Java bow and crossbow timings, learned inventory items, exact dye colours, Riptide for custom tridents and an operator menu (`/twilight menu`); see the [release notes](RELEASE_NOTES.md).
 
 1.0.5 leaves CraftEngine content to CraftEngine's own Geyser extension when that extension has generated its
 data, gives items from content plugins their Java eating and use behaviour on Bedrock, and, in new configurations,
@@ -71,7 +71,7 @@ See the [datapack and custom content guide](docs/DATAPACK_DISCOVERY.md) for setu
 Before installing:
 
 - Install the same version of `Twilight.jar` (backends) and `TwilightProxy.jar` (proxy).
-- Rebuild the pack when upgrading to 1.0.5. Restart the server or proxy running Geyser after the first
+- Rebuild the pack when upgrading to 1.0.6. Restart the server or proxy running Geyser after the first
   build or a build that adds or changes custom items, blocks, player heads or entity models.
 - Settings added in 1.0.3 are off by default, except `generation.vanilla-item-names` and
   `geyser.visible-frame-models`. Turn on what you need in `config.yml`, then run `/twilight convert`
@@ -107,7 +107,7 @@ Captured on Paper 26.3 with Geyser 2.12.2, Java 26.3 and Bedrock 26.70. CustomNa
 <table>
   <tr><th>CustomNameplates' default HUD and a recoloured boss bar on Java and Bedrock</th></tr>
   <tr><td><img src="docs/images/acceptance/2026-12-18-text/hud-bossbar.png" alt="CustomNameplates default HUD and a recoloured boss bar on Java and Bedrock" width="100%"></td></tr>
-  <tr><th>A Java dialog on Bedrock before 1.0.6-pre.4 (left) and with it (right): custom-font icons</th></tr>
+  <tr><th>A Java dialog on Bedrock before 1.0.6 (left) and with 1.0.6 (right): custom-font icons</th></tr>
   <tr><td><img src="docs/images/acceptance/2026-12-18-text/dialog.png" alt="Bedrock form of a Java dialog: icon letters before, icon images after" width="100%"></td></tr>
 </table>
 
@@ -423,8 +423,8 @@ sunucunun paketini verir.
 - **Eşyalar ve modeller:** Animasyonlu dokular eldeki eşyalarda ve eşya görüntülerinde oynar; envanter simgeleri ilk kareyi gösterir. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
 - **Bloklar ve mobilyalar:** Özel bloklar Bedrock'ta kendi görünümünü alır; eşya görüntüleri mobilyaları içerir. [Ayrıntılar](#durum-ve-uyumluluk)
 - **Menüler, HUD ve yazı:** Java font ölçüleri ve konteyner yerleşimi, bilinen sınırlarla menüleri ve yazı yüzeylerini kapsar. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
-- **Menüler, HUD ve yazı:** 1.0.6-pre.3'te `ui.scoreboard-numbers` yan tablo sayılarını denetler; `ui.sidebar-width: java` paket yeniden derlendikten sonra uzun yan tablo satırlarını ve geniş başlıkları tam gösterir, varsayılan `bedrock` ise paketi değiştirmez. 1.0.6-pre.4'ten beri Java diyalogları da yazı yerleşimini kullanır. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
-- **Modeller ve HUD eklentileri:** ModelEngine ve BetterModel varlık modelleri ile CustomNameplates, TAB, AuraSkills ve Magic HUD'ları Bedrock'ta Java'daki gibi görünür. 1.0.6-pre.10'dan beri BetterHud HUD'unu Bedrock'a gönderdiğinde o da Bedrock'ta görünür. 1.0.6-pre.11'den beri CustomFishing mini oyun çubukları Bedrock'ta Java'daki gibi görünür. [Ayrıntılar](#durum-ve-uyumluluk)
+- **Menüler, HUD ve yazı:** `ui.scoreboard-numbers` yan tablo sayılarını denetler ve `ui.sidebar-width: java` paket yeniden derlendikten sonra uzun yan tablo satırlarını ve geniş başlıkları tam gösterir, varsayılan `bedrock` ise paketi değiştirmez. Java diyalogları yazı yerleşimini kullanır; eşya adları (`ui.java-item-text`), oyuncu listesi adları (`ui.java-tab-names`) ve sohbet sprite'ları ile oyuncu kafaları (`ui.java-chat-sprites`) da kullanabilir. [Ayrıntılar](#dönüşüm-ve-güvenlik-sözleşmesi)
+- **Modeller ve HUD eklentileri:** ModelEngine ve BetterModel varlık modelleri ile CustomNameplates, TAB, AuraSkills, Magic, BetterHud (HUD'unu Bedrock'a gönderdiğinde) HUD'ları ve CustomFishing mini oyun çubukları Bedrock'ta Java'daki gibi görünür. [Ayrıntılar](#durum-ve-uyumluluk)
 - **Veri paketleri ve biyomlar:** Minecraft 26.x ticaret girdileri, çıktıları ve verilen eşya değiştiricisi dahil veri paketi içeriği keşfedilir ve özel biyom renkleri Bedrock'a ulaşabilir. [Ayrıntılar](#keşif-ve-otomasyon)
 - **Ağlar ve proxy'ler:** `TwilightProxy.jar`, Bedrock oyuncularına her sunucunun paketini sağlar. [Ayrıntılar](#twilight-proxy-1)
 - **Ağlar ve proxy'ler:** Geyser proxy'deyken Bedrock ağı katmanı proxy'de çalışır. [Ayrıntılar](#bedrock-ağı)
@@ -435,11 +435,11 @@ sunucunun paketini verir.
 
 #### Durum ve uyumluluk
 
-**Twilight 1.0.5 kararlı sürümdür.** Kurmadan önce bu bölümü okuyun,
+**Twilight 1.0.6 kararlı sürümdür.** Kurmadan önce bu bölümü okuyun,
 yedek alın ve [sorunları bildirin](https://github.com/siberanka/twilight/issues/new/choose)
 ([GitLab](https://gitlab.com/siberanka/twilight/-/issues)).
 
-En son ön sürüm 1.0.6-pre.4, Java diyaloglarını sohbetteki gibi özel font simgeleri ve çevirilerle gösterir; 1.0.6-pre.3, Java'yı izleyebilen yan tablo sayıları ve istemcinin kullanabildiği özel üç dişli mızraklar için Riptide ekledi; [sürüm notlarına](RELEASE_NOTES.md#türkçe) bakın.
+1.0.6, HUD'ları, diyalogları ve yazı görüntülerini Bedrock'ta Java düzeninde tutar; eşya adlarına, oyuncu listesine, yan tabloya ve sohbete (blok ve eşya sprite'ları ile oyuncu kafaları) isteğe bağlı Java yazısı, Java'nın yay ve arbalet süreleri, öğrenilen envanter eşyaları, tam boya renkleri, özel mızraklar için Riptide ve bir operatör menüsü (`/twilight menu`) ekler; [sürüm notlarına](RELEASE_NOTES.md#türkçe) bakın.
 
 1.0.5, CraftEngine'in kendi Geyser uzantısı verisini ürettiğinde CraftEngine içeriğini o uzantıya bırakır, içerik
 eklentilerinin eşyalarına Bedrock'ta Java'daki yeme ve kullanma davranışını verir ve yeni yapılandırmalarda model
@@ -466,7 +466,7 @@ Kurulum ve sınırlar için [veri paketi ve özel içerik rehberine](docs/DATAPA
 Kurmadan önce:
 
 - `Twilight.jar` (arka uçlar) ve `TwilightProxy.jar` (proxy) için aynı sürümü kurun.
-- 1.0.5'e yükseltirken paketi yeniden derleyin. İlk derlemeden veya özel eşya, blok, oyuncu kafası ya da
+- 1.0.6'ya yükseltirken paketi yeniden derleyin. İlk derlemeden veya özel eşya, blok, oyuncu kafası ya da
   model varlığı ekleyen veya değiştiren bir derlemeden sonra Geyser'ın çalıştığı sunucuyu veya proxy'yi yeniden başlatın.
 - 1.0.3'te eklenen ayarlar, `generation.vanilla-item-names` ve `geyser.visible-frame-models` dışında,
   varsayılan olarak kapalıdır. İhtiyacınız olanları `config.yml` içinde açın ve `/twilight convert` çalıştırın
@@ -505,7 +505,7 @@ Paper 26.3 üzerinde Geyser 2.12.2, Java 26.3 ve Bedrock 26.70 ile çekildi. Cus
 <table>
   <tr><th>Java ve Bedrock'ta CustomNameplates'in varsayılan HUD'ı ve yeniden renklendirilmiş boss çubuğu</th></tr>
   <tr><td><img src="docs/images/acceptance/2026-12-18-text/hud-bossbar.png" alt="Java ve Bedrock'ta CustomNameplates varsayılan HUD'ı ve yeniden renklendirilmiş boss çubuğu" width="100%"></td></tr>
-  <tr><th>Bedrock'ta bir Java diyaloğu, 1.0.6-pre.4 öncesi (solda) ve sonrası (sağda): özel font simgeleri</th></tr>
+  <tr><th>Bedrock'ta bir Java diyaloğu, 1.0.6 öncesi (solda) ve sonrası (sağda): özel font simgeleri</th></tr>
   <tr><td><img src="docs/images/acceptance/2026-12-18-text/dialog.png" alt="Bir Java diyaloğunun Bedrock formu: önce simge harfleri, sonra simge görselleri" width="100%"></td></tr>
 </table>
 

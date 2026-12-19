@@ -1,14 +1,37 @@
-# Twilight 1.0.6-pre.18 - prerelease
+# Twilight 1.0.6 - stable
 
 > Türkçe: [aşağıda](#türkçe)
 
 2026-12-19.
 
+Twilight 1.0.6 collects the eighteen 1.0.6 prereleases into one stable release. Everything new is either on by default because it only matches Java more closely, or opt-in where it changes what Bedrock players see.
+
+**HUDs and text as on Java.** Action bar, boss bar and title HUDs built from overlapping glyphs keep their Java layout on Bedrock: CustomNameplates, TAB, AuraSkills, Magic, BetterHud (when it sends its HUD to Bedrock) and CustomFishing's minigame bars, alone or together. Boss bars use Java's colours, legacy unicode characters keep their Java widths, and overlay chat is shown like the action bar. Java dialogs (1.21.6+) show custom-font icons and translations in Bedrock forms, including dialogs that datapacks register and servers show by id and custom server link labels. Text displays with vertical or horizontal billboards or left/right alignment face and line up as on Java.
+
+**Opt-in Java text in more places.** `ui.java-item-text` (proxy: `bedrock.item-text`) shows pack images in item names and lore. `ui.java-tab-names` (proxy: `bedrock.tab-names`) shows plugin-set tab list names in the Bedrock player list. `ui.sidebar-width: java` shows long sidebar titles and lines in full. `ui.scoreboard-numbers` hides sidebar numbers or follows Java's number formats. `ui.java-chat-sprites` draws Java 26.1+ chat block and item sprites and player heads inline, with Geyser on the backend or on twilight-proxy.
+
+**Items and models.** Items defined in Java 1.21.4+ item definitions (for example Magic's wands) become Bedrock custom items. Datapack villager and wandering trader trades get Bedrock mappings. With `geyser.learn-inventory-items`, custom items players receive after a build are learned for the next automatic build and kept up to date. With `generation.held-weapons`, custom bows and crossbows switch their pull models at Java's times. Dyed items in item displays (furniture, decorations) use Java's exact colours. Custom tridents get the Riptide launch. Player skins are cleaned up as Java does, so legacy skins such as Notch's no longer show a black square.
+
+**Operator menu.** `/twilight menu` (alias `gui`, permission `twilight.admin`) opens a menu for Twilight's operations and source switches: a chest on Java, a native form for Bedrock players with Geyser on the same server.
+
+**Upgrade.** Replace both JARs with 1.0.6 and restart. The next build may change item mappings; restart the server or proxy running Geyser when Twilight's log asks for it. Existing configurations keep working; new settings get their defaults. Opt-in features stay off until enabled. Skins cached by earlier versions are reused.
+
+**Tested.** 1349 tests passed. Before the release every stage of a repeated campaign passed on the release candidate: the platform matrix (Paper 26.4, 26.3 and 1.21.4 with two Geyser builds, Folia 26.3: fresh install, restarts, commands, every generation switch, a broken source archive, reload and build storms) and the proxy matrix (Velocity with Paper 1.21.4 and 26.4, BungeeCord). On Paper 1.21.4 and Folia 26.3, a missing configuration, CRLF line endings, a corrupt learned file, reloads, kills and stops during builds and deploys, Geyser reloads and rollbacks kept the last good pack; on Paper, 20 Java bots joined during a build. A Windows Bedrock client checked the HUD plugin set (CustomNameplates, TAB, AuraSkills, Magic, BetterHud), CustomFishing and EcoItems, dyed item displays, weapons (bow and crossbow pull times, trident, Riptide, shield, sword, elytra, furniture), learned items after a restart, the operator menu, datapack dialogs, chat sprites and player heads (also with Geyser on Velocity) and item text in survival and creative inventories.
+
+The [JARs and SHA-256 files](artifacts/) were built locally under siberanka using Java 25. Both JARs carry `LICENSE` and `NOTICE` in `META-INF`. No hosted CI was run.
+
+Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom content enabled; for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer. The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
+
+The notes below describe the 1.0.6 prereleases and earlier releases.
+
+---
+
+## Twilight 1.0.6-pre.18 - prerelease
+2026-12-19.
+
 **Fixed.** A server stopped within seconds of starting no longer logs a warning with a stack trace from the background scan of plugin configurations for player heads; the scan now ends quietly when Twilight is disabled.
 
 **Tested.** With `ui.java-item-text`, a named item with a pack icon kept its icon in the Bedrock hotbar, and moving it in the creative inventory left the server's item unchanged (the icon character is still in its name). On Geyser 2.12.2, with `generation.held-weapons` on and off, a custom trident with Riptide III launched the Bedrock player in rain in every attempt, about as far as the vanilla trident; a custom trident without Riptide was thrown. The wiki no longer says that the client does not charge custom tridents. The proxy matrix, Stage C restarts and reloads, HUD, CustomFishing and dye checks passed again on 1.0.6-pre.17.
-
-The notes below describe previous releases.
 
 ---
 
@@ -934,6 +957,32 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6 - kararlı sürüm
+
+2026-12-19.
+
+Twilight 1.0.6, on sekiz 1.0.6 ön sürümünü tek bir kararlı sürümde toplar. Yeni olan her şey ya yalnızca Java'ya daha çok benzediği için varsayılan olarak açıktır ya da Bedrock oyuncularının gördüğünü değiştirdiği yerde isteğe bağlıdır.
+
+**Java'daki gibi HUD'lar ve yazılar.** Üst üste binen gliflerle çizilen eylem çubuğu, boss çubuğu ve başlık HUD'ları Bedrock'ta Java düzenini korur: CustomNameplates, TAB, AuraSkills, Magic, BetterHud (HUD'unu Bedrock'a gönderdiğinde) ve CustomFishing'in mini oyun çubukları, tek başına ya da birlikte. Boss çubukları Java'nın renklerini kullanır, eski unicode karakterler Java genişliklerini korur ve üst bilgi sohbeti eylem çubuğu gibi gösterilir. Java diyalogları (1.21.6+) Bedrock formlarında özel font simgelerini ve çevirileri gösterir; datapack'lerin kaydettiği ve sunucunun kimlikle gösterdiği diyaloglar ile özel sunucu bağlantısı etiketleri de buna dahildir. Dikey veya yatay billboard'lu ya da sola/sağa hizalı yazı görüntüleri Java'daki gibi döner ve hizalanır.
+
+**Daha çok yerde isteğe bağlı Java yazısı.** `ui.java-item-text` (proxy: `bedrock.item-text`) eşya adlarında ve açıklamalarında paket görsellerini gösterir. `ui.java-tab-names` (proxy: `bedrock.tab-names`) eklentilerin belirlediği sekme listesi adlarını Bedrock oyuncu listesinde gösterir. `ui.sidebar-width: java` uzun yan tablo başlıklarını ve satırlarını tam gösterir. `ui.scoreboard-numbers` yan tablo sayılarını gizler veya Java'nın sayı biçimlerini izler. `ui.java-chat-sprites`, Geyser arka uçta da twilight-proxy üzerinde de olsa Java 26.1+ sohbetindeki blok ve eşya sprite'larını ve oyuncu kafalarını satır içinde çizer.
+
+**Eşyalar ve modeller.** Java 1.21.4+ eşya tanımlarında tanımlanan eşyalar (örneğin Magic asaları) Bedrock özel eşyası olur. Datapack köylü ve gezgin tüccar takasları Bedrock eşlemeleri alır. `geyser.learn-inventory-items` açıkken oyunculara bir derlemeden sonra verilen özel eşyalar sonraki otomatik derleme için öğrenilir ve güncel tutulur. `generation.held-weapons` açıkken özel yaylar ve arbaletler çekme modellerini Java'nın sürelerinde değiştirir. Eşya görüntülerindeki (mobilya, süslemeler) boyalı eşyalar Java'nın tam renklerini kullanır. Özel mızraklar Riptide fırlatışını alır. Oyuncu skin'leri Java'daki gibi temizlenir; Notch'unki gibi eski skin'ler artık siyah kare göstermez.
+
+**Operatör menüsü.** `/twilight menu` (takma adı `gui`, izin `twilight.admin`) Twilight işlemleri ve kaynak anahtarları için bir menü açar: Java'da sandık, Geyser'in aynı sunucuda çalıştığı Bedrock oyuncuları için yerel form.
+
+**Yükseltme.** İki JAR'ı da 1.0.6 ile değiştirip yeniden başlatın. Sonraki derleme eşya eşlemelerini değiştirebilir; Twilight'ın günlüğü istediğinde Geyser'i çalıştıran sunucuyu veya proxy'yi yeniden başlatın. Mevcut yapılandırmalar çalışmaya devam eder; yeni ayarlar varsayılan değerlerini alır. İsteğe bağlı özellikler açılana kadar kapalı kalır. Önceki sürümlerin önbelleğe aldığı skin'ler yeniden kullanılır.
+
+**Testler.** 1349 test geçti. Sürümden önce tekrarlanan bir test kampanyasının her aşaması sürüm adayında geçti: platform matrisi (iki Geyser derlemesiyle Paper 26.4, 26.3 ve 1.21.4, Folia 26.3: temiz kurulum, yeniden başlatmalar, komutlar, tüm üretim anahtarları, bozuk bir kaynak arşivi, yeniden yükleme ve derleme fırtınaları) ve proxy matrisi (Paper 1.21.4 ve 26.4 ile Velocity, BungeeCord). Paper 1.21.4 ve Folia 26.3'te eksik yapılandırma, CRLF satır sonları, bozuk bir öğrenilmiş dosya, derleme ve dağıtım sırasında yeniden yükleme, sonlandırma ve durdurma, Geyser yeniden yüklemeleri ve geri almalar son iyi paketi korudu; Paper'da bir derleme sırasında 20 Java botu katıldı. Bir Windows Bedrock istemcisi HUD eklenti setini (CustomNameplates, TAB, AuraSkills, Magic, BetterHud), CustomFishing ve EcoItems'ı, boyalı eşya görüntülerini, silahları (yay ve arbalet çekme süreleri, mızrak, Riptide, kalkan, kılıç, elytra, mobilya), yeniden başlatmadan sonra öğrenilmiş eşyaları, operatör menüsünü, datapack diyaloglarını, sohbet sprite'larını ve oyuncu kafalarını (Geyser Velocity'deyken de) ve survival ile yaratıcı mod envanterlerindeki eşya yazılarını kontrol etti.
+
+[JAR'lar ve SHA-256 dosyaları](artifacts/) siberanka adıyla Java 25 kullanılarak yerelde derlendi. İki JAR da `META-INF` içinde `LICENSE` ve `NOTICE` taşır. Barındırılan CI çalıştırılmadı.
+
+Çalışma gereksinimleri: Java 21+, Paper/Folia/Spigot 1.21.4+, özel içeriği açık Geyser; twilight-proxy için proxy'de Geyser bulunan Velocity veya BungeeCord. Varlık modelleri Geyser 2.11.3 veya daha yenisini gerektirir. Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler; diğer Geyser çekirdek sürümleri doğrulama gerektirir.
+
+Aşağıdaki notlar 1.0.6 ön sürümlerini ve önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.18 - ön sürüm
 
 2026-12-19.
@@ -941,8 +990,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Düzeltildi.** Başladıktan birkaç saniye sonra durdurulan bir sunucu, eklenti yapılandırmalarındaki oyuncu kafalarının arka plan taramasından kaynaklanan yığın izli bir uyarı artık yazmaz; tarama Twilight devre dışı kaldığında sessizce biter.
 
 **Testler.** `ui.java-item-text` açıkken paket simgeli adlandırılmış bir eşya Bedrock hızlı erişim çubuğunda simgesini korudu ve yaratıcı mod envanterinde taşındığında sunucudaki eşya değişmedi (simge karakteri adında duruyor). Geyser 2.12.2 üzerinde, `generation.held-weapons` açıkken de kapalıyken de Riptide III büyülü özel mızrak her denemede Bedrock oyuncusunu yağmurda vanilla mızrağa yakın bir mesafeye fırlattı; Riptide'sız özel mızrak fırlatıldı. Wiki artık istemcinin özel mızrakları doldurmadığını söylemiyor. Proxy matrisi, Aşama C yeniden başlatma ve yeniden yükleme testleri, HUD, CustomFishing ve boya kontrolleri 1.0.6-pre.17 üzerinde yeniden geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 
