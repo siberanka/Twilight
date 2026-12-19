@@ -1985,6 +1985,8 @@ public final class TwilightPlugin extends JavaPlugin {
     /** Runtime items; another plugin's broken state never stops the build (the packs still describe the items). */
     private BukkitItemCollector.CollectionResult collectRuntimeItems() {
         try {
+            // Online inventories are read directly; keeping them means a restart before their owner rejoins still builds them.
+            if (inventoryItems != null) inventoryItems.learnOnline();
             var result = BukkitItemCollector.collect(inventoryItems == null ? List.of() : inventoryItems.stacks());
             if (inventoryItems != null) inventoryItems.known(result.items().stream()
                     .map(BukkitItemCollector::key).collect(java.util.stream.Collectors.toSet()));

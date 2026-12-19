@@ -1,7 +1,22 @@
-# Twilight 1.0.6-pre.13 - prerelease
+# Twilight 1.0.6-pre.14 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
+2026-12-19.
+
+**Bow and crossbow pull models.** With `generation.held-weapons`, custom bows now switch their pull models on Bedrock at Java's draw times (0.65 and 0.9 seconds). Custom crossbows show their three charging models at Java's times (0.725 and 1.25 seconds without Quick Charge). On current Bedrock clients the bow stayed on its idle model while drawing, and the crossbow stayed on its first charging model until loaded. Bows in older packs that list pull models with `pulling` and `pull` predicates get the bow fix in the default configuration as well.
+
+**Inventory item learning keeps items across restarts.** With `geyser.learn-inventory-items`, items a player received by command or from a plugin are now saved at every pack build and when the player leaves. Before, a restart before that player opened an inventory or joined again dropped those items from the Bedrock pack until another build and restart.
+
+**Upgrade.** Rebuild the pack and restart the server so Geyser loads the new bow and crossbow files.
+
+**Tested.** On Paper 1.21.4 with Geyser and a Bedrock client, measured from the moment of the click: the bow showed its first pull model at 0.2 and 0.44 seconds, the second at 0.68 and the third from 0.92 seconds. The crossbow showed its first charging model up to 0.59 seconds, the second at 0.87 and 1.16, the third at 1.44 and its loaded model afterwards. Custom tridents, shields and swords, the offhand item during a bow draw in third person, furniture and elytra were checked in the default configuration and with every generation option on. Learned items stayed in the build after a restart. 1235 backend tests (1 skipped) and 92 proxy tests passed.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.13 - prerelease
 2026-12-19.
 
 **Dyed item displays.** When an item definition tints a layer with `minecraft:dye` and the displayed stack has `dyed_color`, dyed items in Java item displays, including furniture and decorations, now match Java's colour on Bedrock. The texture is multiplied by the dye: white becomes the dye colour, grey a darker shade and black stays black, instead of the lighter half-strength overlay.
@@ -11,8 +26,6 @@
 **Upgrade.** Nothing needs configuring; colours appear after the next pack build once the dyed items have been shown.
 
 **Tested.** On Paper 1.21.4 with Geyser 2.12.2 and a Bedrock client, red, green, blue, white and undyed cubes matched Java's multiplied colours. The Velocity and BungeeCord proxy matrix passed. 1234 backend tests (1 skipped) and 92 proxy tests passed.
-
-The notes below describe previous releases.
 
 ---
 
@@ -877,6 +890,22 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.14 - ön sürüm
+
+2026-12-19.
+
+**Yay ve arbalet çekme modelleri.** `generation.held-weapons` açıkken özel yaylar Bedrock'ta çekme modellerini artık Java'nın çekme sürelerinde (0,65 ve 0,9 saniye) değiştirir. Özel arbaletler üç doldurma modelini Java'nın sürelerinde (Hızlı Doldurma olmadan 0,725 ve 1,25 saniye) gösterir. Güncel Bedrock istemcilerinde yay çekilirken bekleme modelinde, arbalet de dolana kadar ilk doldurma modelinde kalıyordu. Çekme modellerini `pulling` ve `pull` koşullarıyla listeleyen eski paketlerdeki yaylar bu düzeltmeyi varsayılan yapılandırmada da alır.
+
+**Envanter eşyası öğrenme yeniden başlatmada eşyaları korur.** `geyser.learn-inventory-items` açıkken bir oyuncunun komutla veya bir eklentiden aldığı eşyalar artık her paket derlemesinde ve oyuncu çıkarken kaydedilir. Önceden o oyuncu bir envanter açmadan veya yeniden katılmadan önceki bir yeniden başlatma, bu eşyaları başka bir derleme ve yeniden başlatmaya kadar Bedrock paketinden çıkarıyordu.
+
+**Yükseltme.** Geyser'in yeni yay ve arbalet dosyalarını yüklemesi için paketi yeniden derleyin ve sunucuyu yeniden başlatın.
+
+**Testler.** Paper 1.21.4, Geyser ve bir Bedrock istemcisinde tıklama anından ölçüldü: yay ilk çekme modelini 0,2 ve 0,44 saniyede, ikincisini 0,68'de, üçüncüsünü 0,92 saniyeden itibaren gösterdi. Arbalet ilk doldurma modelini 0,59 saniyeye kadar, ikincisini 0,87 ve 1,16'da, üçüncüsünü 1,44'te ve ardından dolu modelini gösterdi. Özel üç dişli mızraklar, kalkanlar ve kılıçlar, üçüncü şahısta yay çekilirken ikinci eldeki eşya, mobilya ve elytra hem varsayılan yapılandırmada hem tüm üretim seçenekleri açıkken denetlendi. Öğrenilen eşyalar yeniden başlatmadan sonra derlemede kaldı. 1235 arka uç testi (1 atlandı) ve 92 proxy testi geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.13 - ön sürüm
 
 2026-12-19.
@@ -888,8 +917,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Yükseltme.** Yapılandırılacak bir şey yoktur; boyalı eşyalar gösterildikten sonraki paket derlemesiyle renkler görünür.
 
 **Testler.** Paper 1.21.4, Geyser 2.12.2 ve bir Bedrock istemcisinde kırmızı, yeşil, mavi, beyaz ve boyasız küpler Java'nın çarpılmış renkleriyle eşleşti. Velocity ve BungeeCord proxy matrisi geçti. 1234 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 

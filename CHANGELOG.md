@@ -4,6 +4,15 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.14 - 2026-12-19
+
+### Fixed
+
+- With `generation.held-weapons`, custom bows switch their pull models on Bedrock at Java's draw times (0.65 and 0.9 seconds). Current Bedrock clients kept them on the idle model while drawing.
+- With `generation.held-weapons`, custom crossbows show their three charging models at Java's times (0.725 and 1.25 seconds without Quick Charge). Before, the crossbow stayed on the first charging model until it was loaded.
+- Bows in older packs that list their pull models with `pulling` and `pull` predicates get the same fix in the default configuration.
+- With `geyser.learn-inventory-items`, items that a player received by command or from a plugin are now saved at every pack build and when the player leaves. Before, a restart before that player opened an inventory or joined again removed the items from the Bedrock pack until another build and restart.
+
 ## 1.0.6-pre.13 - 2026-12-19
 
 ### Changed
@@ -652,6 +661,15 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.14 - 2026-12-19
+
+##### Düzeltilenler
+
+- `generation.held-weapons` açıkken özel yaylar Bedrock'ta çekme modellerini Java'nın çekme sürelerinde (0,65 ve 0,9 saniye) değiştirir. Güncel Bedrock istemcileri çekerken bekleme modelinde kalıyordu.
+- `generation.held-weapons` açıkken özel arbaletler üç doldurma modelini Java'nın sürelerinde (Hızlı Doldurma olmadan 0,725 ve 1,25 saniye) gösterir. Önceden arbalet dolana kadar ilk doldurma modelinde kalıyordu.
+- Çekme modellerini `pulling` ve `pull` koşullarıyla listeleyen eski paketlerdeki yaylar varsayılan yapılandırmada da aynı düzeltmeyi alır.
+- `geyser.learn-inventory-items` açıkken bir oyuncunun komutla veya bir eklentiden aldığı eşyalar artık her paket derlemesinde ve oyuncu çıkarken kaydedilir. Önceden o oyuncu bir envanter açmadan veya yeniden katılmadan önceki bir yeniden başlatma, eşyaları başka bir derleme ve yeniden başlatmaya kadar Bedrock paketinden çıkarıyordu.
 
 #### 1.0.6-pre.13 - 2026-12-19
 

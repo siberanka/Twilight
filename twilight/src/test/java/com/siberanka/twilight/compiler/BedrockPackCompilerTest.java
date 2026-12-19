@@ -2365,7 +2365,7 @@ class BedrockPackCompilerTest {
             String crossbowScripts = read(zip, dynamic.replace("render_controllers/", "attachables/")
                     .replace(".render_controllers.json", ".json"))
                     .getAsJsonObject("minecraft:attachable").getAsJsonObject("description").getAsJsonObject("scripts").toString();
-            assertTrue(crossbowScripts.contains("/ math.max(1.0, q.main_hand_item_max_duration)"));
+            assertTrue(crossbowScripts.contains("(q.main_hand_item_max_duration - q.main_hand_item_use_duration) / 25.0"));
         }
     }
 
@@ -3691,10 +3691,27 @@ class BedrockPackCompilerTest {
     }
 
     @Test
+    void bowPullStatesDoNotWaitForRemainingUseDuration() {
+        // A drawn bow reads item_remaining_use_duration as 0 in pre_animation, so a gate on it kept the idle model.
+        for (boolean expanded : new boolean[]{false, true}) {
+            String bow = BedrockPackCompiler.dynamicStateExpression("bow", expanded);
+            assertFalse(bow.contains("item_remaining_use_duration"), bow);
+            assertTrue(bow.startsWith("(c.item_slot == 'main_hand' && q.is_using_item) ? ("), bow);
+            assertTrue(bow.contains("(q.main_hand_item_max_duration - q.main_hand_item_use_duration) / 20.0"), bow);
+        }
+        String crossbow = BedrockPackCompiler.dynamicStateExpression("crossbow", true);
+        assertFalse(crossbow.contains("item_remaining_use_duration"), crossbow);
+        assertTrue(crossbow.contains("!q.item_is_charged"), crossbow);
+        assertTrue(crossbow.contains("(q.main_hand_item_max_duration - q.main_hand_item_use_duration) / 25.0"), crossbow);
+        // The default-config crossbow keeps its released expression.
+        assertTrue(BedrockPackCompiler.dynamicStateExpression("crossbow", false).contains("item_remaining_use_duration"));
+    }
+
+    @Test
     void leavesBowCrossbowFlatAndSmallModelOutputUnchangedByTheTallCorrection() throws Exception {
         // Recorded with the correction switched off (master a605f27 output) plus the first person draw pose that the fixture's charged crossbow (a static bow-class item) now carries; every other file is byte-identical to that output. The small cube is held at scale 0.4.
         String digest = untouchedClassesDigest("untouched");
-        assertEquals("2a9a46fda4f349973cbf810782090ddecb0ccbdf3684f9811250f1c67d9f618d", digest); // re-recorded for W6 P4 (display tint overlay) and W6-H1 (4-part display sheets, linear pose script): only the display entity resources changed, no item, attachable or animation file; re-recorded again for the bow pull progress (elapsed ticks / 20): only the bow-class attachable expression changed; re-recorded for the 18-bit display tint property: only the display render controller Molang changed
+        assertEquals("c86611115be4becd0033f95f8033aa72246897b89b4da5dd542de3522422eeb6", digest); // re-recorded for the bow pull gate without item_remaining_use_duration (1.0.6), for W6 P4 (display tint overlay) and W6-H1 (4-part display sheets, linear pose script): only the display entity resources changed, no item, attachable or animation file; re-recorded again for the bow pull progress (elapsed ticks / 20): only the bow-class attachable expression changed; re-recorded for the 18-bit display tint property: only the display render controller Molang changed
         assertEquals(digest, untouchedClassesDigest("untouched-repeat"));
     }
 

@@ -11,6 +11,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
@@ -106,6 +107,22 @@ public final class InventoryItems implements Listener, AutoCloseable {
         if (event.getEntity() instanceof Player) record(event.getItem().getItemStack());
     }
 
+    /** Scans the player's inventory when the player leaves: items received by command are kept for the next start. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onQuit(PlayerQuitEvent event) {
+        scan(event.getPlayer());
+    }
+
+    /**
+     * Keeps the custom items in online inventories. A build reads them directly, so they are saved quietly (no new
+     * build) and the next start's build still has them before their owner joins again.
+     */
+    public void learnOnline() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            for (ItemStack stack : player.getInventory().getContents()) record(stack, false);
+        }
+    }
+
     /** Scans the player's inventory when an inventory closes. */
     @EventHandler(priority = EventPriority.MONITOR)
     public void onClose(InventoryCloseEvent event) {
@@ -113,10 +130,14 @@ public final class InventoryItems implements Listener, AutoCloseable {
     }
 
     private void scan(Player player) {
-        for (ItemStack stack : player.getInventory().getContents()) record(stack);
+        for (ItemStack stack : player.getInventory().getContents()) record(stack, true);
     }
 
-    private synchronized void record(ItemStack stack) {
+    private void record(ItemStack stack) {
+        record(stack, true);
+    }
+
+    private synchronized void record(ItemStack stack, boolean announce) {
         if (closed) return;
         String key = BukkitItemCollector.key(stack);
         if (key == null || keys.contains(key)) return;
@@ -133,7 +154,7 @@ public final class InventoryItems implements Listener, AutoCloseable {
             lines.put(key, line);
             revision++;
             save();
-            listener.accept(key);
+            if (announce) listener.accept(key);
         } catch (RuntimeException | LinkageError failure) {
             plugin.getLogger().log(Level.WARNING, "Could not learn an inventory item", failure);
         }

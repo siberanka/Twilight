@@ -1952,20 +1952,26 @@ public final class BedrockPackCompiler {
         return root;
     }
 
-    private static String dynamicStateExpression(String type, boolean expanded) {
+    static String dynamicStateExpression(String type, boolean expanded) {
         if (type.equals("trident")) return "(q.can_damage_nearby_mobs || (" + USING
                 + ") || (c.item_slot == 'main_hand' && q.main_hand_item_use_duration > 0.0)) ? 1 : 0";
         // Java bow pull is elapsed use ticks / 20; Bedrock counts down from the maximum, so the difference is elapsed ticks (K20).
+        // The gate leaves out item_remaining_use_duration: in pre_animation it reads 0 for a drawn bow on current clients,
+        // which kept every custom bow on its idle model (measured 2026-12-19).
+        // The default-config crossbow keeps its released expression.
+        boolean releasedCrossbow = type.equals("crossbow") && !expanded;
         String progress = type.equals("crossbow")
                 ? (expanded
-                    ? "math.clamp((q.main_hand_item_max_duration - q.main_hand_item_use_duration) / math.max(1.0, q.main_hand_item_max_duration), 0.0, 1.0)"
+                    // Java crossbow/pull is elapsed ticks over the charge time (25 ticks without Quick Charge); Bedrock's
+                    // maximum use duration is far longer, so dividing by it never left the first stage (measured 2026-12-19).
+                    ? "math.clamp((q.main_hand_item_max_duration - q.main_hand_item_use_duration) / 25.0, 0.0, 1.0)"
                     : "math.clamp(1.0 - q.item_remaining_use_duration(c.item_slot, 1.0), 0.0, 1.0)")
                 : "math.clamp((q.main_hand_item_max_duration - q.main_hand_item_use_duration) / 20.0, 0.0, 1.0)";
         String secondThreshold = type.equals("crossbow") ? "0.58" : "0.65";
         String finalThreshold = type.equals("crossbow") ? "1.0" : "0.9";
-        return (expanded ? "(c.item_slot == 'main_hand' && q.is_using_item && q.item_remaining_use_duration(c.item_slot) > 0.0"
-                + (type.equals("crossbow") ? " && !q.item_is_charged" : "") + ") ? ("
-                : "(q.is_using_item && q.item_remaining_use_duration(c.item_slot) > 0.0) ? (") + progress +
+        String gate = releasedCrossbow ? "(q.is_using_item && q.item_remaining_use_duration(c.item_slot) > 0.0) ? ("
+                : "(c.item_slot == 'main_hand' && q.is_using_item" + (type.equals("crossbow") ? " && !q.item_is_charged" : "") + ") ? (";
+        return gate + progress +
                 " >= " + finalThreshold + " ? 3 : (" + progress + " >= " + secondThreshold + " ? 2 : 1)) : 0";
     }
 
