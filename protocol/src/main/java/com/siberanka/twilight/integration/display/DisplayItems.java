@@ -90,10 +90,23 @@ final class DisplayItems {
         return keys;
     }
 
+    /** The dyed colour component (0xRRGGBB), or -1 when absent. */
+    static int dyedColor(ItemStack stack) {
+        if (stack == null) return -1;
+        DataComponents components = stack.getDataComponentsPatch();
+        if (components == null) return -1;
+        try {
+            Integer dyed = components.get(DataComponentTypes.DYED_COLOR);
+            return dyed == null ? -1 : dyed & 0xFFFFFF;
+        } catch (RuntimeException | LinkageError unreadable) {
+            return -1;
+        }
+    }
+
     /**
      * The dye colour Java multiplies the item with (0xRRGGBB): the {@code dyed_color} component (leather armour,
      * BetterModel and ModelEngine bone tints and damage flashes), else the first colour of the custom model data;
-     * -1 for an undyed stack.
+     * -1 for an undyed stack. Displays without an exact dyed variant draw it as an overlay.
      */
     static int tint(ItemStack stack) {
         if (stack == null) return -1;

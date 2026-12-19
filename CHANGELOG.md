@@ -4,6 +4,14 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.13 - 2026-12-19
+
+### Changed
+
+- Dyed items in Java item displays, including furniture and decorations, now match Java's multiplied colour when the definition tints a layer with `minecraft:dye` and the stack has `dyed_color`: white takes the dye colour, grey becomes darker and black stays black.
+- The server remembers up to 16 displayed dye colours per item model in `displayed-items.txt`; the next pack build adds pre-coloured models. Until then and beyond that limit, the previous half-strength overlay is used.
+- ModelEngine and BetterModel bone tints, damage flashes and custom model data colours still use the half-strength overlay because they change at run time.
+
 ## 1.0.6-pre.12 - 2026-12-19
 
 ### Added
@@ -644,6 +652,14 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.13 - 2026-12-19
+
+##### Değişenler
+
+- Mobilya ve süslemeler dahil Java eşya görüntülerindeki boyalı eşyalar, tanım bir katmanı `minecraft:dye` ile renklendirdiğinde ve eşya yığınında `dyed_color` olduğunda artık Java'nın çarpılmış rengiyle eşleşir: beyaz boya rengini alır, gri koyulaşır ve siyah siyah kalır.
+- Sunucu gösterilen boya renklerinden eşya modeli başına en fazla 16 tanesini `displayed-items.txt` içinde saklar; sonraki paket derlemesi önceden renklendirilmiş modelleri ekler. O zamana kadar ve sınırın ötesinde önceki yarım güçlü kaplama kullanılır.
+- ModelEngine ve BetterModel kemik renkleri, hasar parlamaları ve özel model verisi renkleri çalışma zamanında değiştikleri için yarım güçlü kaplamayı kullanmaya devam eder.
 
 #### 1.0.6-pre.12 - 2026-12-19
 

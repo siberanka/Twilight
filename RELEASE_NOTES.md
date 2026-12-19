@@ -1,4 +1,22 @@
-# Twilight 1.0.6-pre.12 - prerelease
+# Twilight 1.0.6-pre.13 - prerelease
+
+> Türkçe: [aşağıda](#türkçe)
+
+2026-12-19.
+
+**Dyed item displays.** When an item definition tints a layer with `minecraft:dye` and the displayed stack has `dyed_color`, dyed items in Java item displays, including furniture and decorations, now match Java's colour on Bedrock. The texture is multiplied by the dye: white becomes the dye colour, grey a darker shade and black stays black, instead of the lighter half-strength overlay.
+
+**Pack builds and limits.** The server remembers each displayed dye colour in `displayed-items.txt`, up to 16 colours per item model. The next pack build adds a pre-coloured model for each remembered colour, which Bedrock players then receive. Until that build and for colours beyond 16, the previous overlay is used. ModelEngine and BetterModel bone tints, damage flashes and custom model data colours still use the half-strength overlay because they change at run time.
+
+**Upgrade.** Nothing needs configuring; colours appear after the next pack build once the dyed items have been shown.
+
+**Tested.** On Paper 1.21.4 with Geyser 2.12.2 and a Bedrock client, red, green, blue, white and undyed cubes matched Java's multiplied colours. The Velocity and BungeeCord proxy matrix passed. 1234 backend tests (1 skipped) and 92 proxy tests passed.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.12 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -13,8 +31,6 @@
 **Upgrade.** Nothing needs configuring.
 
 **Tested.** On Paper 1.21.4 with Geyser 2.12.2, a Java test client checked every chest button, mode switches, item protection and closing the menu on permission loss; a Bedrock client checked the form, status, sources, mode switch and back. On Folia 26.3, a Bedrock client checked the form, sources and mode switch. After switching every mode back, `config.yml` was byte-for-byte the original. 1229 backend tests (1 skipped) and 92 proxy tests passed.
-
-The notes below describe previous releases.
 
 ---
 
@@ -861,6 +877,22 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.13 - ön sürüm
+
+2026-12-19.
+
+**Boyalı eşya görüntüleri.** Bir eşya tanımı bir katmanı `minecraft:dye` ile renklendirdiğinde ve gösterilen eşya yığınında `dyed_color` olduğunda, mobilya ve süslemeler dahil Java eşya görüntülerindeki boyalı eşyalar Bedrock'ta artık Java'nın rengiyle eşleşir. Doku boya rengiyle çarpılır: beyaz boya rengini alır, gri daha koyu bir tona dönüşür ve siyah siyah kalır; daha açık olan yarım güçlü kaplama kullanılmaz.
+
+**Paket derlemeleri ve sınırlar.** Sunucu gösterilen her boya rengini `displayed-items.txt` içinde, eşya modeli başına en fazla 16 renk olacak şekilde saklar. Sonraki paket derlemesi saklanan her renk için önceden renklendirilmiş bir model ekler ve Bedrock oyuncuları bunları alır. O derlemeye kadar ve 16'yı aşan renkler için önceki kaplama kullanılır. ModelEngine ve BetterModel kemik renkleri, hasar parlamaları ve özel model verisi renkleri çalışma zamanında değiştikleri için yarım güçlü kaplamayı kullanmaya devam eder.
+
+**Yükseltme.** Yapılandırılacak bir şey yoktur; boyalı eşyalar gösterildikten sonraki paket derlemesiyle renkler görünür.
+
+**Testler.** Paper 1.21.4, Geyser 2.12.2 ve bir Bedrock istemcisinde kırmızı, yeşil, mavi, beyaz ve boyasız küpler Java'nın çarpılmış renkleriyle eşleşti. Velocity ve BungeeCord proxy matrisi geçti. 1234 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.12 - ön sürüm
 
 2026-12-19.
@@ -874,8 +906,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Yükseltme.** Yapılandırılacak bir şey yoktur.
 
 **Testler.** Paper 1.21.4 ve Geyser 2.12.2 üzerinde bir Java test istemcisi sandıktaki her düğmeyi, mod geçişlerini, eşya korumasını ve izin kaybında menünün kapanmasını kontrol etti; bir Bedrock istemcisi formu, durumu, kaynakları, mod geçişini ve geri dönüşü kontrol etti. Folia 26.3 üzerinde bir Bedrock istemcisi formu, kaynakları ve mod geçişini kontrol etti. Tüm modlar geri değiştirildikten sonra `config.yml` bayt bayt ilk haliyle aynıydı. 1229 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 

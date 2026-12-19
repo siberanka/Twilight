@@ -15,13 +15,13 @@ import java.util.regex.Pattern;
  */
 public final class DisplayKeys {
     private static final String NAME = "[a-z0-9_]{1,32}=[a-z0-9_]{1,32}";
-    private static final Pattern KEY = Pattern.compile("model=[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,256}"
+    private static final Pattern KEY = Pattern.compile("model=[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,256}(\\|dye=[0-9a-f]{6})?"
             + "|[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,128}\\|(cmd=-?\\d{1,10}|str=[\\x21-\\x7b\\x7d\\x7e]{1,128})"
             + "|item=[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,128}|head=[0-9a-f]{16,64}"
             + "|block=[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,128}(\\[" + NAME + "(," + NAME + "){0,15}])?");
 
     private static final Pattern MODEL_VARIANT = Pattern.compile("[a-z0-9_.-]{1,64}:[a-z0-9_./-]{1,256}"
-            + "(\\|(cmd=-?\\d{1,10}|str=[\\x21-\\x7b\\x7d\\x7e]{1,128}))?");
+            + "(\\|(cmd=-?\\d{1,10}|str=(?![\\x21-\\x7b\\x7d\\x7e]*\\|dye=[0-9a-f]{6}$)[\\x21-\\x7b\\x7d\\x7e]{1,128}|dye=[0-9a-f]{6}))?");
 
     private DisplayKeys() {}
 
@@ -32,6 +32,22 @@ public final class DisplayKeys {
 
     public static String model(String itemModel) {
         return "model=" + itemModel;
+    }
+
+    /** A key for a particular opaque dye colour. */
+    public static String dyed(String key, int rgb) {
+        return key + "|dye=" + String.format("%06x", rgb & 0xFFFFFF);
+    }
+
+    /** The dye colour in a valid suffix, or -1 if absent. */
+    public static int dye(String key) {
+        if (key == null || !key.matches(".*\\|dye=[0-9a-f]{6}")) return -1;
+        return Integer.parseInt(key.substring(key.length() - 6), 16);
+    }
+
+    /** The key without its dye suffix, if present. */
+    public static String undyed(String key) {
+        return dye(key) < 0 ? key : key.substring(0, key.length() - 11);
     }
 
     public static String customModelData(String baseItem, float value) {

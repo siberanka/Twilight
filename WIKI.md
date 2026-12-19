@@ -613,10 +613,12 @@ well.
   tick, nearest first (`-Dtwilight.display.budget=N` changes that). Without it a Bedrock player in a scene
   with 100 animated models could be kicked by ViaVersion's packet limiter ("You are sending too many
   packets!"). Models whose bones Geyser would not show anyway (entity mode, `models.render`) cost nothing.
-- **Tint.** The dye colour of the displayed item (`dyed_color`, or the first colour of its custom model
-  data) is drawn over the model at half strength: ModelEngine and BetterModel bone tints, damage flashes
-  and BetterModel 3.3 per-stack dye. Java multiplies the texture by the colour, Bedrock can only mix a
-  colour in, so the same colour reads brighter on Bedrock; white means no tint.
+- **Tint.** When an item definition tints a layer with `minecraft:dye` and the displayed stack has
+  `dyed_color`, Bedrock matches Java's texture multiplied by the dye: white takes the dye colour, grey
+  becomes darker and black stays black. The server remembers up to 16 displayed colours per item model
+  in `displayed-items.txt`; the next pack build adds pre-coloured models. Until then and beyond 16 colours,
+  the previous half-strength overlay is used. ModelEngine and BetterModel bone tints, damage flashes and
+  custom model data colours still use that overlay because they change at run time.
 - **On a proxy network.** Twilight on each backend learns from twilight-proxy that it shows item
   displays (a signed message whenever the server announces its pack or a player arrives) and builds the
   models then; it remembers that in `proxy-features.properties`. An older twilight-proxy does not say
@@ -2072,10 +2074,12 @@ hareket eder. Eklentilerin yalnızca paket olarak gönderdiği görüntüler de 
   (hareket kesintisiz kalsın diye ara değerleme aralığa uzatılır) ve tik başına en fazla 300 güncelleme çıkar,
   en yakın önce (`-Dtwilight.display.budget=N` bunu değiştirir). Bu olmadan 100 animasyonlu modelli bir sahnedeki
   Bedrock oyuncusu ViaVersion'ın paket sınırlayıcısından atılabilirdi ("You are sending too many packets!").
-- **Renk.** Gösterilen eşyanın boya rengi (`dyed_color`, yoksa özel model verisinin ilk rengi) modelin üzerine yarım
-  güçte çizilir: ModelEngine ve BetterModel kemik renkleri, hasar parlaması ve BetterModel 3.3'ün eşya başına boyası.
-  Java dokuyu renkle çarpar, Bedrock yalnızca renk karıştırabilir; aynı renk Bedrock'ta daha açık görünür; beyaz renk
-  yok demektir.
+- **Renk.** Bir eşya tanımı bir katmanı `minecraft:dye` ile renklendirdiğinde ve gösterilen eşya yığınında
+  `dyed_color` olduğunda, Bedrock Java'nın boya rengiyle çarpılmış dokusuyla eşleşir: beyaz boya rengini alır,
+  gri koyulaşır ve siyah siyah kalır. Sunucu gösterilen renklerden eşya modeli başına en fazla 16 tanesini
+  `displayed-items.txt` içinde saklar; sonraki paket derlemesi önceden renklendirilmiş modelleri ekler. O zamana
+  kadar ve 16 rengi aşınca önceki yarım güçlü kaplama kullanılır. ModelEngine ve BetterModel kemik renkleri, hasar
+  parlamaları ve özel model verisi renkleri çalışma zamanında değiştikleri için aynı kaplamayı kullanmaya devam eder.
 - **Proxy'li bir ağda.** Her arka uçtaki Twilight, twilight-proxy'den eşya görüntülerini gösterdiğini öğrenir
   (sunucu paketini duyurduğunda veya bir oyuncu geldiğinde imzalı bir mesajla) ve modelleri o zaman derler;
   bunu `proxy-features.properties` içinde hatırlar. Daha eski bir twilight-proxy bunu söylemez; arka uç

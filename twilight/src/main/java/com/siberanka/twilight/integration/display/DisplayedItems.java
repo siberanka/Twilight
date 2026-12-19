@@ -26,6 +26,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
@@ -53,6 +54,7 @@ public final class DisplayedItems implements Listener, AutoCloseable {
     private final Plugin plugin;
     private final Path file;
     private final Set<String> keys = ConcurrentHashMap.newKeySet();
+    private final Map<String, Integer> dyeCounts = new java.util.HashMap<>();
     private final AtomicBoolean saving = new AtomicBoolean();
     private final AtomicBoolean full = new AtomicBoolean();
     private volatile Consumer<List<String>> onNew = added -> { };
@@ -236,7 +238,16 @@ public final class DisplayedItems implements Listener, AutoCloseable {
         ItemMeta meta = stack.getItemMeta();
         String base = stack.getType().getKey().toString().toLowerCase(Locale.ROOT);
         try {
-            if (meta.hasItemModel() && meta.getItemModel() != null) result.add("model=" + meta.getItemModel());
+            if (meta.hasItemModel() && meta.getItemModel() != null) {
+                String model = "model=" + meta.getItemModel();
+                result.add(model);
+                try {
+                    var dyed = stack.getData(io.papermc.paper.datacomponent.DataComponentTypes.DYED_COLOR);
+                    if (dyed != null) result.add(DisplayKeys.dyed(model, dyed.color().asRGB()));
+                } catch (LinkageError | RuntimeException older) {
+                    // Older servers do not expose the dyed colour component.
+                }
+            }
         } catch (LinkageError | RuntimeException older) {
             // Before 1.21.4 there is no item model component.
         }
@@ -260,11 +271,12 @@ public final class DisplayedItems implements Listener, AutoCloseable {
         record(valid);
     }
 
-    private void record(List<String> found) {
+    private synchronized void record(List<String> found) {
         if (found.isEmpty()) return;
         List<String> added = new ArrayList<>();
         for (String key : found) {
             if (keys.contains(key)) continue;
+            if (!acceptDye(key, dyeCounts)) continue;
             if (keys.size() >= MAX_KEYS) {
                 if (full.compareAndSet(false, true)) {
                     plugin.getLogger().warning("More than " + MAX_KEYS + " distinct items in item displays; further ones"
@@ -272,7 +284,10 @@ public final class DisplayedItems implements Listener, AutoCloseable {
                 }
                 break;
             }
-            if (keys.add(key)) added.add(key);
+            if (keys.add(key)) {
+                countDye(key, dyeCounts);
+                added.add(key);
+            }
         }
         if (added.isEmpty()) return;
         save();
@@ -284,11 +299,22 @@ public final class DisplayedItems implements Listener, AutoCloseable {
         try {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 String key = line.strip();
-                if (DisplayKeys.valid(key) && keys.size() < MAX_KEYS) keys.add(key);
+                if (DisplayKeys.valid(key) && keys.size() < MAX_KEYS && keys.add(key)) countDye(key, dyeCounts);
             }
         } catch (IOException | RuntimeException unreadable) {
             plugin.getLogger().warning("Could not read " + file.getFileName() + "; displays are learned again.");
         }
+    }
+
+    /** Whether another dyed key fits the per-model limit. */
+    static boolean acceptDye(String key, Map<String, Integer> counts) {
+        return !key.startsWith("model=") || DisplayKeys.dye(key) < 0
+                || counts.getOrDefault(DisplayKeys.undyed(key), 0) < 16;
+    }
+
+    /** Counts a newly accepted dyed model key. */
+    static void countDye(String key, Map<String, Integer> counts) {
+        if (key.startsWith("model=") && DisplayKeys.dye(key) >= 0) counts.merge(DisplayKeys.undyed(key), 1, Integer::sum);
     }
 
     /** Writes the keys off the server thread; at most one write runs, and a later change writes again. */

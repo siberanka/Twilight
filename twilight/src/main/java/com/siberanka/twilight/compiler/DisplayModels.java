@@ -74,19 +74,24 @@ final class DisplayModels {
     int addObservedModels(Set<String> observedKeys, Set<String> claimedModels,
                           DisplayEntityResources displays, List<String> notices) {
         int count = 0, attempted = 0;
+        Map<String, Integer> dyedCounts = new LinkedHashMap<>();
         for (String key : new java.util.TreeSet<>(observedKeys)) {
             if (!key.startsWith("model=")) continue;
-            String id = key.substring(6);
+            int rgb = DisplayKeys.dye(key);
+            String id = DisplayKeys.undyed(key).substring(6);
             if (id.startsWith("minecraft:") || claimedModels.contains(id)
                     || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) continue;
+            if (rgb >= 0 && dyedCounts.getOrDefault(id, 0) >= 16) continue;
             if (++attempted > 512) {
                 notices.add("Observed display model limit reached (512 models)");
                 break;
             }
+            if (rgb >= 0) dyedCounts.merge(id, 1, Integer::sum);
             try {
-                if (addItem(id, displays, notices, DisplayEntityResources.Section.MODEL)) count++;
+                if (rgb >= 0 ? addDyedItem(id, rgb, displays, notices)
+                        : addItem(id, displays, notices, DisplayEntityResources.Section.MODEL)) count++;
             } catch (IOException | RuntimeException failure) {
-                notices.add("observed display model " + id + ": " + failure.getMessage());
+                notices.add("observed " + (rgb >= 0 ? "dyed " : "") + "display model " + id + ": " + failure.getMessage());
             }
         }
         return count;
@@ -99,18 +104,32 @@ final class DisplayModels {
 
     private boolean addItem(String id, DisplayEntityResources displays, List<String> notices,
                             DisplayEntityResources.Section section) throws IOException {
+        return addItem(id, displays, notices, section, -1);
+    }
+
+    private boolean addDyedItem(String id, int rgb, DisplayEntityResources displays, List<String> notices)
+            throws IOException {
+        return addItem(id, displays, notices, DisplayEntityResources.Section.MODEL, rgb);
+    }
+
+    private boolean addItem(String id, DisplayEntityResources displays, List<String> notices,
+                            DisplayEntityResources.Section section, int rgb) throws IOException {
         Optional<JsonObject> definition = definition("items", id);
         ResolvedJavaModel model;
         Map<Integer, Integer> tints = new LinkedHashMap<>();
+        Set<Integer> dyeIndexes = new java.util.HashSet<>();
         if (definition.isPresent()) {
             List<String> models = new ArrayList<>();
-            if (!defaultModels(definition.get().getAsJsonObject("model"), JavaModelResolver.namespace(id), models, tints, 0)
+            if (!defaultModels(definition.get().getAsJsonObject("model"), JavaModelResolver.namespace(id), models, tints, dyeIndexes, 0)
                     || models.isEmpty()) {
                 notices.add("display item " + id + ": Java draws it with a special renderer; it shows nothing on Bedrock");
                 return false;
             }
+            if (rgb >= 0 && dyeIndexes.isEmpty()) return false;
+            for (int index : dyeIndexes) if (rgb >= 0) tints.put(index, 0xFF000000 | rgb);
             model = resolver.resolveAll(models, true);
         } else {
+            if (rgb >= 0) return false;
             model = resolver.resolve(JavaModelResolver.namespace(id) + ":item/" + id.substring(id.indexOf(':') + 1), true);
         }
         boolean flat = !model.isThreeDimensional();
@@ -123,7 +142,9 @@ final class DisplayModels {
         } else {
             model = tinted(model, tints);
         }
-        add(displays, "vanilla_" + safe(id), model, flat, section, id);
+        String hex = rgb < 0 ? "" : String.format("%06x", rgb & 0xFFFFFF);
+        add(displays, "vanilla_" + safe(id) + (rgb < 0 ? "" : "_dye_" + hex), model, flat, section,
+                rgb < 0 ? id : DisplayKeys.dyed(id, rgb));
         return true;
     }
 
@@ -133,33 +154,44 @@ final class DisplayModels {
      */
     private boolean defaultModels(JsonObject node, String namespace, List<String> models, Map<Integer, Integer> tints, int depth)
             throws IOException {
+        return defaultModels(node, namespace, models, tints, new java.util.HashSet<>(), depth);
+    }
+
+    private boolean defaultModels(JsonObject node, String namespace, List<String> models, Map<Integer, Integer> tints,
+                                  Set<Integer> dyeIndexes, int depth) throws IOException {
         if (node == null || depth > 64) return false;
         String type = JavaModelResolver.qualified(node.has("type") ? node.get("type").getAsString() : "model", "minecraft");
         switch (type) {
             case "minecraft:model" -> {
                 if (!node.has("model")) return false;
                 models.add(JavaModelResolver.itemModel(node.get("model").getAsString(), namespace, resources));
-                if (node.has("tints") && tints.isEmpty()) {
+                if (node.has("tints")) {
                     JsonArray list = node.getAsJsonArray("tints");
-                    for (int i = 0; i < list.size(); i++) tints.put(i, itemTint(list.get(i).getAsJsonObject()));
+                    boolean collectDefaults = tints.isEmpty();
+                    for (int i = 0; i < list.size(); i++) {
+                        JsonObject tint = list.get(i).getAsJsonObject();
+                        if (collectDefaults) tints.put(i, itemTint(tint));
+                        String tintType = JavaModelResolver.qualified(tint.has("type") ? tint.get("type").getAsString() : "", "minecraft");
+                        if (tintType.equals("minecraft:dye")) dyeIndexes.add(i);
+                    }
                 }
                 return true;
             }
             case "minecraft:condition" -> {
-                return defaultModels(object(node, "on_false"), namespace, models, tints, depth + 1);
+                return defaultModels(object(node, "on_false"), namespace, models, tints, dyeIndexes, depth + 1);
             }
             case "minecraft:select", "minecraft:range_dispatch" -> {
                 JsonObject fallback = object(node, "fallback");
-                if (fallback != null) return defaultModels(fallback, namespace, models, tints, depth + 1);
+                if (fallback != null) return defaultModels(fallback, namespace, models, tints, dyeIndexes, depth + 1);
                 String list = type.equals("minecraft:select") ? "cases" : "entries";
                 if (!node.has(list) || node.getAsJsonArray(list).isEmpty()) return false;
                 return defaultModels(object(node.getAsJsonArray(list).get(0).getAsJsonObject(), "model"), namespace, models,
-                        tints, depth + 1);
+                        tints, dyeIndexes, depth + 1);
             }
             case "minecraft:composite" -> {
                 boolean any = false;
                 if (node.has("models")) for (JsonElement child : node.getAsJsonArray("models")) {
-                    any |= defaultModels(child.getAsJsonObject(), namespace, models, tints, depth + 1);
+                    any |= defaultModels(child.getAsJsonObject(), namespace, models, tints, dyeIndexes, depth + 1);
                 }
                 return any;
             }
