@@ -277,7 +277,7 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 | `java-tab-names` | `false` | Show Java tab list names in Bedrock's player list; requires `java-text-layout` and a restart |
 | `java-chat-sprites` | `false` | Show Java chat block and item sprites inline; requires `java-text-layout` and a restart on Paper with Geyser-Spigot |
 | `java-glyph-tint` | `true` | Darkened image copies for container titles without a colour, as Java draws them |
-| `java-text-layers` | `true` | Text and images drawn back over earlier ones get one label per layer (chest titles, action bar, boss bars) |
+| `java-text-layers` | `true` | Text and images drawn back over earlier ones get one label per layer (up to four) in chest titles, the action bar, titles, subtitles and boss bars. Bedrock's title box stays for ordinary titles and is omitted for layered ones because Java draws no box. |
 | `nametag-background` | `auto` | Bedrock's name tag box: `auto` (hidden when CustomNameplates' name tags are on), `hidden`, `bedrock` |
 | `java-translations` | `true` | Use the resource packs' translations for Bedrock players |
 | `pocket-container-layout` | `java` | Chest screens on Bedrock's pocket UI profile (the default on phones and tablets). `java`: the same Java layout as on desktop, so menu art fits its slots; `bedrock`: Bedrock's two-column pocket screens, where the title sits in a header bar and menu art ends up behind the slots. Needs `java-container-layout` and a rebuild |
@@ -1069,6 +1069,7 @@ Tested at the same time on Paper 26.3 with Geyser 2.12.2: CustomNameplates, TAB,
 AuraSkills, Magic and BetterHud, with their default configurations and with edited ones (longer text, another
 background, another boss bar colour, Magic's GUI moved to the boss bar), through `/nameplates reload`,
 `/tab reload`, `/skills reload` and server restarts. Notes for these plugins:
+- CustomFishing 2.3.29 with its resource pack and EcoItems 2026.50 free edition with eco 2026.50 were tested on Paper 26.3, Geyser 2.12.2 and a Bedrock client: CustomFishing's minigame title and subtitle bars were at Java's positions; competition messages, items and the market menu were checked. EcoItems showed item names; its free edition has no custom textures to convert. Emoji missing from Bedrock's font, such as the fishing rod in CustomFishing's competition messages, show as a missing-character box.
 - Magic sends its wand GUI only to players it knows have its pack. When `server.properties` or another plugin sends
   the pack, set `assume_resource_pack_downloaded: true` in Magic's `config.yml`.
 - After `/magic load`, boss bars that are added later do not show for Bedrock players, also without Twilight
@@ -1733,7 +1734,7 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 | `java-tab-names` | `false` | Java sekme listesi adlarını Bedrock oyuncu listesinde gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
 | `java-chat-sprites` | `false` | Java sohbetindeki blok ve eşya sprite'larını satır içinde gösterir; Geyser-Spigot'lu Paper'da `java-text-layout` ve yeniden başlatma gerektirir |
 | `java-glyph-tint` | `true` | Renksiz konteyner başlıkları için Java'nın çizdiği gibi koyulaştırılmış görsel kopyaları |
-| `java-text-layers` | `true` | Öncekilerin üzerine geri çizilen yazı ve görseller katman başına bir etiket alır (sandık başlıkları, aksiyon çubuğu, boss çubukları) |
+| `java-text-layers` | `true` | Öncekilerin üzerine geri çizilen yazı ve görseller sandık başlıklarında, aksiyon çubuğunda, başlıklarda, alt başlıklarda ve boss çubuklarında katman başına bir etiket alır (en fazla dört). Bedrock'un başlık kutusu normal başlıklarda kalır, Java kutu çizmediği için katmanlılarda çıkarılır. |
 | `nametag-background` | `auto` | Bedrock'un ad etiketi kutusu: `auto` (CustomNameplates'in ad etiketleri açıkken gizli), `hidden`, `bedrock` |
 | `java-translations` | `true` | Bedrock oyuncuları için kaynak paketlerinin çevirilerini kullanır |
 | `pocket-container-layout` | `java` | Bedrock'un pocket arayüz profilindeki (telefon ve tabletlerde varsayılan) sandık ekranları. `java`: masaüstündekiyle aynı Java yerleşimi, menü görselleri yuvalarına oturur; `bedrock`: Bedrock'un iki sütunlu pocket ekranları, başlık bir başlık çubuğunda durur ve menü görselleri yuvaların arkasında kalır. `java-container-layout` ve yeniden derleme gerektirir |
@@ -2522,6 +2523,7 @@ Paper 26.3 ve Geyser 2.12.2 üzerinde aynı anda test edildi: CustomNameplates,
 TAB, AuraSkills, Magic ve BetterHud; varsayılan ve düzenlenmiş yapılandırmalarla (daha uzun yazı, başka arka plan,
 başka boss çubuğu rengi, Magic arayüzünün boss çubuğuna taşınması), `/nameplates reload`, `/tab reload`,
 `/skills reload` ve sunucu yeniden başlatmalarıyla. Bu eklentiler için notlar:
+- CustomFishing 2.3.29 kaynak paketiyle ve EcoItems 2026.50 ücretsiz sürümü eco 2026.50 ile Paper 26.3, Geyser 2.12.2 ve bir Bedrock istemcisinde test edildi: CustomFishing mini oyun başlık ve alt başlık çubukları Java'daki konumlarındaydı; yarışma mesajları, eşyalar ve pazar menüsü kontrol edildi. EcoItems eşya adlarını gösterdi; ücretsiz sürümünde dönüştürülecek özel doku yoktur. Bedrock fontunda bulunmayan emojiler, örneğin CustomFishing yarışma mesajlarındaki olta, eksik karakter kutusu olarak görünür.
 - Magic asa arayüzünü yalnızca paketine sahip olduğunu bildiği oyunculara gönderir. Paketi `server.properties` ya da
   başka bir eklenti gönderiyorsa Magic'in `config.yml` dosyasında `assume_resource_pack_downloaded: true` ayarlayın.
 - `/magic load` sonrasında eklenen boss çubukları Bedrock oyuncularına görünmez; bu Twilight olmadan da olur (Magic

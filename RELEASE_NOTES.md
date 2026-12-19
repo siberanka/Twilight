@@ -1,4 +1,22 @@
-# Twilight 1.0.6-pre.10 - prerelease
+# Twilight 1.0.6-pre.11 - prerelease
+
+> Türkçe: [aşağıda](#türkçe)
+
+2026-12-19.
+
+**Layered titles and subtitles.** With `ui.java-text-surfaces` and `ui.java-text-layers` (both default), images and text drawn over each other use one label per layer, up to four, as the action bar already did. This includes CustomFishing's minigame bar, target area and pointer. Ordinary titles and subtitles look as before; Bedrock's title box remains for ordinary titles and is omitted for layered ones because Java draws no box.
+
+**Known limits.** Emoji drawn by Java's font but missing from Bedrock's font, such as the fishing rod in CustomFishing competition messages, show as a missing-character box.
+
+**Upgrade.** Nothing needs configuring; the next pack build applies the change.
+
+**Tested.** On Paper 26.3 with Geyser 2.12.2 and a Bedrock client, CustomFishing 2.3.29 with its resource pack showed its minigame subtitle bar, composed as CustomFishing composes it and sent as a title, with the target area and pointer where Java's font widths place them; competition messages, items and the market menu were checked. EcoItems 2026.50 free edition with eco 2026.50 showed item names; the free edition has no custom textures to convert. CustomNameplates, TAB, AuraSkills, Magic and BetterHud together looked as in 1.0.6-pre.10. 1217 backend tests (1 skipped) and 92 proxy tests passed.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.10 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -11,8 +29,6 @@
 **Upgrade.** Set `disable-to-bedrock-player: false` in BetterHud's `config.yml`, then rebuild the Twilight pack with BetterHud's pack among the sources.
 
 **Tested.** On Paper 26.3 with Geyser 2.12.2 and a Bedrock client, using an edited BetterHud configuration that sends its HUD to Bedrock, the compass and health, armour, food and air bars sat at Java's positions when idle, after damage, with a Magic wand and with other boss bars added. CustomNameplates, TAB, AuraSkills, Magic and BetterHud (default, Java only) together looked as in 1.0.6-pre.9; with BetterHud's Bedrock HUD on, all of these plugins were shown as well. 1215 backend tests (1 skipped) and 92 proxy tests passed.
-
-The notes below describe previous releases.
 
 ---
 
@@ -827,6 +843,22 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.11 - ön sürüm
+
+2026-12-19.
+
+**Katmanlı başlıklar ve alt başlıklar.** `ui.java-text-surfaces` ve `ui.java-text-layers` ile (ikisi de varsayılan), üst üste çizilen görseller ve yazılar, eylem çubuğunda zaten olduğu gibi, katman başına bir etiket kullanır; en fazla dört katman vardır. Buna CustomFishing mini oyunundaki çubuk, hedef alanı ve gösterge dahildir. Normal başlık ve alt başlıklar eskisi gibi görünür; Bedrock'un başlık kutusu normal başlıklarda korunur, Java kutu çizmediği için katmanlılarda çıkarılır.
+
+**Bilinen sınırlar.** Java fontunun çizdiği fakat Bedrock fontunda bulunmayan emojiler, örneğin CustomFishing yarışma mesajlarındaki olta, eksik karakter kutusu olarak görünür.
+
+**Yükseltme.** Yapılandırılacak bir şey yoktur; değişiklik sonraki paket derlemesinde uygulanır.
+
+**Testler.** Paper 26.3, Geyser 2.12.2 ve bir Bedrock istemcisinde kaynak paketiyle CustomFishing 2.3.29, CustomFishing'in oluşturduğu biçimde kurulup başlık olarak gönderilen mini oyun alt başlık çubuğunu, hedef alanı ve gösterge Java'nın font genişliklerinin yerleştirdiği yerde olacak şekilde gösterdi; yarışma mesajları, eşyalar ve pazar menüsü kontrol edildi. EcoItems 2026.50 ücretsiz sürümü eco 2026.50 ile eşya adlarını gösterdi; ücretsiz sürümde dönüştürülecek özel doku yoktur. CustomNameplates, TAB, AuraSkills, Magic ve BetterHud birlikte 1.0.6-pre.10'daki gibi göründü. 1217 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.10 - ön sürüm
 
 2026-12-19.
@@ -838,8 +870,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Yükseltme.** BetterHud'ın `config.yml` dosyasında `disable-to-bedrock-player: false` ayarlayın, ardından kaynaklar arasında BetterHud paketiyle Twilight paketini yeniden derleyin.
 
 **Testler.** Paper 26.3, Geyser 2.12.2 ve bir Bedrock istemcisiyle, HUD'unu Bedrock'a gönderen düzenlenmiş BetterHud yapılandırmasında pusula ve can, zırh, yemek ve hava çubukları boşta, hasar sonrasında, Magic asasıyla ve başka boss çubukları eklendiğinde Java'daki konumlarında durdu. CustomNameplates, TAB, AuraSkills, Magic ve BetterHud (varsayılan, yalnızca Java) birlikte 1.0.6-pre.9'daki gibi göründü; BetterHud'ın Bedrock HUD'u açıkken de bu eklentilerin hepsi gösterildi. 1215 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 

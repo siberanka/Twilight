@@ -874,6 +874,8 @@ public final class BedrockPackCompiler {
             if (config.javaTextSurfaces()) {
                 layerSurfaces.add(TextLayoutTable.ACTIONBAR_LAYERS);
                 layerSurfaces.add(TextLayoutTable.BOSS_LAYERS);
+                layerSurfaces.add(TextLayoutTable.TITLE_LAYERS);
+                layerSurfaces.add(TextLayoutTable.SUBTITLE_LAYERS);
             }
         }
         // Boss bars: colours Java draws transparent are hidden, colours with redrawn sprites keep them.

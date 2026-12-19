@@ -260,6 +260,10 @@ public final class TextLayoutTable {
     public static final String CHEST_LAYERS = "chest";
     /** The action bar of the generated HUD. */
     public static final String ACTIONBAR_LAYERS = "actionbar";
+    /** Layered title surface. */
+    public static final String TITLE_LAYERS = "title";
+    /** Layered subtitle surface. */
+    public static final String SUBTITLE_LAYERS = "subtitle";
     /** Boss bar names of the generated HUD. */
     public static final String BOSS_LAYERS = "boss";
     /** Version of the layered UI contract; 2 adds {@link LayerEncoding#LAYERED} boss names. */

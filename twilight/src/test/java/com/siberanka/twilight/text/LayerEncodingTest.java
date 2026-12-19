@@ -14,6 +14,15 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class LayerEncodingTest {
     @Test
+    void titleSurfaceSettings() {
+        assertEquals(4, LayerEncoding.layers("title"));
+        assertEquals(768, LayerEncoding.BLOCK_BYTES.get("subtitle").intValue());
+        TextLayoutTable table = new TextLayoutTable(java.util.Map.of(), 0, 0);
+        assertFalse(table.layers("title"));
+        assertTrue(table.withLayers(java.util.Set.of("title")).layers("title"));
+    }
+
+    @Test
     void paddedBlocksTurnSpacesIntoSpacersToReachWholeCodes() {
         String top = "one two three";
         // The prefix is 3 bytes and the top layer is 13; these sizes leave 7 and 8 bytes.

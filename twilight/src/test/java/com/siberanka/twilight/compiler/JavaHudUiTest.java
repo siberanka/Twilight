@@ -13,6 +13,54 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class JavaHudUiTest {
     @Test
+    void titleFramesLayerLabelsAndPreserveProperties() {
+        JsonArray changes = JavaHudUi.hudScreen().getAsJsonObject("hud_title_text").getAsJsonArray("modifications");
+        assertEquals(3, changes.size());
+        assertEquals("remove", changes.get(0).getAsJsonObject().get("operation").getAsString());
+        assertEquals("title_frame", changes.get(0).getAsJsonObject().get("control_name").getAsString());
+        assertEquals("remove", changes.get(1).getAsJsonObject().get("operation").getAsString());
+        assertEquals("subtitle_frame", changes.get(1).getAsJsonObject().get("control_name").getAsString());
+        JsonObject insert = changes.get(2).getAsJsonObject();
+        assertEquals("insert_back", insert.get("operation").getAsString());
+        JsonArray frames = insert.getAsJsonArray("value");
+        assertEquals(2, frames.size());
+        JsonArray title = checkTitleFrame(frames.get(0).getAsJsonObject(), "title");
+        JsonArray subtitle = checkTitleFrame(frames.get(1).getAsJsonObject(), "subtitle");
+        JsonObject top = title.get(1).getAsJsonObject().getAsJsonObject("title");
+        assertEquals("extra_large", top.get("font_size").getAsString());
+        assertEquals(0, top.getAsJsonArray("offset").get(0).getAsInt());
+        assertEquals(6 + JavaHudUi.TITLE_LIFT, top.getAsJsonArray("offset").get(1).getAsDouble());
+        assertEquals(31, top.get("layer").getAsInt());
+        assertEquals("('%.768s' * #hud_title_text_string)", top.getAsJsonArray("bindings").get(1)
+                .getAsJsonObject().get("source_property_name").getAsString());
+        assertEquals("(('%.768s' * #hud_title_text_string) = #hud_title_text_string)",
+                title.get(0).getAsJsonObject().getAsJsonObject("title_background").getAsJsonArray("bindings")
+                        .get(1).getAsJsonObject().get("source_property_name").getAsString());
+        JsonObject sub = subtitle.get(1).getAsJsonObject().getAsJsonObject("subtitle");
+        assertEquals("large", sub.get("font_size").getAsString());
+        assertEquals(1, sub.getAsJsonArray("offset").get(0).getAsInt());
+        assertEquals(19 + JavaHudUi.SUBTITLE_LIFT, sub.getAsJsonArray("offset").get(1).getAsDouble());
+    }
+
+    private static JsonArray checkTitleFrame(JsonObject wrapper, String name) {
+        JsonObject frame = wrapper.getAsJsonObject("twilight_" + name + "_frame");
+        assertEquals("panel", frame.get("type").getAsString());
+        JsonArray controls = frame.getAsJsonArray("controls");
+        assertEquals(3, controls.size());
+        // Box and top label are the only siblings, as in Bedrock's frame; lower layers sit in a zero-size panel.
+        assertTrue(controls.get(0).getAsJsonObject().has(name + "_background"));
+        assertTrue(controls.get(1).getAsJsonObject().has(name));
+        JsonObject lower = controls.get(2).getAsJsonObject().getAsJsonObject("twilight_" + name + "_layers");
+        assertEquals(-1, lower.get("layer").getAsInt());
+        JsonArray layers = lower.getAsJsonArray("controls");
+        assertEquals(3, layers.size());
+        for (int index = 0; index < 3; index++) {
+            assertTrue(layers.get(index).getAsJsonObject().has("twilight_" + name + "_text_layer_" + (3 - index)));
+        }
+        return controls;
+    }
+
+    @Test
     void emptyAnchorsPreserveOutput() {
         assertEquals(JavaHudUi.hudScreen(Set.of(), Set.of()).toString(),
                 JavaHudUi.hudScreen(Set.of(), Set.of(), Map.of()).toString());

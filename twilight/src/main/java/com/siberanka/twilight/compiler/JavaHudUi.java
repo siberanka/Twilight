@@ -44,6 +44,24 @@ final class JavaHudUi {
         JsonObject root = new JsonObject();
         root.addProperty("namespace", "hud");
 
+        JsonArray titleModifications = new JsonArray();
+        for (String frame : new String[]{"title_frame", "subtitle_frame"}) {
+            JsonObject remove = new JsonObject();
+            remove.addProperty("array_name", "controls");
+            remove.addProperty("operation", "remove");
+            remove.addProperty("control_name", frame);
+            titleModifications.add(remove);
+        }
+        JsonArray titleFrames = new JsonArray();
+        titleFrames.add(titleFrame("title", titleBackground(false), titleLabel(false),
+                "#hud_title_text_string", TextLayoutTable.TITLE_LAYERS));
+        titleFrames.add(titleFrame("subtitle", titleBackground(true), titleLabel(true),
+                "#hud_subtitle_text_string", TextLayoutTable.SUBTITLE_LAYERS));
+        titleModifications.addAll(LayerLabels.insertBack(titleFrames));
+        JsonObject titleText = new JsonObject();
+        titleText.add("modifications", titleModifications);
+        root.add("hud_title_text", titleText);
+
         JsonObject actionbarLabel = new JsonObject();
         actionbarLabel.addProperty("type", "label");
         actionbarLabel.addProperty("anchor_from", "center");
@@ -375,6 +393,120 @@ final class JavaHudUi {
         JsonArray array = new JsonArray();
         for (int value : values) array.add(value);
         return array;
+    }
+
+    private static JsonObject titleFrame(String name, JsonObject background, JsonObject label, String property,
+                                         String surface) {
+        JsonObject binding = new JsonObject();
+        binding.addProperty("binding_name", property);
+        binding.addProperty("binding_type", "global");
+        LayerLabels.Source source = LayerLabels.Source.binding(binding, property);
+        int block = LayerEncoding.BLOCK_BYTES.get(surface);
+        background.add("bindings", visibility(binding, "(('%." + block + "s' * " + property + ") = " + property + ")"));
+        JsonArray controls = new JsonArray();
+        JsonObject backgroundControl = new JsonObject();
+        backgroundControl.add(name + "_background", background);
+        JsonObject template = label.deepCopy();
+        template.remove("text");
+        template.remove("bindings");
+        template.addProperty("shadow", false);
+        // As in Bedrock's frame the box and the top label are the only siblings ("%sm" sizes the box from the
+        // label); the lower layers sit in a zero-size panel at the same anchor, drawn one layer below.
+        controls.add(backgroundControl);
+        JsonObject top = label.deepCopy();
+        LayerLabels.showBlock(top, source, 0, block);
+        JsonObject topControl = new JsonObject();
+        topControl.add(name, top);
+        controls.add(topControl);
+        JsonObject lower = new JsonObject();
+        lower.addProperty("type", "panel");
+        lower.add("size", array(0, 0));
+        lower.addProperty("anchor_from", "top_middle");
+        lower.addProperty("anchor_to", "top_middle");
+        lower.addProperty("layer", -1);
+        lower.add("controls", LayerLabels.layerLabels("twilight_" + name + "_text", template, source, block, block,
+                LayerEncoding.layers(surface)));
+        JsonObject lowerControl = new JsonObject();
+        lowerControl.add("twilight_" + name + "_layers", lower);
+        controls.add(lowerControl);
+        JsonObject frame = new JsonObject();
+        frame.addProperty("type", "panel");
+        JsonArray size = new JsonArray();
+        size.add("100%");
+        size.add("100%cm");
+        frame.add("size", size);
+        frame.add("controls", controls);
+        JsonObject result = new JsonObject();
+        result.add("twilight_" + name + "_frame", frame);
+        return result;
+    }
+
+    /**
+     * Units the layer line padding lifts one title / subtitle line: the 4.5-unit lift of a normal label scaled
+     * with the font (extra_large is 4 times, large 2 times the line height; measured 19 December 2026).
+     */
+    static final double TITLE_LIFT = LayerLabels.FIRST_LINE_LIFT * 4;
+    static final double SUBTITLE_LIFT = LayerLabels.FIRST_LINE_LIFT * 2;
+
+    private static JsonObject titleBackground(boolean subtitle) {
+        JsonObject background = new JsonObject();
+        background.addProperty("type", "image");
+        JsonArray size = new JsonArray();
+        size.add(subtitle ? "100%sm + 20px" : "100%sm + 30px");
+        // Layer labels pull their lines together (line_padding), so the box cannot take its height from the
+        // label: these are Bedrock's own heights for one line (label plus padding, measured 19 December 2026).
+        size.add(subtitle ? "25px" : "45.5px");
+        background.add("size", size);
+        background.addProperty("texture", "textures/ui/hud_tip_text_background");
+        if (subtitle) {
+            background.add("offset", array(0, 16));
+            background.addProperty("alpha", "$subtitle_bg");
+            JsonArray variables = new JsonArray();
+            variables.add(titleVariable("$subtitle_initially_visible", "$subtitle_bg", "@hud.anim_title_background_alpha_in"));
+            variables.add(titleVariable("(not $subtitle_initially_visible)", "$subtitle_bg", "@hud.anim_subtitle_background_alpha_in"));
+            background.add("variables", variables);
+        } else {
+            background.addProperty("alpha", "@hud.anim_title_background_alpha_in");
+        }
+        return background;
+    }
+
+    private static JsonObject titleLabel(boolean subtitle) {
+        JsonObject label = new JsonObject();
+        label.addProperty("type", "label");
+        label.addProperty("anchor_from", "top_middle");
+        label.addProperty("anchor_to", "top_middle");
+        label.addProperty("color", "$title_command_text_color");
+        label.addProperty("enable_profanity_filter", true);
+        label.addProperty("layer", 31);
+        label.addProperty("localize", false);
+        label.addProperty("font_size", subtitle ? "large" : "extra_large");
+        label.addProperty("text_alignment", "center");
+        // Bedrock's offsets plus the lift the layer line padding takes away (measured 19 December 2026).
+        JsonArray offset = new JsonArray();
+        offset.add(subtitle ? 1 : 0);
+        offset.add(subtitle ? 19 + SUBTITLE_LIFT : 6 + TITLE_LIFT);
+        label.add("offset", offset);
+        label.addProperty("shadow", "$show_shadow");
+        JsonArray variables = new JsonArray();
+        variables.add(titleVariable("(not $title_shadow)", "$show_shadow", false));
+        variables.add(titleVariable("$title_shadow", "$show_shadow", true));
+        if (subtitle) {
+            label.addProperty("alpha", "$anim_type");
+            variables.add(titleVariable("$subtitle_initially_visible", "$anim_type", 1.0));
+            variables.add(titleVariable("(not $subtitle_initially_visible)", "$anim_type", "@hud.anim_subtitle_text_alpha_in"));
+        }
+        label.add("variables", variables);
+        return label;
+    }
+
+    private static JsonObject titleVariable(String requirement, String name, Object value) {
+        JsonObject variable = new JsonObject();
+        variable.addProperty("requires", requirement);
+        if (value instanceof Boolean flag) variable.addProperty(name, flag);
+        else if (value instanceof Number number) variable.addProperty(name, number);
+        else variable.addProperty(name, (String) value);
+        return variable;
     }
 
     private static JsonArray relabel(String name, String prefix, JsonObject vanilla, LayerLabels.Source source,

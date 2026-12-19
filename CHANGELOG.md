@@ -4,6 +4,17 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.11 - 2026-12-19
+
+### Added
+
+- With `ui.java-text-surfaces` and `ui.java-text-layers` (both default), layered titles and subtitles use up to four labels. Ordinary titles keep Bedrock's box; layered ones omit it because Java draws no box. Ordinary titles and subtitles look as before. The next pack build applies this.
+- Tested CustomFishing 2.3.29 with its resource pack and EcoItems 2026.50 free edition with eco 2026.50 on Paper 26.3, Geyser 2.12.2 and a Bedrock client: CustomFishing's minigame title and subtitle bars were at Java's positions, and competition messages, items and market menu were checked; EcoItems showed item names and has no custom textures to convert in its free edition.
+
+### Known limits
+
+- Emoji drawn by Java's font but missing from Bedrock's font, such as CustomFishing's fishing rod emoji, show as a missing-character box.
+
 ## 1.0.6-pre.10 - 2026-12-19
 
 ### Added
@@ -623,6 +634,17 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.11 - 2026-12-19
+
+##### Eklenenler
+
+- `ui.java-text-surfaces` ve `ui.java-text-layers` ile (ikisi de varsayılan) katmanlı başlık ve alt başlıklar en fazla dört etiket kullanır. Normal başlıklar Bedrock kutusunu korur; Java kutu çizmediği için katmanlılarda kutu çıkarılır. Normal başlık ve alt başlıklar eskisi gibi görünür. Değişiklik sonraki paket derlemesinde uygulanır.
+- CustomFishing 2.3.29 kaynak paketiyle ve EcoItems 2026.50 ücretsiz sürümü eco 2026.50 ile Paper 26.3, Geyser 2.12.2 ve bir Bedrock istemcisinde test edildi: CustomFishing mini oyun başlık ve alt başlık çubukları Java'daki konumlarındaydı; yarışma mesajları, eşyalar ve pazar menüsü kontrol edildi. EcoItems eşya adlarını gösterdi ve ücretsiz sürümünde dönüştürülecek özel doku yoktur.
+
+##### Bilinen sınırlar
+
+- Java fontunun çizdiği fakat Bedrock fontunda bulunmayan emojiler, örneğin CustomFishing'in olta emojisi, eksik karakter kutusu olarak görünür.
 
 #### 1.0.6-pre.10 - 2026-12-19
 

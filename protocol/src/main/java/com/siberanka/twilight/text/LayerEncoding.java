@@ -30,7 +30,8 @@ public final class LayerEncoding {
     /** Number of labels generated for each surface. A plugin line that embeds another plugin's overlapping glyph line
      * (CustomNameplates around Magic's wand GUI) needs 8 labels. */
     public static final Map<String, Integer> LAYERS = Map.of(
-            TextLayoutTable.CHEST_LAYERS, 4, TextLayoutTable.ACTIONBAR_LAYERS, 8, TextLayoutTable.BOSS_LAYERS, 4);
+            TextLayoutTable.CHEST_LAYERS, 4, TextLayoutTable.ACTIONBAR_LAYERS, 8, TextLayoutTable.BOSS_LAYERS, 4,
+            TextLayoutTable.TITLE_LAYERS, 4, TextLayoutTable.SUBTITLE_LAYERS, 4);
 
     /** Number of labels generated for a surface, defaulting to four. */
     public static int layers(String surface) {
@@ -38,13 +39,15 @@ public final class LayerEncoding {
     }
     /** Block size of each surface in UTF-8 bytes. */
     public static final Map<String, Integer> BLOCK_BYTES = Map.of(
-            TextLayoutTable.CHEST_LAYERS, 768, TextLayoutTable.ACTIONBAR_LAYERS, 768, TextLayoutTable.BOSS_LAYERS, 96);
+            TextLayoutTable.CHEST_LAYERS, 768, TextLayoutTable.ACTIONBAR_LAYERS, 768, TextLayoutTable.BOSS_LAYERS, 96,
+            TextLayoutTable.TITLE_LAYERS, 768, TextLayoutTable.SUBTITLE_LAYERS, 768);
     /**
      * Size of block 0 per surface (the top layer, with the zero-width markers). Boss bars get a larger first
      * block: text drawn over backgrounds (CustomNameplates) is the widest layer, the backgrounds below are short.
      */
     public static final Map<String, Integer> FIRST_BLOCK_BYTES = Map.of(
-            TextLayoutTable.CHEST_LAYERS, 768, TextLayoutTable.ACTIONBAR_LAYERS, 768, TextLayoutTable.BOSS_LAYERS, 120);
+            TextLayoutTable.CHEST_LAYERS, 768, TextLayoutTable.ACTIONBAR_LAYERS, 768, TextLayoutTable.BOSS_LAYERS, 120,
+            TextLayoutTable.TITLE_LAYERS, 768, TextLayoutTable.SUBTITLE_LAYERS, 768);
     /** Bedrock shows at most this many characters of a boss bar name (measured: 256, then an ellipsis). */
     public static final int BOSS_CHARACTERS = 256;
     /** Boss bar block sizes in preference order; each access returns a separate array. */
