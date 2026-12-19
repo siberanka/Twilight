@@ -4,6 +4,12 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.15 - 2026-12-19
+
+### Fixed
+
+- With `geyser.learn-inventory-items`, a learned item whose components change while its model stays the same (for example an elytra given new wings) is updated at the next pack build. Before, the first saved form came back after a restart, and a custom elytra could lose its wings on Bedrock.
+
 ## 1.0.6-pre.14 - 2026-12-19
 
 ### Fixed
@@ -661,6 +667,12 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.15 - 2026-12-19
+
+##### Düzeltilenler
+
+- `geyser.learn-inventory-items` açıkken modeli aynı kalıp bileşenleri değişen öğrenilmiş bir eşya (örneğin yeni kanatlar verilen bir elytra) sonraki paket derlemesinde güncellenir. Önceden ilk kaydedilen biçim yeniden başlatmadan sonra geri geliyordu ve özel bir elytra Bedrock'ta kanatlarını kaybedebiliyordu.
 
 #### 1.0.6-pre.14 - 2026-12-19
 

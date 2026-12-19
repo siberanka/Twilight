@@ -140,7 +140,13 @@ public final class InventoryItems implements Listener, AutoCloseable {
     private synchronized void record(ItemStack stack, boolean announce) {
         if (closed) return;
         String key = BukkitItemCollector.key(stack);
-        if (key == null || keys.contains(key)) return;
+        if (key == null) return;
+        if (lines.containsKey(key)) {
+            // Only the build-time pass refreshes: durability and lore change often, and every close would rewrite the file.
+            if (!announce) refresh(key, stack);
+            return;
+        }
+        if (keys.contains(key)) return;
         if (keys.full()) {
             if (!fullWarning) plugin.getLogger().warning("Inventory item learning is full; further items are ignored.");
             fullWarning = true;
@@ -157,6 +163,24 @@ public final class InventoryItems implements Listener, AutoCloseable {
             if (announce) listener.accept(key);
         } catch (RuntimeException | LinkageError failure) {
             plugin.getLogger().log(Level.WARNING, "Could not learn an inventory item", failure);
+        }
+    }
+
+    /**
+     * Keeps a learned item current: the key holds only the base item and model, so a changed component (an elytra's
+     * wings, a new name) would otherwise stay at its first saved form and come back after a restart.
+     */
+    private void refresh(String key, ItemStack stack) {
+        try {
+            ItemStack copy = stack.asOne();
+            String line = Base64.getEncoder().encodeToString(copy.serializeAsBytes());
+            if (line.equals(lines.get(key))) return;
+            stacks.put(key, copy);
+            lines.put(key, line);
+            revision++;
+            save();
+        } catch (RuntimeException | LinkageError failure) {
+            plugin.getLogger().log(Level.WARNING, "Could not update a learned inventory item", failure);
         }
     }
 

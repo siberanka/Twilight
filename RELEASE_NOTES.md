@@ -1,7 +1,18 @@
-# Twilight 1.0.6-pre.14 - prerelease
+# Twilight 1.0.6-pre.15 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
+2026-12-19.
+
+**Learned items stay current.** With `geyser.learn-inventory-items`, a learned item whose components change while its model stays the same, for example an elytra given new wings, is updated at the next pack build. Before, the first saved form came back after a restart, and a custom elytra could lose its wings on Bedrock.
+
+**Tested.** On Paper 1.21.4 with Geyser and a Bedrock client, a custom elytra kept its wings after a restart with `elytra-override`, standing and gliding; with `elytra-per-player` the wearer saw the custom wings and a vanilla elytra stayed vanilla. Bow and crossbow pull models, the operator menu, HUD plugins, CustomFishing and dyed item displays were checked again, and unusual situations (missing or CRLF config, damaged learned-item file, reload or stop during a build, `geyser reload`, 20 players joining during a build, rollback) passed. 1235 backend tests (1 skipped) and 92 proxy tests passed.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.14 - prerelease
 2026-12-19.
 
 **Bow and crossbow pull models.** With `generation.held-weapons`, custom bows now switch their pull models on Bedrock at Java's draw times (0.65 and 0.9 seconds). Custom crossbows show their three charging models at Java's times (0.725 and 1.25 seconds without Quick Charge). On current Bedrock clients the bow stayed on its idle model while drawing, and the crossbow stayed on its first charging model until loaded. Bows in older packs that list pull models with `pulling` and `pull` predicates get the bow fix in the default configuration as well.
@@ -11,8 +22,6 @@
 **Upgrade.** Rebuild the pack and restart the server so Geyser loads the new bow and crossbow files.
 
 **Tested.** On Paper 1.21.4 with Geyser and a Bedrock client, measured from the moment of the click: the bow showed its first pull model at 0.2 and 0.44 seconds, the second at 0.68 and the third from 0.92 seconds. The crossbow showed its first charging model up to 0.59 seconds, the second at 0.87 and 1.16, the third at 1.44 and its loaded model afterwards. Custom tridents, shields and swords, the offhand item during a bow draw in third person, furniture and elytra were checked in the default configuration and with every generation option on. Learned items stayed in the build after a restart. 1235 backend tests (1 skipped) and 92 proxy tests passed.
-
-The notes below describe previous releases.
 
 ---
 
@@ -890,6 +899,18 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.15 - ön sürüm
+
+2026-12-19.
+
+**Öğrenilen eşyalar güncel kalır.** `geyser.learn-inventory-items` açıkken modeli aynı kalıp bileşenleri değişen öğrenilmiş bir eşya, örneğin yeni kanatlar verilen bir elytra, sonraki paket derlemesinde güncellenir. Önceden ilk kaydedilen biçim yeniden başlatmadan sonra geri geliyordu ve özel bir elytra Bedrock'ta kanatlarını kaybedebiliyordu.
+
+**Testler.** Paper 1.21.4, Geyser ve bir Bedrock istemcisinde özel bir elytra `elytra-override` ile yeniden başlatmadan sonra dururken ve süzülürken kanatlarını korudu; `elytra-per-player` ile giyen oyuncu özel kanatları gördü ve vanilla bir elytra vanilla kaldı. Yay ve arbalet çekme modelleri, operatör menüsü, HUD eklentileri, CustomFishing ve boyalı eşya görüntüleri yeniden denetlendi; olağandışı durumlar (eksik veya CRLF yapılandırma, bozuk öğrenilmiş eşya dosyası, derleme sırasında yeniden yükleme veya durdurma, `geyser reload`, derleme sırasında katılan 20 oyuncu, geri alma) geçti. 1235 arka uç testi (1 atlandı) ve 92 proxy testi geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.14 - ön sürüm
 
 2026-12-19.
@@ -901,8 +922,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Yükseltme.** Geyser'in yeni yay ve arbalet dosyalarını yüklemesi için paketi yeniden derleyin ve sunucuyu yeniden başlatın.
 
 **Testler.** Paper 1.21.4, Geyser ve bir Bedrock istemcisinde tıklama anından ölçüldü: yay ilk çekme modelini 0,2 ve 0,44 saniyede, ikincisini 0,68'de, üçüncüsünü 0,92 saniyeden itibaren gösterdi. Arbalet ilk doldurma modelini 0,59 saniyeye kadar, ikincisini 0,87 ve 1,16'da, üçüncüsünü 1,44'te ve ardından dolu modelini gösterdi. Özel üç dişli mızraklar, kalkanlar ve kılıçlar, üçüncü şahısta yay çekilirken ikinci eldeki eşya, mobilya ve elytra hem varsayılan yapılandırmada hem tüm üretim seçenekleri açıkken denetlendi. Öğrenilen eşyalar yeniden başlatmadan sonra derlemede kaldı. 1235 arka uç testi (1 atlandı) ve 92 proxy testi geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 
