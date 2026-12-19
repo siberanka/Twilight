@@ -1,7 +1,18 @@
-# Twilight 1.0.6-pre.17 - prerelease
+# Twilight 1.0.6-pre.18 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
+2026-12-19.
+
+**Fixed.** A server stopped within seconds of starting no longer logs a warning with a stack trace from the background scan of plugin configurations for player heads; the scan now ends quietly when Twilight is disabled.
+
+**Tested.** With `ui.java-item-text`, a named item with a pack icon kept its icon in the Bedrock hotbar, and moving it in the creative inventory left the server's item unchanged (the icon character is still in its name). On Geyser 2.12.2, with `generation.held-weapons` on and off, a custom trident with Riptide III launched the Bedrock player in rain in every attempt, about as far as the vanilla trident; a custom trident without Riptide was thrown. The wiki no longer says that the client does not charge custom tridents. The proxy matrix, Stage C restarts and reloads, HUD, CustomFishing and dye checks passed again on 1.0.6-pre.17.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.17 - prerelease
 2026-12-19.
 
 **Player heads in chat.** With `ui.java-chat-sprites` on, Java 26.1+ player head objects (`"object":"player"`) are now drawn inline as 8x8 faces at Java size, with the hat layer when the object asks for it, instead of text such as `[Notch head]`. The skin comes from the object's own textures, from players who joined the server, from the Mojang profile service by name or UUID (when `generation.download-vanilla-assets` is on, cached in `plugins/Twilight/cache/chat-head-profiles.txt`) or else from Java's default skin for that player, as Java picks it. Heads work with Geyser on the backend and on twilight-proxy.
@@ -9,8 +20,6 @@
 **Fixed.** Servers whose packs have no custom fonts now learn chat sprites and heads. Before, nothing was learned until a pack with a text layout existed, so the opt-in sprites of 1.0.6-pre.7 never appeared on such servers. Player skins are cleaned up as Java does: a legacy 64x32 skin's hat layer that has no see-through pixel is ignored, so heads such as Notch's no longer show a black square, in chat or on head models. Skins cached by earlier versions are reused without downloading them again.
 
 **Tested.** On Paper 26.3 with Geyser and no custom fonts, a Bedrock client first saw head names; the server learned the heads, built the pack and after rejoining drew Notch's and jeb_'s faces from Mojang, the client's own Floodgate skin and Java's default skin for an unknown offline name. On Velocity with Geyser on the proxy and Paper 1.21.11 behind it, a head and a block sprite were learned from the proxy and drawn after the rejoin.
-
-The notes below describe previous releases.
 
 ---
 
@@ -925,6 +934,18 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.18 - ön sürüm
+
+2026-12-19.
+
+**Düzeltildi.** Başladıktan birkaç saniye sonra durdurulan bir sunucu, eklenti yapılandırmalarındaki oyuncu kafalarının arka plan taramasından kaynaklanan yığın izli bir uyarı artık yazmaz; tarama Twilight devre dışı kaldığında sessizce biter.
+
+**Testler.** `ui.java-item-text` açıkken paket simgeli adlandırılmış bir eşya Bedrock hızlı erişim çubuğunda simgesini korudu ve yaratıcı mod envanterinde taşındığında sunucudaki eşya değişmedi (simge karakteri adında duruyor). Geyser 2.12.2 üzerinde, `generation.held-weapons` açıkken de kapalıyken de Riptide III büyülü özel mızrak her denemede Bedrock oyuncusunu yağmurda vanilla mızrağa yakın bir mesafeye fırlattı; Riptide'sız özel mızrak fırlatıldı. Wiki artık istemcinin özel mızrakları doldurmadığını söylemiyor. Proxy matrisi, Aşama C yeniden başlatma ve yeniden yükleme testleri, HUD, CustomFishing ve boya kontrolleri 1.0.6-pre.17 üzerinde yeniden geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.17 - ön sürüm
 
 2026-12-19.
@@ -934,8 +955,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Düzeltildi.** Paketinde özel font olmayan sunucular artık sohbet sprite'larını ve kafaları öğrenir. Önceden yazı yerleşimli bir paket oluşana kadar hiçbir şey öğrenilmiyordu; bu yüzden 1.0.6-pre.7'nin isteğe bağlı sprite'ları böyle sunucularda hiç görünmüyordu. Oyuncu skin'leri Java'daki gibi temizlenir: eski 64x32 bir skin'in hiç saydam pikseli olmayan şapka katmanı yok sayılır; böylece Notch'unki gibi kafalar sohbette ve kafa modellerinde artık siyah kare göstermez. Önceki sürümlerin önbelleğe aldığı skin'ler yeniden indirilmeden kullanılır.
 
 **Testler.** Geyser'li ve özel fontu olmayan Paper 26.3'te bir Bedrock istemcisi önce kafa adlarını gördü; sunucu kafaları öğrenip paketi derledi ve yeniden girişten sonra Mojang'dan gelen Notch ve jeb_ yüzlerini, istemcinin kendi Floodgate skin'ini ve bilinmeyen bir çevrimdışı ad için Java'nın varsayılan skin'ini çizdi. Proxy'de Geyser bulunan Velocity ile arkasındaki Paper 1.21.11'de bir kafa ve bir blok sprite'ı proxy'den öğrenildi ve yeniden girişten sonra çizildi.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 

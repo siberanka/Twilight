@@ -303,7 +303,7 @@ On Paper with Geyser-Spigot, opt in with `ui.java-item-text: true` and `ui.java-
 
 Twilight changes only text Geyser sends to Bedrock, never server items. An unchanged anvil name stays as it is; an edited name reaches the server as plain letters as it does with the setting off. Bedrock's anvil field shows colour codes during editing. Translation keys stay as Geyser shows them; on failure items appear exactly as Geyser shows them without Twilight.
 
-The setting is opt-in because it is new. Survival inventory, hotbar, tooltips and unchanged and edited anvil names were tested live on Geyser 2.12.2; Geyser symbols were checked in 2.11.3 and 2.12.2 builds. Creative inventories have not yet been tested live. When off, Bedrock players see exactly what earlier releases showed.
+The setting is opt-in because it is new. Survival and creative inventories, hotbar, tooltips and unchanged and edited anvil names were tested live on Geyser 2.12.2; moving a named item in the creative inventory keeps the server's item unchanged. Geyser symbols were checked in 2.11.3 and 2.12.2 builds. When off, Bedrock players see exactly what earlier releases showed.
 
 #### Tab list names
 
@@ -1085,7 +1085,7 @@ and after) for a support report; remove it afterwards.
 
 ### Custom tridents
 
-On the Geyser-Spigot backend and twilight-proxy, when the Java server starts a Riptide spin for a Bedrock player holding a Geyser custom trident, Twilight sends a launch of 0.75 x (1 + level) blocks per tick along the look direction. Vanilla `minecraft:trident` is untouched because the client launches it. With Twilight's item mappings on Geyser 2.12.2 the Bedrock client does not charge a custom trident, so the spin never starts; the bridge applies where the client can use it, observed in rain on Geyser 2.12.1. Making custom tridents usable on Bedrock is planned separately. No setting or rebuild is needed.
+On the Geyser-Spigot backend and twilight-proxy, when the Java server starts a Riptide spin for a Bedrock player holding a Geyser custom trident, Twilight sends a launch of 0.75 x (1 + level) blocks per tick along the look direction. Vanilla `minecraft:trident` is untouched because the client launches it. On Geyser 2.12.2, with `generation.held-weapons` on and off, a Bedrock player charged a custom trident with Riptide III in rain and was launched about as far as with the vanilla trident; custom tridents without Riptide are thrown as on Java. No setting or rebuild is needed.
 
 ## Pack hosting
 
@@ -1763,7 +1763,7 @@ Geyser-Spigot'lu Paper'da `ui.java-item-text: true` ayarlayıp `ui.java-text-lay
 
 Twilight sunucudaki eşyaları hiç değiştirmez, yalnızca Geyser'in Bedrock'a gönderdiği yazıyı değiştirir. Örste değiştirilmemiş ad olduğu gibi kalır; düzenlenen ad, ayar kapalıyken olduğu gibi sunucuya düz harfler olarak ulaşır. Bedrock'un örs alanı düzenleme sırasında renk kodlarını gösterir. Çeviri anahtarları Geyser'in gösterdiği gibi kalır; hata durumunda eşyalar Geyser'in Twilight olmadan gösterdiğiyle tam olarak aynı görünür.
 
-Ayar yeni olduğu için isteğe bağlıdır. Survival envanteri, hızlı erişim çubuğu, ipuçları ve örste değiştirilmemiş ve düzenlenmiş adlar Geyser 2.12.2 üzerinde canlı test edildi; Geyser sembolleri 2.11.3 ve 2.12.2 derlemelerinde kontrol edildi. Yaratıcı mod envanterleri henüz canlı test edilmedi. Ayar kapalıyken Bedrock oyuncuları önceki sürümlerde gördüklerinin tam olarak aynısını görür.
+Ayar yeni olduğu için isteğe bağlıdır. Survival ve yaratıcı mod envanterleri, hızlı erişim çubuğu, ipuçları ve örste değiştirilmemiş ve düzenlenmiş adlar Geyser 2.12.2 üzerinde canlı test edildi; yaratıcı mod envanterinde adlandırılmış bir eşyayı taşımak sunucudaki eşyayı değiştirmez. Geyser sembolleri 2.11.3 ve 2.12.2 derlemelerinde kontrol edildi. Ayar kapalıyken Bedrock oyuncuları önceki sürümlerde gördüklerinin tam olarak aynısını görür.
 
 ###### Sekme listesi adları
 
@@ -2542,7 +2542,7 @@ paketlerini (önce ve sonra) kaydeder; sonra kaldırın.
 
 ##### Özel üç dişli mızraklar
 
-Geyser-Spigot arka ucunda ve twilight-proxy'de Java sunucusu Geyser özel mızrağı tutan bir Bedrock oyuncusu için Riptide dönüşünü başlattığında Twilight bakış yönünde tick başına 0,75 x (1 + seviye) blokluk fırlatma gönderir. Vanilla `minecraft:trident` istemcinin kendisi tarafından fırlatıldığı için değiştirilmez. Twilight eşlemeleriyle Geyser 2.12.2 üzerinde Bedrock istemcisi özel mızrağı doldurmaz, dolayısıyla dönüş hiç başlamaz; köprü istemcinin mızrağı kullanabildiği yerlerde geçerlidir, Geyser 2.12.1 üzerinde yağmurda gözlenmiştir. Özel mızrakları Bedrock'ta kullanılabilir yapmak ayrıca planlanıyor. Ayar veya yeniden derleme gerekmez.
+Geyser-Spigot arka ucunda ve twilight-proxy'de Java sunucusu Geyser özel mızrağı tutan bir Bedrock oyuncusu için Riptide dönüşünü başlattığında Twilight bakış yönünde tick başına 0,75 x (1 + seviye) blokluk fırlatma gönderir. Vanilla `minecraft:trident` istemcinin kendisi tarafından fırlatıldığı için değiştirilmez. Geyser 2.12.2 üzerinde, `generation.held-weapons` açıkken de kapalıyken de bir Bedrock oyuncusu yağmurda Riptide III büyülü özel mızrağı doldurdu ve vanilla mızraktakine yakın bir mesafeye fırlatıldı; Riptide'sız özel mızraklar Java'daki gibi fırlatılır. Ayar veya yeniden derleme gerekmez.
 
 #### Paket sunucusu
 

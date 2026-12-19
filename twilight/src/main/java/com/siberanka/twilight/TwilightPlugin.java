@@ -459,15 +459,18 @@ public final class TwilightPlugin extends JavaPlugin {
             });
             var tracked = playerHeads;
             scheduler.delayed(() -> CompletableFuture.runAsync(() -> {
+                if (!isEnabled()) return;
                 try {
                     var found = com.siberanka.twilight.integration.heads.HeadSources.scan(getDataFolder().toPath().getParent(),
                             this::headDatabase);
+                    if (!isEnabled()) return;
                     tracked.report(com.siberanka.twilight.integration.heads.HeadSources.heads(found));
                     getLogger().info("Player heads in plugin configurations: " + found.skins().size() + " skin(s), "
                             + found.names().size() + " player name(s), " + found.headDatabase().size()
                             + " HeadDatabase id(s) in " + found.files() + " file(s).");
-                } catch (java.io.IOException | RuntimeException failure) {
-                    getLogger().log(Level.WARNING, "Could not read the plugins' configurations for player heads", failure);
+                } catch (java.io.IOException | RuntimeException | LinkageError failure) {
+                    // A server that stops during the scan closes the plugin's class loader: nothing is left to report.
+                    if (isEnabled()) getLogger().log(Level.WARNING, "Could not read the plugins' configurations for player heads", failure);
                 }
             }, worker), 200L);
         } catch (RuntimeException | LinkageError failure) {

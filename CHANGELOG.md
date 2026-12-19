@@ -4,6 +4,17 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.18 - 2026-12-19
+
+### Fixed
+
+- A server stopped within seconds of starting no longer logs a warning with a stack trace from the scan of plugin configurations for player heads.
+
+### Documentation
+
+- `ui.java-item-text` was tested live in creative inventories: moving a named item keeps the server's item unchanged.
+- Custom tridents with Riptide were tested live on Geyser 2.12.2 and launch Bedrock players in rain; the earlier note that the client does not charge them no longer applies.
+
 ## 1.0.6-pre.17 - 2026-12-19
 
 ### Added
@@ -689,6 +700,17 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.18 - 2026-12-19
+
+##### Düzeltilenler
+
+- Başladıktan birkaç saniye sonra durdurulan bir sunucu, eklenti yapılandırmalarındaki oyuncu kafalarının taranmasından kaynaklanan yığın izli bir uyarı artık yazmaz.
+
+##### Belgeler
+
+- `ui.java-item-text` yaratıcı mod envanterlerinde canlı test edildi: adlandırılmış bir eşyayı taşımak sunucudaki eşyayı değiştirmez.
+- Riptide büyülü özel mızraklar Geyser 2.12.2 üzerinde canlı test edildi ve yağmurda Bedrock oyuncularını fırlatır; istemcinin onları doldurmadığını söyleyen önceki not artık geçerli değildir.
 
 #### 1.0.6-pre.17 - 2026-12-19
 
