@@ -4,6 +4,16 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.10 - 2026-12-19
+
+### Added
+
+- When BetterHud sends its HUD to Bedrock, Twilight shows it at Java's positions after a pack rebuild with BetterHud's pack. BetterHud's default leaves this unchanged.
+
+### Known limits
+
+- Bedrock's eight boss bars are shared with other plugins; HUD layers that do not fit are omitted. Where BetterHud's HUD overlaps another plugin's line on Java (its compass over CustomNameplates' info line), it overlaps the same way on Bedrock.
+
 ## 1.0.6-pre.9 - 2026-12-18
 
 ### Added
@@ -613,6 +623,16 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.10 - 2026-12-19
+
+##### Eklenenler
+
+- BetterHud HUD'unu Bedrock'a gönderdiğinde Twilight, BetterHud paketiyle yeniden derlemeden sonra onu Java'daki konumlarda gösterir. BetterHud'ın varsayılanı bu durumu değiştirmez.
+
+##### Bilinen sınırlar
+
+- Bedrock'un sekiz boss çubuğu diğer eklentilerle paylaşılır; sığmayan HUD katmanları gösterilmez. BetterHud'ın HUD'u Java'da başka bir eklentinin satırıyla çakıştığında (pusulası CustomNameplates'in bilgi satırının üstünde), Bedrock'ta da aynı şekilde çakışır.
 
 #### 1.0.6-pre.9 - 2026-12-18
 

@@ -84,9 +84,24 @@ final class AdventureTextLayout {
     static Object layout(TextLayoutTable table, Object component, TextLayout.Mode mode,
                          Function<String, String> translations, boolean title, TextLayout.Align align)
             throws ReflectiveOperationException {
+        return layout(table, component, mode, translations, title, align, TextLayout.NO_ANCHOR_FILTER);
+    }
+
+    /** @param anchor the HUD anchor whose glyphs are drawn (see {@link TextLayout#layout(TextLayoutTable, List, TextLayout.Mode, TextLayout.Align, int)}) */
+    static Object layout(TextLayoutTable table, Object component, TextLayout.Mode mode,
+                         Function<String, String> translations, boolean title, TextLayout.Align align, int anchor)
+            throws ReflectiveOperationException {
+        return layout(table, component, mode, translations, title, align, anchor == TextLayout.NO_ANCHOR_FILTER ? null
+                : (TextLayout.GlyphFilter) (index, font, codePoint) -> table.hudAnchor(font, codePoint) == anchor);
+    }
+
+    /** @param filter the visible glyphs that are drawn, null for all (see {@link TextLayout.GlyphFilter}) */
+    static Object layout(TextLayoutTable table, Object component, TextLayout.Mode mode,
+                         Function<String, String> translations, boolean title, TextLayout.Align align,
+                         TextLayout.GlyphFilter filter) throws ReflectiveOperationException {
         Adventure adventure = Adventure.of(component);
         List<TextLayout.Segment> segments = segments(adventure, component, translations, title, table);
-        TextLayout.Result result = TextLayout.layout(table, segments, mode, align);
+        TextLayout.Result result = TextLayout.layout(table, segments, mode, align, filter);
         boolean origin = mode == TextLayout.Mode.CONTAINER && table.containerOrigin() > 0;
         // Plain centred text stays as it is (today's behaviour); plain aligned text needs its padding.
         boolean aligned = align == TextLayout.Align.LEFT || align == TextLayout.Align.RIGHT;
@@ -201,6 +216,46 @@ final class AdventureTextLayout {
     /** The title's text runs with their fonts (no translations), for analysis. */
     static List<TextLayout.Segment> titleSegments(Object component) throws ReflectiveOperationException {
         return segments(Adventure.of(component), component, null, true, null);
+    }
+
+    /** The segments {@link #layout(TextLayoutTable, Object, TextLayout.Mode, Function, boolean, TextLayout.Align, TextLayout.GlyphFilter)} lays out. */
+    static List<TextLayout.Segment> layoutSegments(TextLayoutTable table, Object component, Function<String, String> translations,
+                                                   boolean title) throws ReflectiveOperationException {
+        return segments(Adventure.of(component), component, translations, title, table);
+    }
+
+    /**
+     * The component with the visible glyphs {@code hidden} names replaced by moves of their Java advance (see
+     * {@link com.siberanka.twilight.text.OffsetTags}), so a later layout keeps everything else where Java draws it.
+     */
+    static Object withoutGlyphs(TextLayoutTable table, Object component, Function<String, String> translations,
+                                java.util.function.BiPredicate<String, Integer> hidden) throws ReflectiveOperationException {
+        Adventure adventure = Adventure.of(component);
+        List<TextLayout.Segment> segments = segments(adventure, component, translations, false, table);
+        List<String> texts = new ArrayList<>(segments.size());
+        boolean changed = false;
+        for (TextLayout.Segment segment : segments) {
+            String text = segment.text();
+            if (text == null) { texts.add(""); continue; }
+            StringBuilder out = new StringBuilder(text.length());
+            int[] codePoints = text.codePoints().toArray();
+            for (int index = 0; index < codePoints.length; index++) {
+                int codePoint = codePoints[index];
+                if (codePoint == '\u00a7' && index + 1 < codePoints.length) {
+                    out.appendCodePoint(codePoint).appendCodePoint(codePoints[++index]);
+                    continue;
+                }
+                TextLayoutTable.Entry entry = table.lookup(segment.font(), codePoint);
+                if (entry != null && entry.visible() && hidden.test(segment.font(), codePoint)) {
+                    out.appendCodePoint(com.siberanka.twilight.text.OffsetTags.codePoint(Math.round(entry.advance())));
+                    changed = true;
+                } else {
+                    out.appendCodePoint(codePoint);
+                }
+            }
+            texts.add(out.toString());
+        }
+        return changed ? rebuild(adventure, component, texts, new int[]{0}, translations, table) : component;
     }
 
     /** {@code text} followed by the component (an unstyled parent, so the component keeps its style). */

@@ -64,6 +64,12 @@ public final class OffsetTags {
         return codePoint >= BASE - MAX_MOVE && codePoint <= BASE + MAX_MOVE;
     }
 
+    /** The code point standing for a move of {@code move} Java GUI units (within the layout only). */
+    public static int codePoint(int move) {
+        if (Math.abs(move) > MAX_MOVE) throw new IllegalArgumentException("move wider than " + MAX_MOVE + " units");
+        return BASE + move;
+    }
+
     /** The move, in Java GUI units, a code point of {@link #isMove} stands for. */
     public static int move(int codePoint) {
         return codePoint - BASE;

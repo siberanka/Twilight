@@ -258,6 +258,8 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
      */
     private final Map<GeyserSession, Map<java.util.UUID, BossBarState>> bossBars =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private final Map<GeyserSession, HudAnchorBars> hudAnchorBars =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
     /** Packets a rewrite asks to translate after the current one (same thread). */
     private final ThreadLocal<List<Packet>> followUps = ThreadLocal.withInitial(ArrayList::new);
 
@@ -270,6 +272,18 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
 
     private ClientboundBossEventPacket bossBar(GeyserSession session, ClientboundBossEventPacket packet,
                                                TextLayoutTable table) throws ReflectiveOperationException {
+        HudAnchorBars anchors = hudAnchorBars.get(session);
+        try {
+            if (anchors != null && anchors.synthetic(packet.getUuid())) return packet;
+            if (packet.getAction() == org.geysermc.mcprotocollib.protocol.data.game.BossBarAction.REMOVE && anchors != null) {
+                followUps.get().addAll(anchors.remove(packet.getUuid()));
+            }
+            if (packet.getAction() == org.geysermc.mcprotocollib.protocol.data.game.BossBarAction.ADD && anchors != null) {
+                followUps.get().addAll(anchors.moveBehind(packet.getUuid(), packet));
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            logOnce(HudAnchorBars.class, failure);
+        }
         Map<java.util.UUID, BossBarState> bars = bossBars.computeIfAbsent(session, ignored -> new ConcurrentHashMap<>());
         if (packet.getAction() == org.geysermc.mcprotocollib.protocol.data.game.BossBarAction.REMOVE) {
             bars.remove(packet.getUuid());
@@ -294,6 +308,33 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
         }
         state.title = title;
         state.marker = lead;
+        if (!table.hudScreen().isEmpty()) {
+            try {
+                HudAnchorBars current = hudAnchorBars.computeIfAbsent(session, ignored -> new HudAnchorBars());
+                String locale = session.locale() == null ? "en_us" : session.locale();
+                HudAnchorBars.Split split = current.title(packet, title, table, translations(session), component -> {
+                    try {
+                        return GeyserMessages.convert(component, locale, true).length();
+                    } catch (ReflectiveOperationException failure) {
+                        throw new IllegalStateException(failure);
+                    }
+                }, bars.size() - 1);
+                Object rest = split.rest();
+                followUps.get().addAll(split.packets());
+                // A name showing an anchor's layer already starts with the anchor marker (a hidden bar's own).
+                if (split.anchored()) return TextSurfaces.with(packet, "Title", rest);
+                if (rest != null) {
+                    if (HudAnchorBars.blank(table, rest)) {
+                        // Geyser drops trailing formatting codes: a name left without text would lose its marker.
+                        return TextSurfaces.with(packet, "Title", lead.isEmpty() ? rest : AdventureTextLayout.prepend(rest, lead + " "));
+                    }
+                    // The rest (another plugin's lines merged into the HUD line) takes the usual layered layout.
+                    packet = TextSurfaces.with(packet, "Title", split.javaRest());
+                }
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                logOnce(HudAnchorBars.class, failure);
+            }
+        }
         // Layered names start with their own marker: the HUD shows other names whole, however long.
         java.util.function.Function<List<Object>, Object> encode = layers(session, table, TextLayoutTable.BOSS_LAYERS,
                 lead);

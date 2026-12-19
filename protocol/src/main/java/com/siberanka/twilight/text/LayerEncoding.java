@@ -65,6 +65,27 @@ public final class LayerEncoding {
     });
     /** Zero-width start of a boss bar name whose bar Java draws transparent (the HUD then hides Bedrock's bar). */
     public static final String HIDDEN_BAR = "\u00a7o\u00a7r";
+    /** Marker identifying a fixed HUD position. */
+    public static final String HUD_ANCHOR = "\u00a7m\u00a7r\u00a7";
+
+    /** Returns the marker for a HUD position, or null when the id is outside 0 through 15. */
+    public static String hudAnchor(int id) {
+        if (id < 0 || id > 15) return null;
+        return HIDDEN_BAR + HUD_ANCHOR + Character.forDigit(id, 16) + "\u00a7r";
+    }
+
+    /** Draw layers of one HUD position: glyphs Java draws over each other go to separate boss bars. */
+    public static final int HUD_LAYERS = 8;
+
+    /**
+     * Returns the marker for one draw layer of a HUD position (the position's marker, then the layer as a
+     * reset-separated digit), or null when either is out of range.
+     */
+    public static String hudAnchor(int id, int layer) {
+        String anchor = hudAnchor(id);
+        if (anchor == null || layer < 0 || layer >= HUD_LAYERS) return null;
+        return anchor + HUD_ANCHOR + Character.forDigit(layer, 16) + "\u00a7r";
+    }
     /**
      * Zero-width start of a boss bar name whose bar the HUD draws with the pack's sprites: the hidden
      * marker (no vanilla bar), an italic reset, then the Java colour and overlay as colour-code digits

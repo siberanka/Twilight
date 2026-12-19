@@ -1073,9 +1073,8 @@ background, another boss bar colour, Magic's GUI moved to the boss bar), through
   the pack, set `assume_resource_pack_downloaded: true` in Magic's `config.yml`.
 - After `/magic load`, boss bars that are added later do not show for Bedrock players, also without Twilight
   (Magic and Geyser behaviour). Set Magic's GUI in its configuration before the server starts.
-- BetterHud does not send its HUD to Bedrock players by default (`disable-to-bedrock-player: true`); with that
-  default it works for Java players and does not disturb Bedrock players. Its HUD uses code points and a line length
-  Bedrock's boss bar cannot show, so Twilight does not draw it on Bedrock yet.
+- BetterHud's `config.yml` setting `disable-to-bedrock-player` defaults to `true`; with `false`, Twilight shows its HUD on Bedrock at Java's positions. Rebuild the Twilight pack with BetterHud's pack among the sources; no Twilight setting is needed. Twilight reads the core text shader, including its Minecraft 26.2 file name, to compile encoded-ascent glyphs with their real ascent and position, and adds HUD panels. Each screen position uses its own hidden boss bar, overlapping glyphs use separate layers in Java's order, and the rest of the line keeps the usual layout.
+  Bedrock's eight boss bars are shared with other bars: other plugins' bars keep their places and HUD layers that do not fit are omitted while those bars are shown. Where BetterHud's HUD overlaps another plugin's line on Java (its compass over CustomNameplates' info line), it overlaps the same way on Bedrock. With BetterHud's default nothing changes for these plugins.
 
 `-Dtwilight.textDump=<file>` on the server's Java command line records the text packets Twilight lays out (before
 and after) for a support report; remove it afterwards.
@@ -2527,9 +2526,8 @@ başka boss çubuğu rengi, Magic arayüzünün boss çubuğuna taşınması), `
   başka bir eklenti gönderiyorsa Magic'in `config.yml` dosyasında `assume_resource_pack_downloaded: true` ayarlayın.
 - `/magic load` sonrasında eklenen boss çubukları Bedrock oyuncularına görünmez; bu Twilight olmadan da olur (Magic
   ve Geyser davranışı). Magic arayüzünü sunucu başlamadan önce yapılandırmada ayarlayın.
-- BetterHud varsayılan olarak HUD'unu Bedrock oyuncularına göndermez (`disable-to-bedrock-player: true`); bu
-  varsayılanla Java oyuncuları için çalışır ve Bedrock oyuncularını bozmaz. HUD'u Bedrock boss çubuğunun
-  gösteremediği kod noktaları ve satır uzunluğu kullandığı için Twilight onu henüz Bedrock'ta çizmez.
+- BetterHud'ın `config.yml` dosyasındaki `disable-to-bedrock-player` ayarı varsayılan olarak `true` değerindedir; `false` ile Twilight HUD'u Bedrock'ta Java'daki konumlarında gösterir. Kaynaklar arasında BetterHud paketiyle Twilight paketini yeniden derleyin; Twilight ayarı gerekmez. Twilight, kodlanmış yükselimli glifleri gerçek yükselim ve konumlarıyla derlemek için çekirdek yazı shader'ını Minecraft 26.2 dosya adı dahil okur ve HUD panelleri ekler. Her ekran konumu kendi gizli boss çubuğunu kullanır, üst üste gelen glifler Java sırasındaki ayrı katmanları kullanır ve satırın kalanı normal yerleşimi korur.
+  Bedrock'un sekiz boss çubuğu diğer çubuklarla paylaşılır: diğer eklentilerin çubukları yerlerini korur ve sığmayan HUD katmanları bu çubuklar gösterilirken çıkarılır. BetterHud'ın HUD'u Java'da başka bir eklentinin satırıyla çakıştığında (pusulası CustomNameplates'in bilgi satırının üstünde), Bedrock'ta da aynı şekilde çakışır. BetterHud'ın varsayılanıyla bu eklentiler için hiçbir şey değişmez.
 
 Sunucunun Java komut satırındaki `-Dtwilight.textDump=<dosya>`, destek bildirimi için Twilight'ın yerleştirdiği yazı
 paketlerini (önce ve sonra) kaydeder; sonra kaldırın.

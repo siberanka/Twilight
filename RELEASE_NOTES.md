@@ -1,4 +1,22 @@
-# Twilight 1.0.6-pre.9 - prerelease
+# Twilight 1.0.6-pre.10 - prerelease
+
+> Türkçe: [aşağıda](#türkçe)
+
+2026-12-19.
+
+**BetterHud on Bedrock.** BetterHud's `config.yml` setting `disable-to-bedrock-player` decides whether it sends its HUD to Bedrock players; its default is `true`. With `false`, Twilight shows that HUD where Java draws it. Twilight reads the pack's core text shader, including its Minecraft 26.2 file name, which moves HUD glyphs to screen positions through an encoded ascent; it compiles the glyphs with their real ascent and screen position and adds HUD panels to the Bedrock HUD screen. Each part of the boss bar line belonging to one screen position has its own hidden boss bar at Java's position. Glyphs drawn over each other, such as fills over frames or a second row under the first, use separate layers in Java's drawing order. The rest of the line, including other plugins' boss bar lines merged by BetterHud, keeps the usual boss bar layout. A rebuild with BetterHud's pack among the sources is required; there is no Twilight setting. With BetterHud's default nothing changes.
+
+**Known limits.** Bedrock draws at most eight boss bars, shared by the HUD and other boss bars. Other plugins' bars keep their places; HUD layers that no longer fit, such as a fill over a frame, are left out while those bars are shown. Where BetterHud's HUD overlaps another plugin's line on Java (its compass over CustomNameplates' info line), it overlaps the same way on Bedrock.
+
+**Upgrade.** Set `disable-to-bedrock-player: false` in BetterHud's `config.yml`, then rebuild the Twilight pack with BetterHud's pack among the sources.
+
+**Tested.** On Paper 26.3 with Geyser 2.12.2 and a Bedrock client, using an edited BetterHud configuration that sends its HUD to Bedrock, the compass and health, armour, food and air bars sat at Java's positions when idle, after damage, with a Magic wand and with other boss bars added. CustomNameplates, TAB, AuraSkills, Magic and BetterHud (default, Java only) together looked as in 1.0.6-pre.9; with BetterHud's Bedrock HUD on, all of these plugins were shown as well. 1215 backend tests (1 skipped) and 92 proxy tests passed.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.9 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -13,10 +31,6 @@
 **Upgrade.** Trade reading is part of datapack discovery. To learn inventory items, set `geyser.learn-inventory-items: true` in the geyser section and restart. As with any custom item change, Geyser needs the restart described by `geyser.restart-for-item-changes`.
 
 **Tested.** On Paper 26.3 with Geyser 2.12.2, a stick with a pack item model given after the build was learned and mapped by the automatic build (3 custom items instead of 2); with the setting off no build happened. 1197 backend tests (1 skipped) and 92 proxy tests passed.
-
-The notes below describe previous releases.
-
----
 
 ## Twilight 1.0.6-pre.8 - prerelease
 
@@ -813,6 +827,22 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.10 - ön sürüm
+
+2026-12-19.
+
+**Bedrock'ta BetterHud.** BetterHud'ın `config.yml` dosyasındaki `disable-to-bedrock-player` ayarı HUD'unu Bedrock oyuncularına gönderip göndermeyeceğini belirler; varsayılanı `true` değeridir. `false` ile Twilight bu HUD'u Java'nın çizdiği yerlerde gösterir. Twilight, HUD gliflerini kodlanmış bir yükselimle ekran konumlarına taşıyan paketteki çekirdek yazı shader'ını Minecraft 26.2 dosya adı dahil okur; glifleri gerçek yükselimleri ve ekran konumlarıyla derler ve Bedrock HUD ekranına HUD panelleri ekler. Boss çubuğu satırının bir ekran konumuna ait her parçası Java'daki konumunda kendi gizli boss çubuğuyla gösterilir. Çerçevelerin üzerindeki dolgular veya ilkinin altındaki ikinci satır gibi üst üste çizilen glifler Java'nın çizim sırasındaki ayrı katmanları kullanır. BetterHud'ın birleştirdiği diğer eklentilerin boss çubuğu satırları dahil satırın kalanı normal boss çubuğu yerleşimini korur. Kaynaklar arasında BetterHud paketiyle yeniden derleme gerekir; Twilight ayarı yoktur. BetterHud'ın varsayılanıyla hiçbir şey değişmez.
+
+**Bilinen sınırlar.** Bedrock en fazla sekiz boss çubuğu çizer; bunlar HUD ve diğer boss çubukları arasında paylaşılır. Diğer eklentilerin çubukları yerlerini korur; çerçeve üzerindeki dolgu gibi artık sığmayan HUD katmanları bu çubuklar gösterilirken çıkarılır. BetterHud'ın HUD'u Java'da başka bir eklentinin satırıyla çakıştığında (pusulası CustomNameplates'in bilgi satırının üstünde), Bedrock'ta da aynı şekilde çakışır.
+
+**Yükseltme.** BetterHud'ın `config.yml` dosyasında `disable-to-bedrock-player: false` ayarlayın, ardından kaynaklar arasında BetterHud paketiyle Twilight paketini yeniden derleyin.
+
+**Testler.** Paper 26.3, Geyser 2.12.2 ve bir Bedrock istemcisiyle, HUD'unu Bedrock'a gönderen düzenlenmiş BetterHud yapılandırmasında pusula ve can, zırh, yemek ve hava çubukları boşta, hasar sonrasında, Magic asasıyla ve başka boss çubukları eklendiğinde Java'daki konumlarında durdu. CustomNameplates, TAB, AuraSkills, Magic ve BetterHud (varsayılan, yalnızca Java) birlikte 1.0.6-pre.9'daki gibi göründü; BetterHud'ın Bedrock HUD'u açıkken de bu eklentilerin hepsi gösterildi. 1215 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.9 - ön sürüm
 
 2026-12-18.
@@ -826,10 +856,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Yükseltme.** Ticaretlerin okunması veri paketi keşfinin parçasıdır. Envanter eşyalarını öğrenmek için geyser bölümünde `geyser.learn-inventory-items: true` ayarlayın ve yeniden başlatın. Her özel eşya değişikliğinde olduğu gibi Geyser için `geyser.restart-for-item-changes` ayarının açıkladığı yeniden başlatma gerekir.
 
 **Testler.** Paper 26.3 ve Geyser 2.12.2 üzerinde derlemeden sonra verilen, paket eşya modeline sahip bir çubuk öğrenildi ve otomatik derlemede eşlendi (2 yerine 3 özel eşya); ayar kapalıyken derleme gerçekleşmedi. 1197 arka uç testi (1 atlanan) ve 92 proxy testi geçti.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
-
----
 
 ### Twilight 1.0.6-pre.8 - ön sürüm
 

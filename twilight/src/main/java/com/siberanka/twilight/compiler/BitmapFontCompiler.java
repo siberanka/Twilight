@@ -62,6 +62,9 @@ final class BitmapFontCompiler {
     private final boolean vanillaOverride;
     private final boolean textLayout;
     private final boolean shadedCopies;
+    private HudShader hudShader;
+    private final Map<String, Map<Integer, Integer>> hudAnchors = new TreeMap<>();
+    private int hudAnchorCount;
     private final Map<String, ProblemBucket> problemGroups = new LinkedHashMap<>();
     // Content Java itself rejects: Bedrock already matches Java, so it is reported without failing a build.
     private final Map<String, ProblemBucket> noticeGroups = new LinkedHashMap<>();
@@ -125,6 +128,19 @@ final class BitmapFontCompiler {
     }
 
     Result compile(Map<String, byte[]> packFiles) throws IOException {
+        // Minecraft 26.2 renamed the text shader from rendertype_text to text.
+        List<ResourceIndex.Asset> shaders = new ArrayList<>();
+        for (String shaderPath : List.of("assets/minecraft/shaders/core/text.vsh",
+                "assets/minecraft/shaders/core/rendertype_text.vsh")) {
+            resources.find(shaderPath).ifPresent(shaders::add);
+            resources.paths().stream().filter(path -> path.endsWith("/" + shaderPath)).sorted(java.util.Comparator.reverseOrder())
+                    .forEach(path -> resources.find(path).ifPresent(shaders::add));
+        }
+        for (ResourceIndex.Asset asset : shaders) {
+            if (asset.size() > 65536) continue;
+            hudShader = HudShader.parse(asset.readUtf8());
+            if (hudShader != null) break;
+        }
         List<String> definitions = resources.paths().stream().map(BitmapFontCompiler::fontIdentifier)
                 .filter(java.util.Objects::nonNull).sorted().toList();
         if (definitions.isEmpty() && sprites.isEmpty()) return new Result(0, 0, 0, 0, 0, 0, null, List.of(), List.of());
@@ -451,6 +467,8 @@ final class BitmapFontCompiler {
         }
         int declaredHeight = integer(provider, "height", 8);
         int declaredAscent = integer(provider, "ascent", declaredHeight);
+        HudShader.Decoded decoded = textLayout && hudShader != null ? hudShader.decode(declaredAscent) : null;
+        int effectiveAscent = decoded == null ? declaredAscent : decoded.ascent();
         float scale = declaredHeight / (float) cellHeight;
         if (declaredHeight < 1 && textLayout) {
             // Java's negative-space idiom: a negative height yields a negative advance and
@@ -465,12 +483,15 @@ final class BitmapFontCompiler {
             }
             return;
         }
-        if (declaredHeight < 1 || declaredAscent > declaredHeight) {
+        // A shader-placed glyph is drawn relative to its screen anchor, so its decoded ascent may exceed its height.
+        if (declaredHeight < 1 || decoded == null && effectiveAscent > declaredHeight) {
             unsupportedBaselineProviders.add(providerKey);
             return;
         }
         double displayWidth = cellWidth * (declaredHeight / (double) cellHeight);
-        boolean offScreen = 7 - declaredAscent > OFF_SCREEN || 7 - declaredAscent + declaredHeight < -OFF_SCREEN;
+        boolean offScreen = decoded == null
+                ? 7 - declaredAscent > OFF_SCREEN || 7 - declaredAscent + declaredHeight < -OFF_SCREEN
+                : 7L - effectiveAscent > OFF_SCREEN || 7L - effectiveAscent + declaredHeight < -OFF_SCREEN;
         if (displayWidth > maxCell || offScreen) {
             // Bedrock cannot draw these. Java's transparent or off-screen ones only advance the pen.
             boolean visible = false;
@@ -512,7 +533,15 @@ final class BitmapFontCompiler {
                     continue;
                 }
                 Glyph glyph = new Glyph(codePoint, image, column * cellWidth, row * cellHeight,
-                        cellWidth, cellHeight, declaredHeight, declaredAscent, MIN_CELL_SIZE, advance);
+                        cellWidth, cellHeight, declaredHeight, effectiveAscent, MIN_CELL_SIZE, advance);
+                if (decoded != null) {
+                    Map<Integer, Integer> entries = hudAnchors.get(font);
+                    if (entries != null && entries.containsKey(codePoint)) entries.put(codePoint, decoded.id());
+                    else if (hudAnchorCount < 65536) {
+                        hudAnchors.computeIfAbsent(font, ignored -> new TreeMap<>()).put(codePoint, decoded.id());
+                        hudAnchorCount++;
+                    }
+                }
                 int requiredCellSize = minimumCellSize(glyph, displayWidth, maxCell);
                 if (requiredCellSize == 0 && maxCell < MAX_CELL_SIZE) {
                     Glyph moved = moveIntoCell(glyph, maxCell);
@@ -970,8 +999,16 @@ final class BitmapFontCompiler {
         Map<String, Integer> native_ = new TreeMap<>(nativeFonts);
         native_.keySet().removeAll(mixedNativeFonts);
         native_.remove(TextLayoutTable.DEFAULT_FONT);
+        Map<Integer, double[]> screen = new TreeMap<>();
+        if (hudShader != null) {
+            hudAnchors.values().forEach(entries -> entries.values().forEach(id -> {
+                HudShader.Anchor anchor = hudShader.anchors().get(id);
+                if (anchor != null) screen.put(id, new double[]{anchor.xPercent(), anchor.yPercent(), anchor.layer(),
+                        anchor.opacity(), anchor.property()});
+            }));
+        }
         return new TextLayoutTable(fonts, spacerFirst, SPACER_COUNT, TextLayoutTable.ORIGIN, textAdvances, usableShades)
-                .withNativeFonts(native_);
+                .withNativeFonts(native_).withHudAnchors(hudAnchors, screen);
     }
 
     /** First inked column and inked width of each glyph cell, as Bedrock measures them (alpha above zero). */

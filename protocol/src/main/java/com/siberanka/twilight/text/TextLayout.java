@@ -116,6 +116,9 @@ public final class TextLayout {
     private double[] alignExtra;
     private final List<Double> lineWidths = new ArrayList<>();
     private int lineNumber;
+    // HUD anchor split: visible glyphs the filter rejects only advance (null = every glyph shown).
+    private GlyphFilter filter;
+    private int glyphIndex;
 
     private TextLayout(TextLayoutTable table, Mode mode) {
         this.table = table;
@@ -172,14 +175,90 @@ public final class TextLayout {
         return any ? run(table, segments, mode, extra).result : measured.result;
     }
 
+    /** {@link #layout(TextLayoutTable, List, Mode, Align, int)} without an anchor filter. */
+    public static final int NO_ANCHOR_FILTER = Integer.MIN_VALUE;
+
+    /**
+     * One HUD anchor's part of a line: visible glyphs whose {@link TextLayoutTable#hudAnchor} differs
+     * from {@code anchor} (-1 = glyphs without an anchor) keep their Java advance but are not drawn,
+     * so the shown glyphs stay where Java draws them relative to the whole line.
+     */
+    public static Result layout(TextLayoutTable table, List<Segment> segments, Mode mode, Align align, int anchor) {
+        if (anchor == NO_ANCHOR_FILTER) return layout(table, segments, mode, align);
+        return layout(table, segments, mode, align, (index, font, codePoint) -> table.hudAnchor(font, codePoint) == anchor);
+    }
+
+    /** Decides which visible glyphs of a line are drawn; {@code index} counts the line's visible glyphs from 0
+     * (plain text without a layout entry asks with -1). */
+    @FunctionalInterface
+    public interface GlyphFilter {
+        boolean shown(int index, String font, int codePoint);
+    }
+
+    /** Like {@link #layout(TextLayoutTable, List, Mode, Align, int)} with any glyph filter. */
+    public static Result layout(TextLayoutTable table, List<Segment> segments, Mode mode, Align align, GlyphFilter filter) {
+        if (filter == null) return layout(table, segments, mode, align);
+        return run(table, segments, mode, null, filter).result;
+    }
+
+    /** A glyph of a line: its order among the visible glyphs (-1 for plain text), HUD anchor and Java pen span. */
+    public record Glyph(int index, int anchor, double start, double end) {}
+
+    /**
+     * The visible glyphs of a single line with the Java pen position where each starts and ends (Java
+     * advances, negative spaces included), in the order {@link GlyphFilter} counts them.
+     */
+    public static List<Glyph> glyphs(TextLayoutTable table, List<Segment> segments) {
+        checkInput(segments);
+        List<Glyph> glyphs = new ArrayList<>();
+        double pen = 0;
+        int visible = 0;
+        for (Segment segment : segments) {
+            if (segment.text() == null) continue;
+            int[] codePoints = segment.text().codePoints().toArray();
+            for (int index = 0; index < codePoints.length; index++) {
+                int codePoint = codePoints[index];
+                if (codePoint == '\u00a7' && index + 1 < codePoints.length) { index++; continue; }
+                if (codePoint == '\n') continue;
+                TextLayoutTable.Entry entry = table.lookup(segment.font(), codePoint);
+                if (entry == null) {
+                    float advance = codePoint == ' ' && (segment.font() == null
+                            || TextLayoutTable.DEFAULT_FONT.equals(segment.font())) ? 4 : hiddenTextAdvance(table, segment.font(), codePoint);
+                    double start = pen;
+                    if (!Float.isNaN(advance)) pen += advance + (segment.bold() && codePoint != ' ' ? 1 : 0);
+                    // Plain text: never filtered (no glyph index) and never anchored.
+                    if (!Character.isWhitespace(codePoint)) glyphs.add(new Glyph(-1, -1, start, pen));
+                    continue;
+                }
+                if (entry.visible()) {
+                    glyphs.add(new Glyph(visible++, table.hudAnchor(segment.font(), codePoint), pen,
+                            pen + Math.max(entry.advance(), entry.width())));
+                }
+                pen += entry.advance();
+            }
+        }
+        return glyphs;
+    }
+
     private Result result;
 
+    private static float hiddenTextAdvance(TextLayoutTable table, String font, int codePoint) {
+        float advance = table.textAdvance(font, codePoint);
+        return Float.isNaN(advance) ? table.textAdvance(codePoint) : advance;
+    }
+
     private static TextLayout run(TextLayoutTable table, List<Segment> segments, Mode mode, double[] alignExtra) {
+        return run(table, segments, mode, alignExtra, null);
+    }
+
+    private static TextLayout run(TextLayoutTable table, List<Segment> segments, Mode mode, double[] alignExtra,
+                                  GlyphFilter filter) {
         checkInput(segments);
         // Without Twilight's chest UI the title label is Bedrock's own: nothing to align it with.
         if (mode == Mode.CONTAINER && table.containerOrigin() == 0) mode = Mode.LEFT;
         TextLayout layout = new TextLayout(table, mode);
         layout.alignExtra = alignExtra;
+        layout.filter = filter;
         StringBuilder last = null;
         for (Segment segment : segments) {
             StringBuilder out = new StringBuilder();
@@ -191,7 +270,7 @@ public final class TextLayout {
                 layout.javaWidthKnown = false;
                 layout.align(out, 0);
             } else {
-                layout.text(out, segment.text(), segment.font(), segment.shaded());
+                layout.text(out, segment.text(), segment.font(), segment.shaded(), segment.bold());
             }
         }
         String suffix = last == null ? "" : layout.endLine(null);
@@ -252,7 +331,7 @@ public final class TextLayout {
         return Character.digit(code, 16) >= 0 ? false : current;
     }
 
-    private void text(StringBuilder out, String content, String font, boolean initiallyShaded) {
+    private void text(StringBuilder out, String content, String font, boolean initiallyShaded, boolean bold) {
         int[] codePoints = content.codePoints().toArray();
         boolean shaded = initiallyShaded;
         for (int index = 0; index < codePoints.length; index++) {
@@ -275,14 +354,23 @@ public final class TextLayout {
             } else if (entry != null && codePoint == ' ' && !entry.visible() && entry.advance() == 4 && mode != Mode.CONTAINER) {
                 pendingSpaces++; // a named font's own four-unit space (CustomNameplates' shift fonts) stays a space
             }
-            if (entry == null) {
+            if (entry == null && filter != null && !Character.isWhitespace(codePoint) && !filter.shown(-1, font, codePoint)) {
+                // Plain text another bar shows: Java's pen moves on (bold text one unit further), Bedrock's does not.
+                // Text in a font without metrics (a HUD plugin's spacing font) is measured as vanilla text.
+                float advance = hiddenTextAdvance(table, font, codePoint) + (bold ? 1 : 0);
+                if (Float.isNaN(advance)) javaWidthKnown = false;
+                else {
+                    javaWidth += advance;
+                    delta -= advance;
+                }
+            } else if (entry == null) {
                 align(out, 0);
                 out.appendCodePoint(codePoint);
                 forgetGlyph();
                 float advance = table.textAdvance(font, codePoint);
                 if (Float.isNaN(advance)) javaWidthKnown = false;
                 else javaWidth += advance;
-            } else if (!entry.visible()) {
+            } else if (!entry.visible() || filter != null && !filter.shown(glyphIndex++, font, codePoint)) {
                 javaWidth += entry.advance();
                 delta -= entry.advance();
                 if (codePoint != ' ') customCharacters++;

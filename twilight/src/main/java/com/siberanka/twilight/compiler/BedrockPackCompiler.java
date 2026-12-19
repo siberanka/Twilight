@@ -907,7 +907,8 @@ public final class BedrockPackCompiler {
             }
         }
         if (layerSurfaces.contains(TextLayoutTable.BOSS_LAYERS) || (config.javaTextLayers() && config.javaTextSurfaces())) {
-            packFiles.put(JavaHudUi.PATH, jsonBytes(JavaHudUi.hudScreen(styledBars, barSprites)));
+            packFiles.put(JavaHudUi.PATH, jsonBytes(JavaHudUi.hudScreen(styledBars, barSprites,
+                    fonts.layout() == null ? java.util.Map.of() : fonts.layout().hudScreen())));
             packFiles.put(JavaHudUi.CLEAR_TEXTURE + ".png", TextureSet.png(
                     new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB)));
         }

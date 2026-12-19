@@ -50,6 +50,8 @@ public final class TextLayoutTable {
     private final int containerOrigin;
     private final Map<Integer, Float> textAdvances;
     private final Map<Integer, Integer> shades;
+    private Map<String, Map<Integer, Integer>> hudAnchors = Map.of();
+    private Map<Integer, double[]> hudScreen = Map.of();
     private final java.util.Set<String> layerSurfaces;
     private Map<String, Integer> layerCounts = Map.of();
     private Map<String, Integer> nativeFonts = Map.of();
@@ -120,6 +122,8 @@ public final class TextLayoutTable {
                 .withStyledBossBars(styledBossBars).withPocketJavaLayout(pocketJavaLayout).withPlainTitles(plainTitles)
                 .withScoreboardNumbersJava(scoreboardNumbersJava);
         copy.layerCounts = layerCounts;
+        copy.hudAnchors = hudAnchors;
+        copy.hudScreen = hudScreen;
         return copy;
     }
 
@@ -157,6 +161,8 @@ public final class TextLayoutTable {
             if (LayerEncoding.layers(surface) != 4) counts.put(surface, LayerEncoding.layers(surface));
         }
         copy.layerCounts = Map.copyOf(counts);
+        copy.hudAnchors = hudAnchors;
+        copy.hudScreen = hudScreen;
         return copy;
     }
 
@@ -176,7 +182,36 @@ public final class TextLayoutTable {
         copy.plainTitles = plainTitles;
         copy.scoreboardNumbersJava = scoreboardNumbersJava;
         copy.layerCounts = layerCounts;
+        copy.hudAnchors = hudAnchors;
+        copy.hudScreen = hudScreen;
         return copy;
+    }
+
+    /** Returns a copy with glyph anchor identifiers and their screen coordinates. */
+    public TextLayoutTable withHudAnchors(Map<String, Map<Integer, Integer>> glyphAnchors, Map<Integer, double[]> screen) {
+        TextLayoutTable copy = withNativeFonts(nativeFonts);
+        Map<String, Map<Integer, Integer>> anchors = new TreeMap<>();
+        glyphAnchors.forEach((font, entries) -> anchors.put(font, Collections.unmodifiableMap(new TreeMap<>(entries))));
+        copy.hudAnchors = Collections.unmodifiableMap(anchors);
+        Map<Integer, double[]> screens = new TreeMap<>();
+        screen.forEach((id, values) -> {
+            if (values.length != 5) throw new IllegalArgumentException("HUD screen values must have five elements");
+            screens.put(id, values.clone());
+        });
+        copy.hudScreen = Collections.unmodifiableMap(screens);
+        return copy;
+    }
+
+    /** Returns the glyph's screen anchor identifier, or -1 when absent. */
+    public int hudAnchor(String font, int codePoint) {
+        return hudAnchors.getOrDefault(font == null ? DEFAULT_FONT : font, Map.of()).getOrDefault(codePoint, -1);
+    }
+
+    /** Returns the screen parameters for each anchor. */
+    public Map<Integer, double[]> hudScreen() {
+        Map<Integer, double[]> copy = new TreeMap<>();
+        hudScreen.forEach((id, values) -> copy.put(id, values.clone()));
+        return Collections.unmodifiableMap(copy);
     }
 
     /** Same metrics plus the boss bar colours the Java packs draw transparent (lower-case Java names). */
@@ -351,6 +386,25 @@ public final class TextLayoutTable {
                     shaded.addProperty(Integer.toHexString(glyph).toUpperCase(java.util.Locale.ROOT), copy));
             root.add("shades", shaded);
         }
+        if (!hudAnchors.isEmpty()) {
+            JsonObject anchors = new JsonObject();
+            hudAnchors.forEach((font, entries) -> {
+                JsonObject values = new JsonObject();
+                entries.forEach((codePoint, id) -> values.addProperty(
+                        Integer.toHexString(codePoint).toUpperCase(java.util.Locale.ROOT), id));
+                anchors.add(font, values);
+            });
+            root.add("hud_anchors", anchors);
+        }
+        if (!hudScreen.isEmpty()) {
+            JsonObject screen = new JsonObject();
+            hudScreen.forEach((id, values) -> {
+                JsonArray array = new JsonArray();
+                for (double value : values) array.add(value);
+                screen.add(Integer.toString(id), array);
+            });
+            root.add("hud_screen", screen);
+        }
         return root;
     }
 
@@ -417,6 +471,26 @@ public final class TextLayoutTable {
             }
         }
         result.layerCounts = Map.copyOf(counts);
+        Map<String, Map<Integer, Integer>> hudAnchors = new TreeMap<>();
+        if (root.has("hud_anchors")) {
+            root.getAsJsonObject("hud_anchors").entrySet().forEach(font -> {
+                Map<Integer, Integer> entries = new TreeMap<>();
+                font.getValue().getAsJsonObject().entrySet().forEach(entry ->
+                        entries.put(Integer.parseInt(entry.getKey(), 16), entry.getValue().getAsInt()));
+                hudAnchors.put(font.getKey(), entries);
+            });
+        }
+        Map<Integer, double[]> hudScreen = new TreeMap<>();
+        if (root.has("hud_screen")) {
+            root.getAsJsonObject("hud_screen").entrySet().forEach(entry -> {
+                JsonArray values = entry.getValue().getAsJsonArray();
+                if (values.size() != 5) throw new IllegalArgumentException("HUD screen values must have five elements");
+                double[] screen = new double[5];
+                for (int i = 0; i < screen.length; i++) screen[i] = values.get(i).getAsDouble();
+                hudScreen.put(Integer.parseInt(entry.getKey()), screen);
+            });
+        }
+        result = result.withHudAnchors(hudAnchors, hudScreen);
         return result;
     }
 
