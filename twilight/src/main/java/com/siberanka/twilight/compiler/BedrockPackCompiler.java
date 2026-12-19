@@ -54,6 +54,24 @@ public final class BedrockPackCompiler {
     private Set<String> currentBiomes = Set.of();
     private boolean nameplatePlugin;
     private Set<String> chatSprites = Set.of();
+    private Map<String, String> chatHeadsKnown = Map.of();
+    private Path chatHeadSkinCache;
+    private Path chatHeadProfileCache;
+    private boolean chatHeadDownload;
+    private boolean chatHeadsConfigured;
+
+    /**
+     * Skins for chat player heads (with {@code withChatSprites}): learned players' skins by head, the skin cache and a
+     * profile lookup cache; {@code download} allows asking Mojang's profile and texture services.
+     */
+    public BedrockPackCompiler withChatHeads(Map<String, String> known, Path skinCache, Path profileCache, boolean download) {
+        chatHeadsKnown = known == null ? Map.of() : Map.copyOf(known);
+        chatHeadSkinCache = skinCache;
+        chatHeadProfileCache = profileCache;
+        chatHeadDownload = download;
+        chatHeadsConfigured = true;
+        return this;
+    }
 
     /** Sets the atlas sprite keys needed by chat object components. */
     public BedrockPackCompiler withChatSprites(Set<String> keys) {
@@ -828,18 +846,26 @@ public final class BedrockPackCompiler {
         // Text layout metrics serve every text surface; only chest titles also need the container layout.
         boolean textLayout = config.javaTextLayout();
         SoundCompiler.Result sounds;
+        ProfileLookup chatHeadLookup = null;
+        ChatHeadSkins chatHeads = null;
+        if (chatHeadsConfigured && chatSprites.stream().anyMatch(key -> key.startsWith("twilight:heads|"))) {
+            chatHeadLookup = new ProfileLookup(chatHeadProfileCache, chatHeadDownload);
+            chatHeads = new ChatHeadSkins(new SkinCache(chatHeadSkinCache, chatHeadDownload), chatHeadsKnown,
+                    chatHeadLookup, vanillaAssets);
+        }
         if (craftEngineYield.surfaces()) {
             fonts = new BitmapFontCompiler.Result(0, 0, 0, 0, 0, 0, null, List.of(), List.of());
             sounds = new SoundCompiler(resources, config.vanillaOverride(), vanillaAssets).compile(packFiles);
         } else if (vanillaAssets == null) {
             fonts = new BitmapFontCompiler(resources, null, config.vanillaOverride(), textLayout, config.javaGlyphTint())
-                    .withSprites(chatSprites).maxCell(maxGlyphCell).compile(packFiles);
+                    .withSprites(chatSprites).withHeadSkins(chatHeads).maxCell(maxGlyphCell).compile(packFiles);
             sounds = new SoundCompiler(resources, config.vanillaOverride(), null).compile(packFiles);
         } else {
             fonts = new BitmapFontCompiler(resources, vanillaAssets, config.vanillaOverride(), textLayout, config.javaGlyphTint())
-                    .withSprites(chatSprites).maxCell(maxGlyphCell).compile(packFiles);
+                    .withSprites(chatSprites).withHeadSkins(chatHeads).maxCell(maxGlyphCell).compile(packFiles);
             sounds = new SoundCompiler(resources, config.vanillaOverride(), vanillaAssets).compile(packFiles);
         }
+        if (chatHeadLookup != null) chatHeadLookup.save();
         problems.addAll(fonts.problems());
         problems.addAll(sounds.problems());
         notices.addAll(fonts.notices());

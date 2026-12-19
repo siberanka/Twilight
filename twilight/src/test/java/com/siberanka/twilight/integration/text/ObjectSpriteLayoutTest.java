@@ -18,6 +18,38 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ObjectSpriteLayoutTest {
     @Test
+    void reportsPlayerHeadsAsHeadSprites() throws Exception {
+        String classpath = System.getProperty("twilight.adventure5");
+        Assumptions.assumeTrue(classpath != null && !classpath.isBlank());
+        String[] paths = classpath.split(java.util.regex.Pattern.quote(File.pathSeparator));
+        URL[] urls = new URL[paths.length];
+        for (int i = 0; i < paths.length; i++) {
+            urls[i] = new File(paths[i]).toURI().toURL();
+        }
+        try (URLClassLoader loader = new URLClassLoader(urls, ClassLoader.getPlatformClassLoader())) {
+            Class<?> component = loader.loadClass("net.kyori.adventure.text.Component");
+            Class<?> text = loader.loadClass("net.kyori.adventure.text.TextComponent");
+            Class<?> contents = loader.loadClass("net.kyori.adventure.text.object.ObjectContents");
+            Object headContents = contents.getMethod("playerHead", String.class).invoke(null, "Steve");
+            Object head = component.getMethod("object", contents).invoke(null, headContents);
+            TextLayoutTable empty = new TextLayoutTable(Map.of(), 0xF800, 32);
+            List<String> observed = new ArrayList<>();
+            AdventureTextLayout.spriteObserver = observed::add;
+            try {
+                assertSame(head, AdventureTextLayout.layout(empty, head, TextLayout.Mode.LEFT));
+                assertEquals(List.of("twilight:heads|minecraft:n/steve/hat"), observed);
+                TextLayoutTable table = new TextLayoutTable(Map.of(
+                        SpriteFonts.font(com.siberanka.twilight.text.HeadSprites.ATLAS, "n/steve/hat"),
+                        Map.of(0xFFFC, new TextLayoutTable.Entry(0xE200, -1, 0, 8, 8))), 0xF800, 32);
+                Object result = AdventureTextLayout.layout(table, head, TextLayout.Mode.LEFT);
+                assertTrue(((String) text.getMethod("content").invoke(result)).contains("\uE200"));
+            } finally {
+                AdventureTextLayout.spriteObserver = null;
+            }
+        }
+    }
+
+    @Test
     void replacesAtlasSpriteAndPreservesOtherComponents() throws Exception {
         String classpath = System.getProperty("twilight.adventure5");
         Assumptions.assumeTrue(classpath != null && !classpath.isBlank());

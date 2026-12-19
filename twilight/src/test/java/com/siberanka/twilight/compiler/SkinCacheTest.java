@@ -31,6 +31,38 @@ class SkinCacheTest {
         assertEquals(0, image.getRGB(8, 40));
     }
 
+    @Test void legacySolidHatLayerIsClearedAsJavaDoes(@TempDir Path cache) throws IOException {
+        var legacy = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 32; y++) for (int x = 32; x < 64; x++) legacy.setRGB(x, y, 0xff000000);
+        legacy.setRGB(8, 8, 0x00335577);
+        var output = new java.io.ByteArrayOutputStream();
+        ImageIO.write(legacy, "png", output);
+        var image = ImageIO.read(new ByteArrayInputStream(SkinCache.normalized(output.toByteArray())));
+        assertEquals(0, image.getRGB(40, 8) >>> 24);
+        assertEquals(0xff335577, image.getRGB(8, 8));
+
+        legacy.setRGB(63, 31, 0);
+        output.reset();
+        ImageIO.write(legacy, "png", output);
+        image = ImageIO.read(new ByteArrayInputStream(SkinCache.normalized(output.toByteArray())));
+        assertEquals(0xff000000, image.getRGB(40, 8));
+    }
+
+    @Test void olderWidenedCacheEntryIsReadAsLegacy(@TempDir Path cache) throws IOException {
+        String hash = "c".repeat(64);
+        var widened = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 32; y++) for (int x = 32; x < 64; x++) widened.setRGB(x, y, 0xff000000);
+        ImageIO.write(widened, "png", cache.resolve(hash + ".png").toFile());
+        var image = ImageIO.read(new ByteArrayInputStream(new SkinCache(cache, false).skin(hash).orElseThrow()));
+        assertEquals(0, image.getRGB(40, 8) >>> 24);
+
+        var modern = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 64; y++) for (int x = 32; x < 64; x++) modern.setRGB(x, y, 0xff000000);
+        ImageIO.write(modern, "png", cache.resolve(hash + ".java.png").toFile());
+        image = ImageIO.read(new ByteArrayInputStream(new SkinCache(cache, false).skin(hash).orElseThrow()));
+        assertEquals(0xff000000, image.getRGB(40, 8));
+    }
+
     @Test void oversizedCachedRasterIsIgnored(@TempDir Path cache) throws IOException {
         String hash = "b".repeat(64);
         ImageIO.write(new BufferedImage(65, 64, BufferedImage.TYPE_INT_ARGB), "png", cache.resolve(hash + ".png").toFile());

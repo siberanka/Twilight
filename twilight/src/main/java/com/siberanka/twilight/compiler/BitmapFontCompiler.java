@@ -8,6 +8,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.siberanka.twilight.source.ResourceIndex;
+import com.siberanka.twilight.text.HeadSprites;
 import com.siberanka.twilight.text.TextLayoutTable;
 import com.siberanka.twilight.text.SpriteFonts;
 
@@ -82,6 +83,14 @@ final class BitmapFontCompiler {
     private final Set<String> mixedNativeFonts = new HashSet<>();
     private int namedGlyphs;
     private List<String> sprites = List.of();
+    private java.util.function.Function<String, BufferedImage> headSkins = ignored -> null;
+    private final Map<String, BufferedImage> generatedTextures = new HashMap<>();
+
+    /** Skins for chat player heads, by head ({@code n/<name>}, {@code u/<uuid>} or {@code t/<hash>}); null when unknown. */
+    BitmapFontCompiler withHeadSkins(java.util.function.Function<String, BufferedImage> skins) {
+        headSkins = skins == null ? ignored -> null : skins;
+        return this;
+    }
 
     BitmapFontCompiler withSprites(java.util.Collection<String> keys) {
         sprites = keys == null ? List.of() : keys.stream().filter(java.util.Objects::nonNull).sorted().toList();
@@ -216,6 +225,47 @@ final class BitmapFontCompiler {
             String font = SpriteFonts.font(atlas, sprite);
             String normalized = SpriteFonts.key(atlas, sprite);
             if (font == null || normalized == null) return;
+            if (atlas.equals(HeadSprites.ATLAS)) {
+                HeadSprites.Head head = HeadSprites.parse(normalized.substring(normalized.indexOf('|') + 1));
+                if (head == null) {
+                    notice("chat sprite skipped", key);
+                    return;
+                }
+                BufferedImage skin = headSkins.apply(head.kind() + "/" + head.value());
+                if (skin == null || skin.getWidth() != 64 || (skin.getHeight() != 64 && skin.getHeight() != 32)) {
+                    notice("chat player head skin unavailable", key);
+                    return;
+                }
+                // Java draws the base face opaque and, for legacy 64x32 skins, drops a hat layer that has no
+                // see-through pixel at all (old skins filled it with solid colour).
+                boolean drawHat = head.hat() && !(skin.getHeight() == 32 && opaque(skin, 32, 0, 32, 32));
+                BufferedImage face = new BufferedImage(8, 8, BufferedImage.TYPE_INT_ARGB);
+                for (int y = 0; y < 8; y++) {
+                    for (int x = 0; x < 8; x++) {
+                        int pixel = skin.getRGB(8 + x, 8 + y) | 0xFF000000;
+                        if (drawHat) {
+                            int hat = skin.getRGB(40 + x, 8 + y);
+                            if ((hat >>> 24) != 0) pixel = hat;
+                        }
+                        face.setRGB(x, y, pixel);
+                    }
+                }
+                String file = "twilight:font/heads/" + head.kind() + "_" + head.value()
+                        + (head.hat() ? "_hat" : "") + ".png";
+                generatedTextures.put(identifier(file, "minecraft"), face);
+                JsonObject provider = new JsonObject();
+                provider.addProperty("type", "bitmap");
+                provider.addProperty("file", file);
+                provider.addProperty("ascent", 7);
+                provider.addProperty("height", 8);
+                var chars = new com.google.gson.JsonArray();
+                chars.add("\uFFFC");
+                provider.add("chars", chars);
+                Map<Integer, Object> contextual = new LinkedHashMap<>();
+                readBitmap(font, provider, contextual);
+                mergeNamedFont(font, contextual);
+                return;
+            }
             String file = normalized.substring(normalized.indexOf('|') + 1) + ".png";
             String path = texturePath(file);
             if (!resources.findAll(path + ".mcmeta").isEmpty()) {
@@ -410,9 +460,11 @@ final class BitmapFontCompiler {
             return;
         }
         String texturePath = texturePath(textureIdentifier);
-        List<ResourceIndex.Asset> textureAssets = resources.findAll(texturePath);
+        BufferedImage generated = generatedTextures.get(textureIdentifier);
+        List<ResourceIndex.Asset> textureAssets = generated == null ? resources.findAll(texturePath) : List.of();
         BufferedImage image = null;
         IOException lastFailure = null;
+        if (generated != null) image = generated;
         for (ResourceIndex.Asset textureAsset : textureAssets) {
             try {
                 image = PngImages.read(textureAsset.readBytes());
@@ -1095,6 +1147,16 @@ final class BitmapFontCompiler {
             }
         }
         if (last >= 0 && last + 1 < cellSize) page.setRGB(cellX + last + 1, cellY + cellSize / 2, 0x01FFFFFF);
+    }
+
+    /** Whether every pixel of the region is at least half opaque, as Java's legacy skin check requires. */
+    private static boolean opaque(BufferedImage image, int x, int y, int width, int height) {
+        for (int row = 0; row < height; row++) {
+            for (int column = 0; column < width; column++) {
+                if ((image.getRGB(x + column, y + row) >>> 24) < 128) return false;
+            }
+        }
+        return true;
     }
 
     /** The glyph with the ascent closest to its own that fits a {@code cell}-pixel cell, or null. */

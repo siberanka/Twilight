@@ -69,6 +69,13 @@ import java.util.zip.ZipFile;
  */
 public final class GeyserTextLayoutBridge implements AutoCloseable {
     private static final ThreadLocal<GeyserSession> LAYING_OUT = new ThreadLocal<>();
+    /**
+     * Chat packets are walked with an empty table while chat sprites are learned and the served pack has no table yet,
+     * so that the first sprites can be learned; with no glyphs, the text stays unchanged.
+     */
+    private static final TextLayoutTable NO_GLYPHS = new TextLayoutTable(Map.of(), 0xF800, 32);
+    private static final Set<Class<?>> CHAT = Set.of(ClientboundSystemChatPacket.class, ClientboundPlayerChatPacket.class,
+            ClientboundDisguisedChatPacket.class);
 
     /**
      * Reports the chat atlas sprites laid out for a session (on the thread that lays them out; keep it cheap),
@@ -605,6 +612,10 @@ public final class GeyserTextLayoutBridge implements AutoCloseable {
                 logOnce(LayoutSource.class, failure);
             }
             TextLayoutTable current = layout == null ? null : layout.table();
+            if (current == null && AdventureTextLayout.spriteObserver != null && CHAT.contains(type)
+                    && !(packet instanceof ClientboundSystemChatPacket chat && chat.isOverlay())) {
+                current = NO_GLYPHS;
+            }
             if (current != null) {
                 try {
                     LAYING_OUT.set(session);

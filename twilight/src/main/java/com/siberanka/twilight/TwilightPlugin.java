@@ -449,7 +449,7 @@ public final class TwilightPlugin extends JavaPlugin {
         if (!playerHeadsEnabled()) return;
         try {
             playerHeads = com.siberanka.twilight.integration.heads.PlayerHeads.start(this, getDataFolder().toPath().resolve("player-heads.txt"));
-            if (getConfig().getInt("geyser.player-head-skins-of-players", 1024) > 0) {
+            if (playerSkins == null && getConfig().getInt("geyser.player-head-skins-of-players", 1024) > 0) {
                 playerSkins = com.siberanka.twilight.integration.heads.PlayerSkins.start(this,
                         getDataFolder().toPath().resolve("player-skins.txt"));
             }
@@ -716,6 +716,10 @@ public final class TwilightPlugin extends JavaPlugin {
                     + "restart with -Duser.language=en -Duser.country=US; keep the generated mapping names unchanged.");
         }
         if (getConfig().getBoolean("ui.java-chat-sprites", false)) {
+            if (playerSkins == null) {
+                playerSkins = com.siberanka.twilight.integration.heads.PlayerSkins.start(this,
+                        getDataFolder().toPath().resolve("player-skins.txt"));
+            }
             if (!effectiveConfig().javaTextLayout()) {
                 getLogger().warning("ui.java-chat-sprites needs ui.java-text-layout to be enabled.");
             }
@@ -1002,6 +1006,14 @@ public final class TwilightPlugin extends JavaPlugin {
                         .filter(com.siberanka.twilight.integration.display.DisplayedItems::matters)
                         .collect(java.util.stream.Collectors.toUnmodifiableSet());
         java.util.Set<String> chatSpriteKeys = chatSprites == null ? java.util.Set.of() : chatSprites.keys();
+        java.util.Set<String> usedChatHeads = chatSpriteKeys.stream()
+                .filter(key -> key.startsWith("twilight:heads|minecraft:"))
+                .map(key -> key.substring("twilight:heads|minecraft:".length()))
+                .map(head -> head.endsWith("/hat") ? head.substring(0, head.length() - 4) : head)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        java.util.Map<String, String> chatHeadsKnown = chatSprites == null || playerSkins == null ? java.util.Map.of()
+                : playerSkins.heads().entrySet().stream().filter(entry -> usedChatHeads.contains(entry.getKey()))
+                        .collect(java.util.stream.Collectors.toUnmodifiableMap(java.util.Map.Entry::getKey, java.util.Map.Entry::getValue));
         var heads = playerHeads;
         java.util.Set<String> headSkins = heads == null || !playerHeadsEnabled() ? java.util.Set.of() : heads.skins();
         java.util.Set<String> headNames = heads == null || !playerHeadsEnabled() ? java.util.Set.of() : heads.names();
@@ -1073,6 +1085,7 @@ public final class TwilightPlugin extends JavaPlugin {
                                 : Integer.toHexString(new java.util.TreeSet<>(shownItems).hashCode()))
                         + "|own=" + Integer.toHexString(new java.util.TreeSet<>(shownOwn).hashCode())
                         + "|sprites=" + Integer.toHexString(new java.util.TreeSet<>(chatSpriteKeys).hashCode())
+                        + (chatSprites == null ? "" : "|chat-heads=" + Integer.toHexString(new java.util.TreeMap<>(chatHeadsKnown).hashCode()))
                         + "|heads=" + Integer.toHexString(java.util.Objects.hash(headSkins, headNames)) + "|pocket=" + pocketContainerLayout()
                         + "|scoreboard=" + scoreboardNumbers()
                         + "|sidebar=" + sidebarWidth()
@@ -1116,7 +1129,10 @@ public final class TwilightPlugin extends JavaPlugin {
                         build = new BedrockPackCompiler(getDataFolder().toPath(), effectiveConfig(), minecraftVersion)
                                 .withCraftEngineYield(conflictAssessment.craftEngine())
                                 .withServerBiomes(world.biomes(), world.current())
-                                .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withChatSprites(chatSpriteKeys).withDisplayedOwnModels(shownOwn)
+                                .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withChatSprites(chatSpriteKeys)
+                                .withChatHeads(chatHeadsKnown, getDataFolder().toPath().resolve("cache/skins"),
+                                        getDataFolder().toPath().resolve("cache/chat-head-profiles.txt"), getConfig().getBoolean("generation.download-vanilla-assets", true))
+                                .withDisplayedOwnModels(shownOwn)
                                 .withPlayerHeads(headSkins, headNames, getDataFolder().toPath().resolve("cache/skins"), playerHeadsEnabled())
                                 .withPlayerSkins(joinedSkins)
                                 .withExperimentalFeatures(features)
@@ -1144,7 +1160,10 @@ public final class TwilightPlugin extends JavaPlugin {
                         build = new BedrockPackCompiler(getDataFolder().toPath(), effectiveConfig().withStrict(false), minecraftVersion)
                                 .withCraftEngineYield(conflictAssessment.craftEngine())
                                 .withServerBiomes(world.biomes(), world.current())
-                                .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withChatSprites(chatSpriteKeys).withDisplayedOwnModels(shownOwn)
+                                .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withChatSprites(chatSpriteKeys)
+                                .withChatHeads(chatHeadsKnown, getDataFolder().toPath().resolve("cache/skins"),
+                                        getDataFolder().toPath().resolve("cache/chat-head-profiles.txt"), getConfig().getBoolean("generation.download-vanilla-assets", true))
+                                .withDisplayedOwnModels(shownOwn)
                                 .withPlayerHeads(headSkins, headNames, getDataFolder().toPath().resolve("cache/skins"), playerHeadsEnabled())
                                 .withPlayerSkins(joinedSkins)
                                 .withExperimentalFeatures(features)

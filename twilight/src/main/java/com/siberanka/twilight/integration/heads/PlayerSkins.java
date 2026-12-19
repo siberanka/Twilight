@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -43,6 +44,7 @@ public final class PlayerSkins implements Listener, AutoCloseable {
     private final Plugin plugin;
     private final Path file;
     private final Map<String, Long> seen = new ConcurrentHashMap<>();
+    private final Map<String, String> profiles = new ConcurrentHashMap<>();
     private final AtomicBoolean saving = new AtomicBoolean();
 
     private PlayerSkins(Plugin plugin, Path file) {
@@ -78,9 +80,25 @@ public final class PlayerSkins implements Listener, AutoCloseable {
             if (hash == null) return;
             Long previous = seen.put(hash, System.currentTimeMillis() / 1000);
             if (previous == null && seen.size() > MAX_KEPT) forgetOldest();
+            String name = player.getName();
+            if (name.matches("[A-Za-z0-9_]{3,16}")) {
+                putProfile(profiles, "n/" + name.toLowerCase(Locale.ROOT), hash);
+            }
+            putProfile(profiles, "u/" + player.getUniqueId().toString().replace("-", ""), hash);
             save();
         } catch (RuntimeException | LinkageError unreadable) {
             // A profile without textures (offline mode): nothing to keep.
+        }
+    }
+
+    /** Skin hashes of the players who joined, by chat head ({@code n/<name>} and {@code u/<uuid>}). */
+    public Map<String, String> heads() {
+        return Map.copyOf(profiles);
+    }
+
+    private static void putProfile(Map<String, String> profiles, String head, String hash) {
+        if (profiles.size() <= 2 * MAX_KEPT || profiles.containsKey(head)) {
+            profiles.put(head, hash);
         }
     }
 
@@ -105,16 +123,26 @@ public final class PlayerSkins implements Listener, AutoCloseable {
         if (!Files.isRegularFile(file)) return;
         try {
             for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                String[] parts = line.strip().split(" ");
-                if (parts.length != 2 || !HeadTextures.valid(parts[0]) || seen.size() >= MAX_KEPT) continue;
-                try {
-                    seen.put(parts[0], Long.parseLong(parts[1]));
-                } catch (NumberFormatException ignored) {
-                    // A damaged line.
-                }
+                parseLine(line, seen, profiles);
             }
         } catch (IOException | RuntimeException unreadable) {
             plugin.getLogger().warning("Could not read " + file.getFileName() + "; player skins are learned again.");
+        }
+    }
+
+    static void parseLine(String line, Map<String, Long> seen, Map<String, String> profiles) {
+        String[] parts = line.strip().split("\\s+");
+        if (parts.length < 2 || !HeadTextures.valid(parts[0]) || seen.size() >= MAX_KEPT) return;
+        try {
+            long time = Long.parseLong(parts[1]);
+            seen.put(parts[0], time);
+            for (int i = 2; i < parts.length; i++) {
+                if (parts[i].matches("n/[a-z0-9_]{3,16}|u/[0-9a-f]{32}")) {
+                    putProfile(profiles, parts[i], parts[0]);
+                }
+            }
+        } catch (NumberFormatException ignored) {
+            // A damaged line.
         }
     }
 
@@ -137,7 +165,13 @@ public final class PlayerSkins implements Listener, AutoCloseable {
         try {
             Files.createDirectories(file.toAbsolutePath().getParent());
             List<String> lines = new ArrayList<>();
-            seen.forEach((hash, time) -> lines.add(hash + ' ' + time));
+            Map<String, List<String>> headsBySkin = new java.util.HashMap<>();
+            profiles.forEach((head, hash) -> headsBySkin.computeIfAbsent(hash, ignored -> new ArrayList<>()).add(head));
+            seen.forEach((hash, time) -> {
+                List<String> heads = headsBySkin.getOrDefault(hash, List.of()).stream().sorted().toList();
+                String suffix = heads.isEmpty() ? "" : " " + String.join(" ", heads);
+                lines.add(hash + ' ' + time + suffix);
+            });
             lines.sort(null);
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
             Files.write(temporary, lines, StandardCharsets.UTF_8);

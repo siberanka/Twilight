@@ -1,7 +1,20 @@
-# Twilight 1.0.6-pre.16 - prerelease
+# Twilight 1.0.6-pre.17 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
 
+2026-12-19.
+
+**Player heads in chat.** With `ui.java-chat-sprites` on, Java 26.1+ player head objects (`"object":"player"`) are now drawn inline as 8x8 faces at Java size, with the hat layer when the object asks for it, instead of text such as `[Notch head]`. The skin comes from the object's own textures, from players who joined the server, from the Mojang profile service by name or UUID (when `generation.download-vanilla-assets` is on, cached in `plugins/Twilight/cache/chat-head-profiles.txt`) or else from Java's default skin for that player, as Java picks it. Heads work with Geyser on the backend and on twilight-proxy.
+
+**Fixed.** Servers whose packs have no custom fonts now learn chat sprites and heads. Before, nothing was learned until a pack with a text layout existed, so the opt-in sprites of 1.0.6-pre.7 never appeared on such servers. Player skins are cleaned up as Java does: a legacy 64x32 skin's hat layer that has no see-through pixel is ignored, so heads such as Notch's no longer show a black square, in chat or on head models. Skins cached by earlier versions are reused without downloading them again.
+
+**Tested.** On Paper 26.3 with Geyser and no custom fonts, a Bedrock client first saw head names; the server learned the heads, built the pack and after rejoining drew Notch's and jeb_'s faces from Mojang, the client's own Floodgate skin and Java's default skin for an unknown offline name. On Velocity with Geyser on the proxy and Paper 1.21.11 behind it, a head and a block sprite were learned from the proxy and drawn after the rejoin.
+
+The notes below describe previous releases.
+
+---
+
+## Twilight 1.0.6-pre.16 - prerelease
 2026-12-19.
 
 **Chat sprites behind twilight-proxy.** With Geyser on twilight-proxy, the proxy now reports the Java chat block and item sprites it lays out to the backend the player is on, over the signed pack channel. With `ui.java-chat-sprites` on that backend, they are drawn inline after its next build, as with Geyser on the backend. Update Twilight and twilight-proxy together.
@@ -13,8 +26,6 @@
 **Note.** The 1.0.6-pre.11 notes listed emoji missing from Bedrock's font as a limit. Neither Minecraft's fonts nor CustomFishing's pack draw its fishing rod emoji, so Java shows the same missing-character box.
 
 **Tested.** On Velocity with Geyser and Floodgate on the proxy and Paper 1.21.11 behind it, a Bedrock client saw a diamond block sprite as a name; the backend learned it from the proxy within seconds and built the pack, and after rejoining the sprite was drawn inline in chat. On Paper 26.3 with Geyser, a datapack dialog shown by id showed its icons in the title, body and button, where 1.0.6-pre.15 showed plain letters; inline dialogs were unchanged.
-
-The notes below describe previous releases.
 
 ---
 
@@ -914,6 +925,20 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.6-pre.17 - ön sürüm
+
+2026-12-19.
+
+**Sohbette oyuncu kafaları.** `ui.java-chat-sprites` açıkken Java 26.1+ oyuncu kafası nesneleri (`"object":"player"`) artık `[Notch head]` gibi yazı yerine Java boyutunda 8x8 yüz olarak, nesne isterse şapka katmanıyla satır içinde çizilir. Skin nesnenin kendi dokularından, sunucuya katılmış oyunculardan, ada veya UUID'ye göre Mojang profil hizmetinden (`generation.download-vanilla-assets` açıkken; `plugins/Twilight/cache/chat-head-profiles.txt` içinde önbelleğe alınır) ya da bunlar yoksa Java'nın o oyuncu için seçtiği varsayılan skin'den alınır. Kafalar Geyser arka uçtayken de twilight-proxy üzerindeyken de çalışır.
+
+**Düzeltildi.** Paketinde özel font olmayan sunucular artık sohbet sprite'larını ve kafaları öğrenir. Önceden yazı yerleşimli bir paket oluşana kadar hiçbir şey öğrenilmiyordu; bu yüzden 1.0.6-pre.7'nin isteğe bağlı sprite'ları böyle sunucularda hiç görünmüyordu. Oyuncu skin'leri Java'daki gibi temizlenir: eski 64x32 bir skin'in hiç saydam pikseli olmayan şapka katmanı yok sayılır; böylece Notch'unki gibi kafalar sohbette ve kafa modellerinde artık siyah kare göstermez. Önceki sürümlerin önbelleğe aldığı skin'ler yeniden indirilmeden kullanılır.
+
+**Testler.** Geyser'li ve özel fontu olmayan Paper 26.3'te bir Bedrock istemcisi önce kafa adlarını gördü; sunucu kafaları öğrenip paketi derledi ve yeniden girişten sonra Mojang'dan gelen Notch ve jeb_ yüzlerini, istemcinin kendi Floodgate skin'ini ve bilinmeyen bir çevrimdışı ad için Java'nın varsayılan skin'ini çizdi. Proxy'de Geyser bulunan Velocity ile arkasındaki Paper 1.21.11'de bir kafa ve bir blok sprite'ı proxy'den öğrenildi ve yeniden girişten sonra çizildi.
+
+Aşağıdaki notlar önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.6-pre.16 - ön sürüm
 
 2026-12-19.
@@ -927,8 +952,6 @@ Geyser 2.11.3; other Geyser core versions require validation.
 **Not.** 1.0.6-pre.11 notları Bedrock fontunda bulunmayan emojileri bir sınır olarak listeliyordu. Ne Minecraft'ın fontları ne de CustomFishing'in paketi olta emojisini çizer; Java da aynı eksik karakter kutusunu gösterir.
 
 **Testler.** Proxy'de Geyser ve Floodgate bulunan Velocity ile arkasındaki Paper 1.21.11 üzerinde bir Bedrock istemcisi elmas blok sprite'ını önce adıyla gördü; arka uç sprite'ı saniyeler içinde proxy'den öğrenip paketi derledi ve yeniden girişten sonra sprite sohbette satır içinde çizildi. Geyser'li Paper 26.3'te kimlikle gösterilen bir datapack diyaloğu başlıkta, gövdede ve düğmede simgelerini gösterdi; 1.0.6-pre.15 burada düz harfler gösteriyordu. Satır içi diyaloglar değişmedi.
-
-Aşağıdaki notlar önceki sürümleri anlatır.
 
 ---
 

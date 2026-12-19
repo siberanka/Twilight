@@ -4,6 +4,17 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.6-pre.17 - 2026-12-19
+
+### Added
+
+- With `ui.java-chat-sprites` on, Java 26.1+ player head objects in chat are drawn as 8x8 faces at Java size, with the hat layer when requested. Skins come from the object's textures, players who joined, the Mojang profile service (when `generation.download-vanilla-assets` is on; cached in `cache/chat-head-profiles.txt`) or Java's default skins.
+
+### Fixed
+
+- Servers whose packs have no custom fonts now learn chat sprites; before, no sprite was learned until a pack with a text layout existed.
+- Player skins are cleaned up as Java does: a legacy 64x32 skin's hat layer without any see-through pixel is ignored, so heads such as Notch's no longer show a black square on head models. Skins cached by earlier versions are reused.
+
 ## 1.0.6-pre.16 - 2026-12-19
 
 ### Added
@@ -678,6 +689,17 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.6-pre.17 - 2026-12-19
+
+##### Eklenenler
+
+- `ui.java-chat-sprites` açıkken Java 26.1+ sohbetindeki oyuncu kafası nesneleri Java boyutunda 8x8 yüz olarak, istenirse şapka katmanıyla çizilir. Skin'ler nesnenin dokularından, katılmış oyunculardan, Mojang profil hizmetinden (`generation.download-vanilla-assets` açıkken; `cache/chat-head-profiles.txt` içinde önbelleğe alınır) veya Java'nın varsayılan skin'lerinden alınır.
+
+##### Düzeltilenler
+
+- Paketinde özel font olmayan sunucular artık sohbet sprite'larını öğrenir; önceden yazı yerleşimli bir paket oluşana kadar hiçbir sprite öğrenilmiyordu.
+- Oyuncu skin'leri Java'daki gibi temizlenir: eski 64x32 bir skin'in hiç saydam pikseli olmayan şapka katmanı yok sayılır; böylece Notch'unki gibi kafalar kafa modellerinde artık siyah kare göstermez. Önceki sürümlerin önbelleğe aldığı skin'ler yeniden kullanılır.
 
 #### 1.0.6-pre.16 - 2026-12-19
 

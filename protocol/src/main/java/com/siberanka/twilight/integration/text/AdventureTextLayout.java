@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 siberanka. Twilight License (PolyForm Noncommercial 1.0.0 + terms), see LICENSE. */
 package com.siberanka.twilight.integration.text;
 
+import com.siberanka.twilight.text.HeadSprites;
 import com.siberanka.twilight.text.LayeredTextLayout;
 import com.siberanka.twilight.text.SpriteFonts;
 import com.siberanka.twilight.text.TextLayout;
@@ -10,6 +11,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 
@@ -390,7 +392,9 @@ final class AdventureTextLayout {
     record Adventure(Class<?> component, Class<?> textComponent, Class<?> scoreComponent, Class<?> nbtComponent, Method children, Method withChildren,
                      Method style, Method font, Method keyString, Method content, Method withContent,
                      Method text, Method append, Method decoration, Object boldDecoration, Method color,
-                     Class<?> objectComponent, Class<?> spriteContents, Method objectContents, Method atlas, Method sprite) {
+                     Class<?> objectComponent, Class<?> spriteContents, Method objectContents, Method atlas, Method sprite,
+                     Class<?> headContents, Method headName, Method headId, Method headProperties, Method headHat,
+                     Method propertyName, Method propertyValue) {
         static Adventure of(Object sample) throws ReflectiveOperationException {
             Adventure cached = ADVENTURE.get(sample.getClass());
             if (cached != null) return cached;
@@ -422,6 +426,34 @@ final class AdventureTextLayout {
                     sprite = null;
                 }
             }
+            Class<?> headContents = optionalClass(base + ".text.object.PlayerHeadObjectContents", loader);
+            Class<?> property = optionalClass(base + ".text.object.PlayerHeadObjectContents$ProfileProperty", loader);
+            Method headName = null;
+            Method headId = null;
+            Method headProperties = null;
+            Method headHat = null;
+            Method propertyName = null;
+            Method propertyValue = null;
+            if (objectContents != null && headContents != null && property != null) {
+                try {
+                    headName = headContents.getMethod("name");
+                    headId = headContents.getMethod("id");
+                    headProperties = headContents.getMethod("profileProperties");
+                    headHat = headContents.getMethod("hat");
+                    propertyName = property.getMethod("name");
+                    propertyValue = property.getMethod("value");
+                } catch (NoSuchMethodException ignored) {
+                    headContents = null;
+                    headName = null;
+                    headId = null;
+                    headProperties = null;
+                    headHat = null;
+                    propertyName = null;
+                    propertyValue = null;
+                }
+            } else {
+                headContents = null;
+            }
             Adventure adventure = new Adventure(component, textComponent,
                     optionalClass(base + ".text.ScoreComponent", loader), optionalClass(base + ".text.NBTComponent", loader),
                     component.getMethod("children"), component.getMethod("children", List.class),
@@ -429,7 +461,8 @@ final class AdventureTextLayout {
                     textComponent.getMethod("content"), textComponent.getMethod("content", String.class),
                     component.getMethod("text", String.class), component.getMethod("append", component),
                     style.getMethod("decoration", decorations), bold, style.getMethod("color"),
-                    objectComponent, spriteContents, objectContents, atlas, sprite);
+                    objectComponent, spriteContents, objectContents, atlas, sprite,
+                    headContents, headName, headId, headProperties, headHat, propertyName, propertyValue);
             ADVENTURE.put(sample.getClass(), adventure);
             return adventure;
         }
@@ -439,9 +472,26 @@ final class AdventureTextLayout {
         String[] sprite(Object value) throws ReflectiveOperationException {
             if (objectContents == null || !objectComponent.isInstance(value)) return null;
             Object contents = objectContents.invoke(value);
-            if (!spriteContents.isInstance(contents)) return null;
-            return new String[]{(String) keyString.invoke(atlas.invoke(contents)),
-                    (String) keyString.invoke(sprite.invoke(contents))};
+            if (spriteContents.isInstance(contents)) {
+                return new String[]{(String) keyString.invoke(atlas.invoke(contents)),
+                        (String) keyString.invoke(sprite.invoke(contents))};
+            }
+            if (headContents != null && headContents.isInstance(contents)) {
+                String name = (String) headName.invoke(contents);
+                UUID id = (UUID) headId.invoke(contents);
+                List<?> properties = (List<?>) headProperties.invoke(contents);
+                boolean hat = (Boolean) headHat.invoke(contents);
+                String textures = null;
+                for (Object property : properties) {
+                    if ("textures".equals(propertyName.invoke(property))) {
+                        textures = (String) propertyValue.invoke(property);
+                        break;
+                    }
+                }
+                String path = HeadSprites.path(name, id, textures, hat);
+                return path == null ? null : new String[]{HeadSprites.ATLAS, path};
+            }
+            return null;
         }
 
         boolean isTransparent(Object value) {

@@ -78,6 +78,104 @@ class SpriteGlyphTest {
         }
     }
 
+    @Test
+    void drawsPlayerHeadFaceWithHat() throws Exception {
+        Output output = compile(Set.of("twilight:heads|minecraft:n/notch/hat"),
+                head -> head.equals("n/notch") ? skin() : null);
+        BufferedImage page = headPage(output, "twilight:s/twilight/heads/minecraft/n/notch/hat");
+        int glyph = headGlyph(output, "twilight:s/twilight/heads/minecraft/n/notch/hat");
+        int size = page.getWidth() / 16;
+        int x = (glyph & 15) * size;
+        int y = ((glyph & 255) >>> 4) * size + size / 2 - 4;
+        int blue = page.getRGB(x, y);
+        int red = page.getRGB(x + 4, y + 4);
+        assertTrue((blue & 255) > ((blue >>> 16) & 255));
+        assertTrue(((red >>> 16) & 255) > (red & 255));
+        assertTrue(output.result().problems().isEmpty(), output.result().problems().toString());
+        assertTrue(output.result().notices().isEmpty(), output.result().notices().toString());
+    }
+
+    @Test
+    void headWithoutHatKeepsFace() throws Exception {
+        Output output = compile(Set.of("twilight:heads|minecraft:n/notch"), head -> skin());
+        String font = "twilight:s/twilight/heads/minecraft/n/notch";
+        BufferedImage page = headPage(output, font);
+        int glyph = headGlyph(output, font);
+        int size = page.getWidth() / 16;
+        int x = (glyph & 15) * size;
+        int y = ((glyph & 255) >>> 4) * size + size / 2 - 4;
+        int red = page.getRGB(x, y);
+        assertTrue(((red >>> 16) & 255) > (red & 255));
+    }
+
+    @Test
+    void legacySkinWithSolidHatLayerShowsFace() throws Exception {
+        BufferedImage legacy = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 32; y++) {
+            for (int x = 32; x < 64; x++) legacy.setRGB(x, y, 0xFF000000);
+        }
+        for (int y = 8; y < 16; y++) {
+            for (int x = 8; x < 16; x++) legacy.setRGB(x, y, 0x00FF0000);
+        }
+        String font = "twilight:s/twilight/heads/minecraft/n/notch/hat";
+        Output output = compile(Set.of("twilight:heads|minecraft:n/notch/hat"), head -> legacy);
+        BufferedImage page = headPage(output, font);
+        int glyph = headGlyph(output, font);
+        int size = page.getWidth() / 16;
+        int pixel = page.getRGB((glyph & 15) * size + 4, ((glyph & 255) >>> 4) * size + size / 2);
+        assertEquals(0xFF, pixel >>> 24);
+        assertTrue(((pixel >>> 16) & 255) > (pixel & 255));
+    }
+
+    @Test
+    void unknownHeadSkinIsSkipped() throws Exception {
+        Output output = compile(Set.of("twilight:heads|minecraft:n/notch"), head -> null);
+        assertFalse(output.files().containsKey("twilight/text-layout.json"));
+        assertTrue(output.result().notices().stream()
+                .anyMatch(notice -> notice.contains("chat player head skin unavailable")));
+    }
+
+    private int headGlyph(Output output, String font) {
+        var json = JsonParser.parseString(new String(output.files().get("twilight/text-layout.json"),
+                StandardCharsets.UTF_8)).getAsJsonObject();
+        var entry = json.getAsJsonObject("fonts").getAsJsonObject(font).getAsJsonArray("FFFC");
+        assertEquals(8f, entry.get(4).getAsFloat());
+        return entry.get(0).getAsInt();
+    }
+
+    private BufferedImage headPage(Output output, String font) throws Exception {
+        int glyph = headGlyph(output, font);
+        byte[] page = output.files().get("font/glyph_%02X.png".formatted(glyph >>> 8));
+        assertNotNull(page);
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(page));
+        assertNotNull(image);
+        return image;
+    }
+
+    private BufferedImage skin() {
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 8; y < 16; y++) {
+            for (int x = 8; x < 16; x++) {
+                image.setRGB(x, y, 0xFFFF0000);
+            }
+        }
+        image.setRGB(40, 8, 0xFF0000FF);
+        return image;
+    }
+
+    private Output compile(Set<String> keys, java.util.function.Function<String, BufferedImage> skins) throws Exception {
+        var config = new TwilightConfig(false, true, false, false, 40, 100, 10_000_000, 1000,
+                false, false, List.of(), "auto", false, false, 3);
+        try (var index = ResourceIndex.build(List.of(new ContentSource("test", ContentSource.Kind.RESOURCE_PACK,
+                root, 1)), config)) {
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            BitmapFontCompiler compiler = new BitmapFontCompiler(index, null, false, true);
+            compiler.withSprites(keys);
+            compiler.withHeadSkins(skins);
+            return new Output(compiler.compile(files), files);
+        }
+    }
+
     private void texture(String name, int width, int height) throws Exception {
         Path path = root.resolve("assets/minecraft/textures/block/" + name + ".png");
         Files.createDirectories(path.getParent());
