@@ -12,6 +12,12 @@ public interface ModelSource {
     /** Whether the plugin is installed and its API could be reached. */
     boolean available();
 
+    /** The model plugin version (diagnostics), or "-" when unknown. */
+    default String version() { return "-"; }
+
+    /** Why the API is unavailable, or "ok" when it was reached (diagnostics). */
+    default String apiStatus() { return available() ? "ok" : "API not reachable"; }
+
     /** The model on this entity right now (a copy of its state), or null when it has none. */
     ModelSnapshot snapshot(Entity entity);
 

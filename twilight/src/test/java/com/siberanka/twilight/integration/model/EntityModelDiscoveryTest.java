@@ -239,6 +239,88 @@ class EntityModelDiscoveryTest {
         assertEquals(List.of(id), marked);
     }
 
+    @Test void reportsProviderApiStatusInDiagnosticsAndLogsOnce() throws Exception {
+        var warnings = new java.util.concurrent.atomic.AtomicInteger();
+        Logger log = new Logger("twilight-test", null) {
+            @Override public void log(java.util.logging.Level level, String msg) {
+                if (level.intValue() >= java.util.logging.Level.WARNING.intValue()) warnings.incrementAndGet();
+            }
+        };
+        Plugin engine = stub(Plugin.class, (proxy, method, args) -> switch (method.getName()) {
+            case "getName" -> "ModelEngine";
+            case "getLogger" -> log;
+            default -> fail("Unexpected plugin access: " + method);
+        });
+        ModelSource unavailable = new ModelSource() {
+            @Override public String provider() { return "modelengine"; }
+            @Override public boolean available() { return false; }
+            @Override public String version() { return "4.2.0"; }
+            @Override public String apiStatus() { return "method getModeledEntity(Entity) not found"; }
+            @Override public ModelSnapshot snapshot(Entity e) { return null; }
+            @Override public void listen(Plugin plugin, Consumer<Entity> added, Consumer<Entity> removed) {}
+        };
+        Plugin twilight = stub(Plugin.class, (proxy, method, args) -> switch (method.getName()) {
+            case "getName" -> "Twilight";
+            case "getLogger" -> log;
+            default -> fail("Unexpected plugin access: " + method);
+        });
+        runtime = new EntityModelRuntime(twilight, emptySink(), false, ignored -> unavailable);
+        assertFalse(runtime.attach(engine));
+        assertFalse(runtime.attach(engine), "still unavailable on the next event");
+        assertEquals(1, warnings.get(), "the provider warning is logged once");
+        var lines = runtime.report();
+        assertTrue(lines.stream().anyMatch(line -> line.equals(
+                "Model provider ModelEngine 4.2.0: API not reachable (method getModeledEntity(Entity) not found); models stay in display mode")),
+                lines.toString());
+    }
+
+    @Test void reportsAttachedProviderVersionInDiagnostics() throws Exception {
+        Plugin engine = stub(Plugin.class, (proxy, method, args) -> switch (method.getName()) {
+            case "getName" -> "BetterModel";
+            case "getLogger" -> Logger.getAnonymousLogger();
+            default -> fail("Unexpected plugin access: " + method);
+        });
+        ModelSource available = new ModelSource() {
+            @Override public String provider() { return "bettermodel"; }
+            @Override public boolean available() { return true; }
+            @Override public String version() { return "3.8.0"; }
+            @Override public ModelSnapshot snapshot(Entity e) { return null; }
+            @Override public void listen(Plugin plugin, Consumer<Entity> added, Consumer<Entity> removed) {}
+        };
+        runtime = new EntityModelRuntime(plugin("Twilight"), emptySink(), false, ignored -> available);
+        assertTrue(runtime.attach(engine));
+        assertTrue(runtime.report().stream().anyMatch(line ->
+                line.equals("Model provider BetterModel 3.8.0: attached (entity models active)")),
+                runtime.report().toString());
+    }
+
+    @Test void modelPluginSourcesNameTheMissingApiMethod() {
+        Plugin stub = stub(Plugin.class, (proxy, method, args) -> switch (method.getName()) {
+            case "getName" -> "ModelEngine";
+            case "getDescription" -> null;
+            default -> fail("Unexpected plugin access: " + method);
+        });
+        ModelEngineSource engine = new ModelEngineSource(stub);
+        assertFalse(engine.available());
+        assertEquals("-", engine.version());
+        assertTrue(engine.apiStatus().contains("com.ticxo.modelengine.api.ModelEngineAPI"), engine.apiStatus());
+        BetterModelSource better = new BetterModelSource(stub);
+        assertFalse(better.available());
+        assertEquals("-", better.version());
+        assertTrue(better.apiStatus().contains("kr.toxicity.model.api.BetterModel"), better.apiStatus());
+        assertTrue(ModelEngineSource.describeApiFailure(new NoSuchMethodException("getModeledEntity(Entity)"))
+                .contains("method getModeledEntity(Entity) not found"));
+    }
+
+    private ModelSink emptySink() {
+        return stub(ModelSink.class, (proxy, method, args) -> switch (method.getName()) {
+            case "catalog" -> EntityModelCatalog.EMPTY;
+            case "liveEntities", "spawns", "removedDisplays" -> 0;
+            case "spawnStats" -> "";
+            default -> null;
+        });
+    }
+
     private ModelSnapshot snapshot(String provider, UUID uuid) {
         return stub(ModelSnapshot.class, (proxy, method, args) -> switch (method.getName()) {
             case "provider" -> provider;

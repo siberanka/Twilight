@@ -79,6 +79,8 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
     private Runnable cancelFolia;
     private volatile boolean closed;
     private boolean flushQueued;
+    /** Provider diagnostics (`ModelEngine 4.2.0: API not reachable ...`), shown by `/twilight diagnose`. */
+    private final Map<String, String> providerStatus = new java.util.LinkedHashMap<>();
     private java.util.function.Predicate<EntityModelCatalog.Model> availableModels = model -> true;
 
     public EntityModelRuntime availableModels(java.util.function.Predicate<EntityModelCatalog.Model> available) {
@@ -235,7 +237,9 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         if (trackingTransport != null && paperTrackEvent()) Bukkit.getPluginManager().registerEvents(new PaperTrackListener(this), plugin);
         for (String name : List.of("ModelEngine", "BetterModel")) {
             Plugin provider = Bukkit.getPluginManager().getPlugin(name);
-            if (provider != null && provider.isEnabled()) attach(provider);
+            if (provider == null) providerStatus.put(name, name + ": not installed");
+            else if (!provider.isEnabled()) providerStatus.put(name, name + ": disabled");
+            else attach(provider);
         }
         scan();
         if (folia) cancelFolia = Folia.repeat(plugin, this::runFolia);
@@ -247,7 +251,13 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
         if (!name.equals("ModelEngine") && !name.equals("BetterModel")) return false;
         if (providers.get(name) == provider) return true;
         ModelSource source = sourceFactory.apply(provider);
-        if (!source.available()) return false;
+        if (!source.available()) {
+            String status = name + " " + source.version() + ": API not reachable (" + source.apiStatus() + "); models stay in display mode";
+            providerStatus.put(name, status);
+            if (reported.add("provider:" + name)) plugin.getLogger().warning(status);
+            return false;
+        }
+        providerStatus.put(name, name + " " + source.version() + ": attached (entity models active)");
         ModelSource previous = sources.put(source.provider(), source);
         if (previous != null) detach(previous);
         providers.put(name, provider);
@@ -744,6 +754,7 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             }
         }
         List<String> lines = new ArrayList<>();
+        for (String status : providerStatus.values()) lines.add("Model provider " + status);
         lines.add("Entity models: " + bedrock.size() + " Bedrock player(s) in reach, " + events + " model event(s), " + scanned + " entities scanned, " + respawns + " viewer respawn(s), " + hurtFrames + " damage-flash frame(s)");
         lines.add("Entity models: " + entity + (bridge instanceof ProxyModelSink ? " marked for proxy entity mode, " : " marked for local entity mode, ") + display + " in display mode"
                 + (now.isEmpty() ? "" : " " + now) + "; " + bridge.liveEntities() + " alive for Bedrock viewers, "
@@ -793,8 +804,11 @@ public final class EntityModelRuntime implements AutoCloseable, org.bukkit.event
             if (bridge instanceof ProxyModelSink) close();
             return;
         }
-        if (!providers.remove(disabled.getName(), disabled)) return;
-        String key = disabled.getName().toLowerCase(java.util.Locale.ROOT);
+        String name = disabled.getName();
+        if (!name.equals("ModelEngine") && !name.equals("BetterModel")) return;
+        providerStatus.put(name, name + ": disabled");
+        if (!providers.remove(name, disabled)) return;
+        String key = name.toLowerCase(java.util.Locale.ROOT);
         ModelSource source = sources.remove(key);
         if (source != null) detach(source);
     }

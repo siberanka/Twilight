@@ -37,9 +37,15 @@ public final class BetterModelSource implements ModelSource {
     private final Map<UUID, Object> created = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<Class<?>, Field> tintFields = new java.util.concurrent.ConcurrentHashMap<>();
 
+    private final String apiStatus;
+
     BetterModelSource(Plugin plugin) {
         this.plugin = plugin;
-        if (plugin == null) return;
+        if (plugin == null) {
+            apiStatus = "plugin not installed";
+            return;
+        }
+        String status = "ok";
         try {
             loader = plugin.getClass().getClassLoader();
             Class<?> api = Class.forName("kr.toxicity.model.api.BetterModel", false, loader);
@@ -48,7 +54,9 @@ public final class BetterModelSource implements ModelSource {
             eventBus = api.getMethod("eventBus");
         } catch (ReflectiveOperationException | LinkageError unavailable) {
             registryOrNull = null;
+            status = ModelEngineSource.describeApiFailure(unavailable);
         }
+        apiStatus = status;
     }
 
     @Override public String provider() { return "bettermodel"; }
@@ -56,7 +64,15 @@ public final class BetterModelSource implements ModelSource {
     @Override public boolean available() { return plugin != null && registryOrNull != null && plugin.isEnabled(); }
 
     /** The plugin version (diagnostics). */
-    public String version() { return plugin == null ? "-" : plugin.getDescription().getVersion(); }
+    @Override public String version() {
+        try {
+            return plugin == null ? "-" : plugin.getDescription().getVersion();
+        } catch (RuntimeException unavailable) {
+            return "-";
+        }
+    }
+
+    @Override public String apiStatus() { return apiStatus; }
 
     private Object registry(UUID uuid) {
         try {

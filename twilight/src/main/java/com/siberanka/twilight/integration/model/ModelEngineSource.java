@@ -29,15 +29,19 @@ public final class ModelEngineSource implements ModelSource {
     private Method getUpdaters;
     private java.lang.reflect.Field uuidLookup;
     private Method modeledEntity;
+    private final String apiStatus;
 
     ModelEngineSource(Plugin engine) {
         this.engine = engine;
+        String status = "ok";
         try {
             Class<?> api = Class.forName("com.ticxo.modelengine.api.ModelEngineAPI", false, engine.getClass().getClassLoader());
             modeledEntity = api.getMethod("getModeledEntity", Entity.class);
         } catch (ReflectiveOperationException | LinkageError unavailable) {
             modeledEntity = null;
+            status = describeApiFailure(unavailable);
         }
+        apiStatus = status;
         if (modeledEntity == null) return;
         try {
             Class<?> api = modeledEntity.getDeclaringClass();
@@ -53,6 +57,23 @@ public final class ModelEngineSource implements ModelSource {
     @Override public String provider() { return "modelengine"; }
 
     @Override public boolean available() { return engine != null && modeledEntity != null && engine.isEnabled(); }
+
+    /** The plugin version (diagnostics). */
+    @Override public String version() {
+        try {
+            return engine == null ? "-" : engine.getDescription().getVersion();
+        } catch (RuntimeException unavailable) {
+            return "-";
+        }
+    }
+
+    @Override public String apiStatus() { return apiStatus; }
+
+    static String describeApiFailure(Throwable failure) {
+        if (failure instanceof ClassNotFoundException missing) return "class " + missing.getMessage() + " not found";
+        if (failure instanceof NoSuchMethodException missing) return "method " + missing.getMessage() + " not found";
+        return failure.getClass().getSimpleName() + (failure.getMessage() == null ? "" : ": " + failure.getMessage());
+    }
 
     /** What the API says about an entity (diagnostics). */
     public String probe(Entity entity) {

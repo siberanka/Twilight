@@ -918,6 +918,10 @@ entities on a server switch.
 
 ### Reading diagnostics
 
+`Model provider` lines name each ModelEngine and BetterModel install with its version and whether entity mode
+attached to it; a provider whose API could not be reached says why (for example a missing method) and that its
+models stay in display mode, and the same line is logged once at startup.
+
 Start with the build summary or `build-report.json` for conversion reasons such as `expression-keyframes`.
 In `/twilight diagnose`, `not-converted` points back to that report, and `ambiguous-model-source` indicates
 more than one matching model source. `no-bedrock-definition` means Geyser lacks the registered definition.
@@ -2389,6 +2393,10 @@ bu değişiklikleri kapsar. Arka uçlar imzalı model güncellemeleri gönderir.
 tutar ve sunucu değişiminde önceki arka ucun model varlıklarını temizler.
 
 ##### Tanılama çıktısını okuma
+
+`Model provider` satırları kurulu her ModelEngine ve BetterModel sürümünü ve varlık modunun ona bağlanıp
+bağlanmadığını yazar; API'sine ulaşılamayan sağlayıcı bunun nedenini (örneğin eksik bir metodu) ve modellerinin
+görüntüleme modunda kaldığını belirtir; aynı satır açılışta bir kez günlüğe de yazılır.
 
 `expression-keyframes` gibi dönüşüm nedenleri için derleme özetine veya `build-report.json` dosyasına bakın.
 `/twilight diagnose` çıktısında `not-converted` bu rapora işaret eder. `ambiguous-model-source` birden fazla
