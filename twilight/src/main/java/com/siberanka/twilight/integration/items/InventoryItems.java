@@ -9,9 +9,12 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
@@ -127,6 +130,46 @@ public final class InventoryItems implements Listener, AutoCloseable {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onClose(InventoryCloseEvent event) {
         if (event.getPlayer() instanceof Player player) scan(player);
+    }
+
+    /**
+     * Learns a custom stack as soon as a click moves it (a shop or menu item taken into the inventory): waiting for
+     * the inventory to close delayed the build by however long the player kept the menu open.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onClick(InventoryClickEvent event) {
+        for (ItemStack stack : clickedStacks(event)) record(stack);
+    }
+
+    /** Learns the stacks a drag puts into slots, and the cursor it came from. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDrag(InventoryDragEvent event) {
+        for (ItemStack stack : draggedStacks(event)) record(stack);
+    }
+
+    /** Learns items swapped between the main hand and the off hand. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onSwapHands(PlayerSwapHandItemsEvent event) {
+        record(event.getMainHandItem());
+        record(event.getOffHandItem());
+    }
+
+    /** The stacks a click involves: the clicked slot, the cursor, and the hotbar item swapped with a number key. */
+    static List<ItemStack> clickedStacks(InventoryClickEvent event) {
+        List<ItemStack> stacks = new ArrayList<>(3);
+        stacks.add(event.getCurrentItem());
+        stacks.add(event.getCursor());
+        int hotbar = event.getHotbarButton();
+        if (hotbar >= 0 && event.getWhoClicked() instanceof Player player) stacks.add(player.getInventory().getItem(hotbar));
+        return stacks;
+    }
+
+    /** The stacks a drag involves: the old cursor and every item it places into a slot. */
+    static List<ItemStack> draggedStacks(InventoryDragEvent event) {
+        List<ItemStack> stacks = new ArrayList<>(event.getNewItems().size() + 1);
+        stacks.add(event.getOldCursor());
+        stacks.addAll(event.getNewItems().values());
+        return stacks;
     }
 
     private void scan(Player player) {

@@ -95,7 +95,7 @@ Twilight does not extract protected assets or reproduce paid plugin internals. I
 
 ## Item conversion
 
-Opt-in `geyser.learn-inventory-items` schedules a build about a minute after noticing a new custom item on join, pickup or inventory close; direct inventory additions wait for one of those events, loot functions changing only counts, names, lore or enchantments are not evaluated, and backend biome changes alone do not trigger a build.
+Opt-in `geyser.learn-inventory-items` schedules a build about a minute after noticing a new custom item on join, pickup, click or drag in an inventory, hand swap or inventory close; a menu item taken with a click is learned right away instead of when the menu closes. Direct inventory additions by a plugin (without a click, pickup or close) wait for one of those events, loot functions changing only counts, names, lore or enchantments are not evaluated, and backend biome changes alone do not trigger a build.
 
 Implemented:
 
@@ -292,7 +292,7 @@ genel API'leri, belgelenmiş dosya biçimlerini ve sunucu işletmecisinin erişe
 
 #### Eşya dönüşümü
 
-İsteğe bağlı `geyser.learn-inventory-items`, katılma, eşya alma veya envanter kapatmada yeni bir özel eşya fark ettikten yaklaşık bir dakika sonrasına derleme planlar; doğrudan envantere eklenenler bu olaylardan birini bekler, yalnızca sayı, ad, açıklama veya büyü değiştiren ganimet işlevleri değerlendirilmez ve yalnızca arka uç biyomlarının değişmesi derleme başlatmaz.
+İsteğe bağlı `geyser.learn-inventory-items`, katılma, eşya alma, envanterde tıklama veya sürükleme, el değiştirme ya da envanter kapatmada yeni bir özel eşya fark ettikten yaklaşık bir dakika sonrasına derleme planlar; tıklamayla menüden alınan eşya, menü kapanınca değil hemen öğrenilir. Bir eklentinin doğrudan envantere eklediği eşyalar (tıklama, alma veya kapatma olmadan) bu olaylardan birini bekler, yalnızca sayı, ad, açıklama veya büyü değiştiren ganimet işlevleri değerlendirilmez ve yalnızca arka uç biyomlarının değişmesi derleme başlatmaz.
 
 Uygulananlar:
 
