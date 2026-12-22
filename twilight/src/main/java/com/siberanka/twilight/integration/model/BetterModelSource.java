@@ -29,6 +29,7 @@ public final class BetterModelSource implements ModelSource {
     private static final int NO_TINT = 0xFFFFFF;
 
     private final Plugin plugin;
+    private String apiFailure;
     private Method registryOrNull, platform, eventBus;
     private volatile boolean listening;
     private final List<Runnable> subscriptions = new ArrayList<>();
@@ -39,15 +40,19 @@ public final class BetterModelSource implements ModelSource {
 
     BetterModelSource(Plugin plugin) {
         this.plugin = plugin;
-        if (plugin == null) return;
+        if (plugin == null) {
+            apiFailure = "plugin not installed";
+            return;
+        }
         try {
             loader = plugin.getClass().getClassLoader();
             Class<?> api = Class.forName("kr.toxicity.model.api.BetterModel", false, loader);
             registryOrNull = api.getMethod("registryOrNull", UUID.class);
             platform = api.getMethod("platform");
             eventBus = api.getMethod("eventBus");
-        } catch (ReflectiveOperationException | LinkageError unavailable) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             registryOrNull = null;
+            apiFailure = ModelEngineSource.describeApiFailure(unavailable);
         }
     }
 
@@ -56,7 +61,15 @@ public final class BetterModelSource implements ModelSource {
     @Override public boolean available() { return plugin != null && registryOrNull != null && plugin.isEnabled(); }
 
     /** The plugin version (diagnostics). */
-    public String version() { return plugin == null ? "-" : plugin.getDescription().getVersion(); }
+    @Override public String version() {
+        try {
+            return plugin == null || plugin.getDescription() == null ? "-" : plugin.getDescription().getVersion();
+        } catch (RuntimeException failure) {
+            return "-";
+        }
+    }
+
+    @Override public String apiStatus() { return apiFailure == null ? "ok" : apiFailure; }
 
     private Object registry(UUID uuid) {
         try {

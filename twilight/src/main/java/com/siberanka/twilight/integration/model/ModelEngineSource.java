@@ -29,14 +29,22 @@ public final class ModelEngineSource implements ModelSource {
     private Method getUpdaters;
     private java.lang.reflect.Field uuidLookup;
     private Method modeledEntity;
+    private String apiFailure;
+    private volatile boolean accessorsChecked;
+    private volatile List<String> missingAccessors = List.of();
 
     ModelEngineSource(Plugin engine) {
         this.engine = engine;
+        if (engine == null) {
+            apiFailure = "plugin not installed";
+            return;
+        }
         try {
             Class<?> api = Class.forName("com.ticxo.modelengine.api.ModelEngineAPI", false, engine.getClass().getClassLoader());
             modeledEntity = api.getMethod("getModeledEntity", Entity.class);
-        } catch (ReflectiveOperationException | LinkageError unavailable) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
             modeledEntity = null;
+            apiFailure = describeApiFailure(unavailable);
         }
         if (modeledEntity == null) return;
         try {
@@ -53,6 +61,44 @@ public final class ModelEngineSource implements ModelSource {
     @Override public String provider() { return "modelengine"; }
 
     @Override public boolean available() { return engine != null && modeledEntity != null && engine.isEnabled(); }
+
+    @Override public String version() {
+        try {
+            return engine == null || engine.getDescription() == null ? "-" : engine.getDescription().getVersion();
+        } catch (RuntimeException failure) {
+            return "-";
+        }
+    }
+
+    @Override public String apiStatus() {
+        if (apiFailure != null) return apiFailure;
+        List<String> missing = missingAccessors;
+        return missing.isEmpty() ? "ok" : "incomplete, missing " + String.join(", ", missing);
+    }
+
+    static String describeApiFailure(Throwable t) {
+        if (t instanceof ClassNotFoundException) return "class " + t.getMessage() + " not found";
+        if (t instanceof NoSuchMethodException) return "method " + t.getMessage() + " not found";
+        return t.getClass().getSimpleName() + (t.getMessage() == null ? "" : ": " + t.getMessage());
+    }
+
+    static List<String> missingAccessors(Object modeled) {
+        List<String> missing = new ArrayList<>();
+        checkAccessors(missing, modeled, "ModeledEntity", "getBase", "getModels", "getYBodyRot", "getYHeadRot", "getXHeadRot");
+        if (Reflect.call(modeled, "getModels") instanceof Map<?, ?> models && !models.isEmpty()) {
+            Object model = models.values().iterator().next();
+            checkAccessors(missing, model, "ActiveModel", "getBlueprint", "getBones", "getScale", "getHitboxScale", "getModelRenderer", "getAnimationHandler");
+            checkAccessors(missing, Reflect.call(model, "getModelRenderer"), "ModelRenderer", "getRendered");
+        }
+        return List.copyOf(missing);
+    }
+
+    private static void checkAccessors(List<String> missing, Object target, String owner, String... names) {
+        if (target == null) return;
+        for (String name : names) {
+            if (Reflect.find(target.getClass(), name, 0) == null) missing.add(owner + "." + name);
+        }
+    }
 
     /** What the API says about an entity (diagnostics). */
     public String probe(Entity entity) {
@@ -78,6 +124,14 @@ public final class ModelEngineSource implements ModelSource {
         if (modeled == null) return null;
         // The hitbox and bone entities of a model answer with the same modeled entity: only the base entity itself is swapped.
         if (!(Reflect.call(Reflect.call(modeled, "getBase"), "getOriginal") instanceof Entity base) || !base.getUniqueId().equals(entity.getUniqueId())) return null;
+        if (!accessorsChecked && Reflect.call(modeled, "getModels") instanceof Map<?, ?> models && !models.isEmpty()) {
+            synchronized (this) {
+                if (!accessorsChecked) {
+                    missingAccessors = missingAccessors(modeled);
+                    accessorsChecked = true;
+                }
+            }
+        }
         return snapshot(modeled, entity.getBoundingBox());
     }
 

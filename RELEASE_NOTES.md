@@ -1,6 +1,22 @@
-# Twilight 1.0.6 - stable
+# Twilight 1.0.7-pre.1 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
+
+2026-12-22.
+
+`/twilight diagnose` starts its entity model section with a `Model provider` line for each of ModelEngine and BetterModel: `not installed`, `disabled`, `<version>: attached`, `<version>: attached (incomplete, missing ActiveModel.getScale)` (ModelEngine only), or `<version>: API not reachable (<missing class or method>); its models stay in display mode`. The incomplete and unreachable cases were previously silent and are now also logged once as warnings.
+
+With `geyser.learn-inventory-items` on, the player's inventory and cursor are checked half a second after an inventory click or drag, including when a menu plugin cancels a click and gives the item itself, and after a hand swap. Previously these items waited for inventory close, pickup, join or quit. Items given later than half a second still wait for the next of those events; the clicked menu icon is never learned.
+
+Both ideas came from [ege-kilavuz](https://github.com/ege-kilavuz): provider diagnostics ([#6](https://github.com/siberanka/Twilight/pull/6)) and inventory learning ([#7](https://github.com/siberanka/Twilight/pull/7)). siberanka reimplemented and extended both with independent code and tests.
+
+**Tested.** 1360 tests passed. Live on Paper 26.3 with Geyser 2.12.2: ModelEngine R4.1.1 is reported as attached, and a plugin named ModelEngine without its API gives one warning and the same line in the diagnostics. A Bedrock player riding a test model sat in the same place with `models.render` set to `auto` and `display`. An item given by a menu that cancels its clicks was learned while the menu was still open, and its icon was not; with the setting off nothing was stored.
+
+The notes below describe 1.0.6 and earlier releases.
+
+---
+
+## Twilight 1.0.6 - stable
 
 2026-12-19.
 
@@ -956,6 +972,22 @@ Geyser 2.11.3; other Geyser core versions require validation.
 ---
 
 ## Türkçe
+
+### Twilight 1.0.7-pre.1 - ön sürüm
+
+2026-12-22.
+
+`/twilight diagnose`, varlık modeli bölümüne ModelEngine ve BetterModel için birer `Model provider` satırıyla başlar: `not installed`, `disabled`, `<version>: attached`, `<version>: attached (incomplete, missing ActiveModel.getScale)` (yalnızca ModelEngine) veya `<version>: API not reachable (<missing class or method>); its models stay in display mode`. Önceden sessiz kalan eksik ve erişilemeyen API durumları artık birer kez uyarı olarak da günlüğe yazılır.
+
+`geyser.learn-inventory-items` açıkken oyuncunun envanteri ve imleci, envanterde tıklama veya sürüklemeden yarım saniye sonra ve el değiştirmeden sonra kontrol edilir; menü eklentisinin tıklamayı iptal edip eşyayı kendisinin vermesi de buna dahildir. Önceden bu eşyalar envanter kapatma, eşya alma, katılma veya çıkışı beklerdi. Yarım saniyeden sonra verilen eşyalar yine bu olaylardan sonrakini bekler; tıklanan menü simgesi asla öğrenilmez.
+
+İki fikir de [ege-kilavuz](https://github.com/ege-kilavuz) tarafından önerildi: sağlayıcı tanılaması ([#6](https://github.com/siberanka/Twilight/pull/6)) ve envanter öğrenimi ([#7](https://github.com/siberanka/Twilight/pull/7)). siberanka ikisini de bağımsız kod ve testlerle yeniden uygulayıp genişletti.
+
+**Test edildi.** 1360 test geçti. Paper 26.3 ve Geyser 2.12.2 üzerinde canlı: ModelEngine R4.1.1 bağlı olarak bildirildi; API'si olmayan, ModelEngine adlı bir eklenti ise tek uyarı verdi ve tanılamada aynı satır göründü. Bir test modeline binen Bedrock oyuncusu, `models.render` `auto` ve `display` iken aynı yerde oturdu. Tıklamaları iptal eden bir menünün verdiği eşya, menü hâlâ açıkken öğrenildi, simgesi ise öğrenilmedi; ayar kapalıyken hiçbir şey kaydedilmedi.
+
+Aşağıdaki notlar 1.0.6 ve önceki sürümleri açıklar.
+
+---
 
 ### Twilight 1.0.6 - kararlı sürüm
 

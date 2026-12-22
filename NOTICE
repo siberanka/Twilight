@@ -31,6 +31,11 @@ numbers through bundled packs (https://github.com/engrkarlo/Twilight/pull/7), an
 (https://github.com/engrkarlo/Twilight/pull/8). siberanka reimplemented these with independent code and
 tests and extended them with Java-exact scoreboard mode.
 
+ege-kilavuz (https://github.com/ege-kilavuz) proposed model provider diagnostics
+(https://github.com/siberanka/Twilight/pull/6) and inventory item learning after interactions
+(https://github.com/siberanka/Twilight/pull/7). siberanka reimplemented and extended both with independent
+code and tests.
+
 Third-party material
 
 Twilight contains no files made by Mojang. Some features, named in config.yml, download files made by Mojang

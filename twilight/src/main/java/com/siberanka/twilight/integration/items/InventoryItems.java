@@ -10,8 +10,11 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
@@ -27,7 +30,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 
@@ -36,6 +41,8 @@ public final class InventoryItems implements Listener, AutoCloseable {
     static final int MAX_ITEMS = 2048;
     private final Plugin plugin;
     private final Path file;
+    private final Later later;
+    private final Set<UUID> rescans = ConcurrentHashMap.newKeySet();
     private final LearnedKeys keys = new LearnedKeys(MAX_ITEMS);
     private final Map<String, ItemStack> stacks = new LinkedHashMap<>();
     private final Map<String, String> lines = new LinkedHashMap<>();
@@ -48,8 +55,25 @@ public final class InventoryItems implements Listener, AutoCloseable {
     private long revision;
 
     private InventoryItems(Plugin plugin, Path file) {
+        this(plugin, file, (player, task, retired) -> {
+            try {
+                if (player.getScheduler().runDelayed(plugin, scheduled -> task.run(), retired, 10L) == null) {
+                    retired.run();
+                }
+            } catch (LinkageError | RuntimeException unavailable) {
+                Bukkit.getScheduler().runTaskLater(plugin, task, 10L);
+            }
+        });
+    }
+
+    interface Later {
+        void run(Player player, Runnable task, Runnable retired);
+    }
+
+    InventoryItems(Plugin plugin, Path file, Later later) {
         this.plugin = plugin;
         this.file = file;
+        this.later = later;
     }
 
     /** Starts loading saved stacks and watching inventories. */
@@ -127,6 +151,42 @@ public final class InventoryItems implements Listener, AutoCloseable {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onClose(InventoryCloseEvent event) {
         if (event.getPlayer() instanceof Player player) scan(player);
+    }
+
+    /** Menu plugins cancel the click and give the item later, so the inventory is read afterwards, not the clicked icon. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onClick(InventoryClickEvent event) {
+        if (event.getWhoClicked() instanceof Player player) rescanSoon(player);
+    }
+
+    /** Schedules a scan after an inventory drag. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onDrag(InventoryDragEvent event) {
+        if (event.getWhoClicked() instanceof Player player) rescanSoon(player);
+    }
+
+    /** Schedules a scan after swapping hands. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onSwapHands(PlayerSwapHandItemsEvent event) {
+        rescanSoon(event.getPlayer());
+    }
+
+    /** One delayed scan per player; more clicks before it runs add nothing. */
+    private void rescanSoon(Player player) {
+        UUID id = player.getUniqueId();
+        if (!rescans.add(id)) return;
+        try {
+            later.run(player, () -> {
+                rescans.remove(id);
+                synchronized (this) {
+                    if (closed) return;
+                    scan(player);
+                    record(player.getItemOnCursor());
+                }
+            }, () -> rescans.remove(id));
+        } catch (LinkageError | RuntimeException failure) {
+            rescans.remove(id);
+        }
     }
 
     private void scan(Player player) {
@@ -254,6 +314,7 @@ public final class InventoryItems implements Listener, AutoCloseable {
     /** Stops watching and suppresses further callbacks. */
     @Override public synchronized void close() {
         closed = true;
+        rescans.clear();
         listener = key -> { };
         HandlerList.unregisterAll(this);
     }

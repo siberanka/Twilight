@@ -1,7 +1,6 @@
 /* Copyright (c) 2026 siberanka. Twilight License (PolyForm Noncommercial 1.0.0 + terms), see LICENSE. */
 package com.siberanka.twilight.integration.model;
 
-import org.cloudburstmc.math.vector.Vector3f;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.geysermc.geyser.api.GeyserApi;
 import org.geysermc.geyser.api.connection.GeyserConnection;
@@ -75,7 +74,6 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         volatile ModelWire.Target target;
         volatile java.util.List<ModelWire.Target> pivots = java.util.List.of();
         volatile Set<Integer> bones = Set.of();
-        volatile Vector3f seat;
 
         Entry(String scope, UUID uuid, String modelId, String provider, ModelFrame frame, Retirement retirement) {
             this.scope = scope;
@@ -594,12 +592,6 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         });
     }
 
-    /** Seat offset of the model's mount bone for riders (blocks, relative to the entity). */
-    public void seat(UUID uuid, Vector3f offset) {
-        Entry entry = marked.get(new Key(LOCAL, uuid));
-        if (entry != null) entry.seat = offset;
-    }
-
     // ---- spawn (Geyser thread) ----
 
     private void swap(ServerSpawnEntityEvent event) {
@@ -646,7 +638,6 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         entity.override(GeyserEntityDataTypes.SCALE, frame.scale());
         if (frame.width() > 0) entity.override(GeyserEntityDataTypes.WIDTH, frame.width());
         if (frame.height() > 0) entity.override(GeyserEntityDataTypes.HEIGHT, frame.height());
-        if (entry.seat != null) entity.override(GeyserEntityDataTypes.SEAT_OFFSET, entry.seat);
     }
 
     private void applyProperties(GeyserEntity entity, String modelId, Map<String, Number> values) {
@@ -816,7 +807,6 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         entity.override(GeyserEntityDataTypes.SCALE, null);
         entity.override(GeyserEntityDataTypes.WIDTH, null);
         entity.override(GeyserEntityDataTypes.HEIGHT, null);
-        entity.override(GeyserEntityDataTypes.SEAT_OFFSET, null);
     }
 
     public void sessionChanged(GeyserConnection connection) {

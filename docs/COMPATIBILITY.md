@@ -95,7 +95,7 @@ Twilight does not extract protected assets or reproduce paid plugin internals. I
 
 ## Item conversion
 
-Opt-in `geyser.learn-inventory-items` schedules a build about a minute after noticing a new custom item on join, pickup or inventory close; direct inventory additions wait for one of those events, loot functions changing only counts, names, lore or enchantments are not evaluated, and backend biome changes alone do not trigger a build.
+Opt-in `geyser.learn-inventory-items` schedules a build about a minute after noticing a new custom item on join, pickup or inventory close, or in the player's inventory or cursor half a second after an inventory click, drag or hand swap. This includes items a menu plugin gives itself after cancelling a click, but never the clicked menu icon. Items given later than half a second wait for the next inventory close, pickup, join or quit. Loot functions changing only counts, names, lore or enchantments are not evaluated, and backend biome changes alone do not trigger a build.
 
 Implemented:
 
@@ -292,7 +292,7 @@ genel API'leri, belgelenmiş dosya biçimlerini ve sunucu işletmecisinin erişe
 
 #### Eşya dönüşümü
 
-İsteğe bağlı `geyser.learn-inventory-items`, katılma, eşya alma veya envanter kapatmada yeni bir özel eşya fark ettikten yaklaşık bir dakika sonrasına derleme planlar; doğrudan envantere eklenenler bu olaylardan birini bekler, yalnızca sayı, ad, açıklama veya büyü değiştiren ganimet işlevleri değerlendirilmez ve yalnızca arka uç biyomlarının değişmesi derleme başlatmaz.
+İsteğe bağlı `geyser.learn-inventory-items`, katılma, eşya alma veya envanter kapatmada ya da envanterde tıklama, sürükleme veya el değiştirmeden yarım saniye sonra oyuncunun envanterinde veya imlecinde yeni bir özel eşya fark ettikten yaklaşık bir dakika sonrasına derleme planlar. Menü eklentisinin tıklamayı iptal edip kendisinin verdiği eşyalar da buna dahildir, ancak tıklanan menü simgesi asla öğrenilmez. Yarım saniyeden sonra verilen eşyalar sonraki envanter kapatma, eşya alma, katılma veya çıkışı bekler. Yalnızca sayı, ad, açıklama veya büyü değiştiren ganimet işlevleri değerlendirilmez ve yalnızca arka uç biyomlarının değişmesi derleme başlatmaz.
 
 Uygulananlar:
 

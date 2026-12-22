@@ -1,4 +1,4 @@
-# Twilight 1.0.6 release build
+# Twilight 1.0.7-pre.1 release build
 
 > Türkçe: [aşağıda](#türkçe)
 
@@ -8,7 +8,7 @@
 
 Built locally by siberanka using Java 25.0.2 and Gradle 9.6.0, with
 `:twilight:build :twilight-proxy:build --offline --no-daemon --no-configuration-cache`.
-1349 tests passed. No hosted CI was used.
+1360 tests passed. No hosted CI was used.
 
 The corresponding source is in this commit under `twilight/`, `twilight-proxy/` and `protocol/`, with build files
 at the repository root. Licensed under the [Twilight License](../LICENSE) (the PolyForm Noncommercial
@@ -27,7 +27,7 @@ item frames) and 1.0.3 (datapack content, custom equipment, item displays and mo
 
 ## Türkçe
 
-### Twilight 1.0.6 sürüm derlemesi
+### Twilight 1.0.7-pre.1 sürüm derlemesi
 
 [Twilight.jar indir](Twilight.jar?raw=true) | [SHA-256](Twilight.jar.sha256) (arka uç sunucuları)
 
@@ -35,7 +35,7 @@ item frames) and 1.0.3 (datapack content, custom equipment, item displays and mo
 
 siberanka tarafından Java 25.0.2 ve Gradle 9.6.0 ile yerel olarak
 `:twilight:build :twilight-proxy:build --offline --no-daemon --no-configuration-cache`
-komutuyla derlendi. 1349 test geçti. Barındırılan CI kullanılmadı.
+komutuyla derlendi. 1360 test geçti. Barındırılan CI kullanılmadı.
 
 İlgili kaynak kod bu commit içinde `twilight/`, `twilight-proxy/` ve `protocol/` altında, derleme
 dosyaları depo kökündedir. [Twilight License](../LICENSE) ile (ek koşullarla birlikte PolyForm

@@ -4,6 +4,21 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.7-pre.1 - 2026-12-22
+
+### Added
+
+- `/twilight diagnose` starts its entity model section with a `Model provider` line for each of ModelEngine and BetterModel: `not installed`, `disabled`, `<version>: attached`, `<version>: attached (incomplete, missing ActiveModel.getScale)` (ModelEngine only), or `<version>: API not reachable (<missing class or method>); its models stay in display mode`. The incomplete and unreachable cases were previously silent and now also produce one warning each.
+
+### Changed
+
+- With `geyser.learn-inventory-items` on, the player's inventory and cursor are checked half a second after an inventory click or drag, including a cancelled click where a menu plugin gives the item itself, and after a hand swap. Previously these items waited for inventory close, pickup, join or quit. Items given later than half a second still wait for the next of those events; the clicked menu icon is never learned.
+- Removed unused seat offset code; no visible change.
+
+### Credits
+
+- Both ideas came from [ege-kilavuz](https://github.com/ege-kilavuz): provider diagnostics ([#6](https://github.com/siberanka/Twilight/pull/6)) and inventory learning ([#7](https://github.com/siberanka/Twilight/pull/7)). siberanka reimplemented and extended both with independent code and tests.
+
 ## 1.0.6 - 2026-12-19
 
 Stable release of the 1.0.6 prereleases below (1.0.6-pre.1 to 1.0.6-pre.18), with no changes after 1.0.6-pre.18 other than the version.
@@ -711,6 +726,21 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.7-pre.1 - 2026-12-22
+
+##### Eklenenler
+
+- `/twilight diagnose`, varlık modeli bölümüne ModelEngine ve BetterModel için birer `Model provider` satırıyla başlar: `not installed`, `disabled`, `<version>: attached`, `<version>: attached (incomplete, missing ActiveModel.getScale)` (yalnızca ModelEngine) veya `<version>: API not reachable (<missing class or method>); its models stay in display mode`. Önceden sessiz kalan eksik ve erişilemeyen API durumları artık birer kez uyarı olarak da günlüğe yazılır.
+
+##### Değişenler
+
+- `geyser.learn-inventory-items` açıkken oyuncunun envanteri ve imleci, envanterde tıklama veya sürüklemeden yarım saniye sonra ve el değiştirmeden sonra kontrol edilir; menü eklentisinin tıklamayı iptal edip eşyayı kendisinin vermesi de buna dahildir. Önceden bu eşyalar envanter kapatma, eşya alma, katılma veya çıkışı beklerdi. Yarım saniyeden sonra verilen eşyalar yine bu olaylardan sonrakini bekler; tıklanan menü simgesi asla öğrenilmez.
+- Kullanılmayan oturma konumu ofset kodu kaldırıldı; görünür değişiklik yoktur.
+
+##### Katkıda bulunanlar
+
+- İki fikir de [ege-kilavuz](https://github.com/ege-kilavuz) tarafından önerildi: sağlayıcı tanılaması ([#6](https://github.com/siberanka/Twilight/pull/6)) ve envanter öğrenimi ([#7](https://github.com/siberanka/Twilight/pull/7)). siberanka ikisini de bağımsız kod ve testlerle yeniden uygulayıp genişletti.
 
 #### 1.0.6 - 2026-12-19
 
