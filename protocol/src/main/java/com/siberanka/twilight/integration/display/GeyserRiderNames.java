@@ -46,6 +46,7 @@ public final class GeyserRiderNames implements AutoCloseable {
     private final List<Hook<?>> hooks = new ArrayList<>();
     private final Map<GeyserSession, Set<Entity>> hidden = Collections.synchronizedMap(new WeakHashMap<>());
     private final AtomicBoolean failureLogged = new AtomicBoolean();
+    private volatile boolean closed;
 
     private GeyserRiderNames(Object owner, Logger logger) {
         this.logger = logger;
@@ -70,6 +71,7 @@ public final class GeyserRiderNames implements AutoCloseable {
     }
 
     private synchronized void attach() {
+        if (closed) return;
         var translators = Registries.JAVA_PACKET_TRANSLATORS.get();
         for (Hook<?> hook : hooks) {
             PacketTranslator<? extends Packet> current = translators.get(hook.type);
@@ -80,6 +82,8 @@ public final class GeyserRiderNames implements AutoCloseable {
     }
 
     @Override public synchronized void close() {
+        // Another Twilight hook may still wrap one of these; it then only hands packets on.
+        closed = true;
         GeyserApi.api().eventBus().unregisterAll(registrar);
         var translators = Registries.JAVA_PACKET_TRANSLATORS.get();
         for (Hook<?> hook : hooks) if (hook.original != null) translators.replace(hook.type, hook, hook.original);
@@ -135,6 +139,7 @@ public final class GeyserRiderNames implements AutoCloseable {
         @SuppressWarnings("unchecked")
         @Override public void translate(GeyserSession session, P packet) {
             ((PacketTranslator<P>) original).translate(session, packet);
+            if (closed) return;
             try {
                 after.run(session, packet);
             } catch (RuntimeException | LinkageError failure) {

@@ -1,6 +1,28 @@
-# Twilight 1.0.7-pre.1 - prerelease
+# Twilight 1.0.7-pre.2 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
+
+2026-12-23.
+
+**Fixed.** ModelEngine and BetterModel models saved with Blockbench 4.x or older now play their animations on Bedrock in the right direction with `models.render: auto`. Their X and Y rotations and sideways movement were mirrored, so arms, wings, necks or whole bodies could bend the wrong way, while `render: display` was correct. Models saved with Blockbench 5 were not affected.
+
+With `models.render: auto`, ModelEngine models no longer move away from their seat as they turn. When a model's root bone was not centred in Blockbench, the body turned around that bone instead of the model's origin, so a rider looked misplaced: about 0.28 block for a root bone 2.25 pixels off centre, and twice that at scale 2. This happened with every ModelEngine version.
+
+With `models.render: auto`, ModelEngine models stand on the ground instead of 0.125 block below it.
+
+Models that use inverse kinematics are now shown in display mode, with the reason `inverse-kinematics`, because Bedrock cannot solve the chain. Before, the affected limbs silently kept the wrong pose. This covers BetterModel models with an IK target and ModelEngine R4.2.0 or later, including chains added by other plugins; older ModelEngine versions ignore IK, so their models are unchanged.
+
+Replace the JAR and restart; after the next build, restart once more so Geyser loads the corrected models. If automatic builds are off, run `/twilight build` first.
+
+**Tested.** 1382 tests passed. In a game on Bedrock, 1.0.6, this version and `render: display` were compared side by side with ModelEngine R4.1.0 (Paper 1.21.4), R4.1.1 and R4.2.0 (Paper 26.3) and BetterModel 3.8.0: standing, turning, scaled, walking, ridden, removed and after a rejoin. With ModelEngine, `auto` now matches `display` within a few pixels. 244 real models converted by 1.0.6 and by this version differ only where the fixes above apply. The platform matrix (Paper 1.21.4, 26.3 and 26.4, Folia), the proxy matrix (Velocity with Paper 1.21.4 and 26.4, BungeeCord) and the HUD, CustomFishing, dyed item, weapon, menu, chat head, reload and crash stages of 1.0.6 gave the same results as 1.0.6.
+
+**Known.** In display mode, BetterModel models that ride a mob are too low on Bedrock (0.19 block on a pig, more on taller mobs), as in every earlier version. The next prerelease corrects this.
+
+The notes below describe 1.0.7-pre.1 and earlier releases.
+
+---
+
+## Twilight 1.0.7-pre.1 - prerelease
 
 2026-12-22.
 
@@ -972,6 +994,28 @@ Geyser 2.11.3; other Geyser core versions require validation.
 ---
 
 ## Türkçe
+
+### Twilight 1.0.7-pre.2 - ön sürüm
+
+2026-12-23.
+
+**Düzeltildi.** Blockbench 4.x veya daha eski sürümle kaydedilmiş ModelEngine ve BetterModel modellerinin animasyonları, `models.render: auto` iken Bedrock'ta artık doğru yönde oynar. X ve Y dönüşleri ile yana hareketleri ters çevriliyordu; bu yüzden kollar, kanatlar, boyunlar veya gövdenin tamamı yanlış yöne bükülebiliyordu, `render: display` ise doğruydu. Blockbench 5 ile kaydedilen modeller etkilenmiyordu.
+
+`models.render: auto` iken ModelEngine modelleri dönerken artık koltuklarından uzaklaşmaz. Modelin kök kemiği Blockbench'te ortalanmamışsa gövde, modelin merkezi yerine o kemiğin etrafında dönüyordu ve binici yanlış yerde görünüyordu: merkezden 2,25 piksel uzaktaki bir kök kemikte yaklaşık 0,28 blok, 2 ölçekte bunun iki katı. Bu, her ModelEngine sürümünde oluyordu.
+
+`models.render: auto` iken ModelEngine modelleri artık zeminin 0,125 blok altında değil, zeminin üzerinde durur.
+
+Ters kinematik (IK) kullanan modeller artık `inverse-kinematics` nedeniyle görüntü modunda gösterilir, çünkü Bedrock bu zinciri çözemez. Önceden etkilenen uzuvlar hiçbir uyarı olmadan yanlış pozda kalıyordu. Bu, IK hedefi olan BetterModel modellerini ve başka eklentilerin eklediği zincirler dahil ModelEngine R4.2.0 ve üstünü kapsar; daha eski ModelEngine sürümleri IK'yi yok saydığından modelleri değişmez.
+
+JAR'ı değiştirip yeniden başlatın; sonraki derlemeden sonra Geyser'ın düzeltilen modelleri yüklemesi için bir kez daha yeniden başlatın. Otomatik derleme kapalıysa önce `/twilight build` çalıştırın.
+
+**Test edildi.** 1382 test geçti. Bedrock'ta oyun içinde 1.0.6, bu sürüm ve `render: display` yan yana karşılaştırıldı: ModelEngine R4.1.0 (Paper 1.21.4), R4.1.1 ve R4.2.0 (Paper 26.3) ile BetterModel 3.8.0; dururken, dönerken, ölçekli, yürürken, binilmişken, kaldırılınca ve yeniden bağlanınca. ModelEngine'de `auto` artık `display` ile birkaç piksel içinde aynıdır. 1.0.6 ve bu sürümle dönüştürülen 244 gerçek model yalnızca yukarıdaki düzeltmelerin geçerli olduğu yerlerde farklıdır. Platform testleri (Paper 1.21.4, 26.3 ve 26.4, Folia), proxy testleri (Paper 1.21.4 ve 26.4 ile Velocity, BungeeCord) ve 1.0.6'nın HUD, CustomFishing, boyalı eşya, silah, menü, sohbet kafası, yeniden yükleme ve çökme aşamaları 1.0.6 ile aynı sonucu verdi.
+
+**Bilinen.** Display modunda, bir moba binen BetterModel modelleri önceki bütün sürümlerdeki gibi Bedrock'ta fazla alçaktadır (domuzda 0,19 blok, daha uzun moblarda daha fazla). Sonraki ön sürüm bunu düzeltir.
+
+Aşağıdaki notlar 1.0.7-pre.1 ve önceki sürümleri açıklar.
+
+---
 
 ### Twilight 1.0.7-pre.1 - ön sürüm
 

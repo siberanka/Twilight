@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -118,7 +119,7 @@ class EntityModelConverterTest {
         assertTrue(r.entity(), r.reason());
         JsonObject geometry = file(r, ".geo.json");
         JsonObject root = bone(geometry, "root"), arm = bone(geometry, "arm_left");
-        assertFalse(root.has("parent"));
+        assertEquals("twilight_model", root.get("parent").getAsString());
         assertEquals("root", arm.get("parent").getAsString());
         assertEquals("[0.0,10.0,0.0]", root.getAsJsonArray("pivot").toString());
         assertEquals("[-4.0,12.0,0.0]", arm.getAsJsonArray("pivot").toString(), "pivot x is mirrored");
@@ -129,6 +130,59 @@ class EntityModelConverterTest {
         JsonObject description = geometry.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonObject("description");
         assertEquals(16, description.get("texture_width").getAsInt());
         assertTrue(r.id().startsWith("twilight:m_") && r.id().length() == "twilight:m_".length() + 32);
+    }
+
+    @Test
+    void wholeModelTurnsAroundItsOriginWhileRootsKeepTheirPivots() {
+        BbFixture f = new BbFixture(16).texture(16, 16, 16);
+        String cube = f.cube(new double[]{0, 0, 0}, new double[]{2, 2, 2}, 0, "");
+        f.group(BbFixture.group("g", "body", new double[]{0, 0, 2.25}, BbFixture.quoted(cube)));
+        EntityModelConverter.Result r = convert(f);
+        assertTrue(r.entity(), r.reason());
+        JsonObject geometry = file(r, ".geo.json");
+        JsonObject turn = geometry.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject()
+                .getAsJsonArray("bones").get(0).getAsJsonObject();
+        assertEquals("twilight_model", turn.get("name").getAsString());
+        assertEquals("[0.0,0.0,0.0]", turn.getAsJsonArray("pivot").toString());
+        assertFalse(turn.has("parent"));
+        assertFalse(turn.has("cubes"));
+        JsonObject body = bone(geometry, "body");
+        assertEquals("twilight_model", body.get("parent").getAsString());
+        assertEquals("[0.0,0.0,2.25]", body.getAsJsonArray("pivot").toString());
+        JsonObject animations = file(r, ".animation.json").getAsJsonObject("animations");
+        String manual = animations.keySet().stream().filter(k -> k.endsWith(".manual")).findFirst().orElseThrow();
+        JsonObject bones = animations.getAsJsonObject(manual).getAsJsonObject("bones");
+        assertEquals(Set.of("twilight_model"), bones.keySet());
+        assertEquals(JsonParser.parseString("[\"q.property('twilight:mrx')\",\"q.property('twilight:mry')\",\"q.property('twilight:mrz')\"]"),
+                bones.getAsJsonObject("twilight_model").getAsJsonArray("rotation"));
+        JsonArray manifestBones = r.manifest().getAsJsonArray("bones");
+        assertEquals(1, manifestBones.size());
+        assertEquals(-1, manifestBones.get(0).getAsJsonObject().get("parent").getAsInt());
+    }
+
+    @Test
+    void aBlueprintBoneCannotTakeTheTurningBonesName() {
+        BbFixture f = new BbFixture(16).texture(16, 16, 16);
+        String cube = f.cube(new double[]{0, 0, 0}, new double[]{2, 2, 2}, 0, "");
+        f.group(BbFixture.group("g", "twilight_model", new double[]{0, 0, 0}, BbFixture.quoted(cube)));
+        EntityModelConverter.Result r = convert(f);
+        assertTrue(r.entity(), r.reason());
+        assertEquals("twilight_model", bone(file(r, ".geo.json"), "twilight_model_2").get("parent").getAsString());
+    }
+
+    @Test
+    void inverseKinematicsKeepsBetterModelInDisplayMode() {
+        BbFixture f = simple();
+        JsonObject target = JsonParser.parseString("{\"type\":\"null_object\",\"ik_target\":\"g-arm\"}").getAsJsonObject();
+        f.json().getAsJsonArray("elements").add(target);
+        EntityModelConverter.Result better = EntityModelConverter.convert("", "bettermodel/test.bbmodel", f.bytes());
+        assertFalse(better.entity());
+        assertEquals("inverse-kinematics", better.reason());
+        EntityModelConverter.Result engine = EntityModelConverter.convert("", "modelengine/test.bbmodel", f.bytes());
+        assertTrue(engine.entity(), engine.reason());
+        target.addProperty("ik_target", "");
+        EntityModelConverter.Result empty = EntityModelConverter.convert("", "bettermodel/test.bbmodel", f.bytes());
+        assertTrue(empty.entity(), empty.reason());
     }
 
     @Test

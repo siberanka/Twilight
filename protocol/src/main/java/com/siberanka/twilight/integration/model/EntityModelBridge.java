@@ -171,12 +171,17 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         this.late = late;
         this.catalog = catalog;
         this.logger = logger;
+        this.seats = new ModelSeats(this::modelEngineActor, logger);
         this.registrar = EventRegistrar.of(owner);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntitiesEvent.class, this::define);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, this::defineProperties);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, ServerSpawnEntityEvent.class, this::swap);
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserPostInitializeEvent.class,
                 event -> interactions.install());
+        com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserPostInitializeEvent.class, event -> seats.attach());
+        com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar,
+                org.geysermc.geyser.api.event.lifecycle.GeyserPostReloadEvent.class, event -> seats.attach());
+        seats.attach();
         interactions.install();
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar,
                 org.geysermc.geyser.api.event.bedrock.SessionJoinEvent.class, event -> interactions.install());
@@ -186,6 +191,16 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     }
 
     private final ModelInteractions interactions = new ModelInteractions(this::interactionTarget);
+    private final ModelSeats seats;
+
+    private boolean modelEngineActor(Entity entity) {
+        Viewer viewer = viewers.get(entity.getSession());
+        if (viewer == null) return false;
+        for (Live live : viewer.actors.values()) {
+            if (live.entity == entity && "modelengine".equals(live.entry.provider) && live.entry.retirement.restoreId < 0) return true;
+        }
+        return false;
+    }
 
     private ModelInteractions.ScopedTarget interactionTarget(GeyserSession session, ModelInteractions.Source source) {
         String scope = scoping.scope(session);
@@ -463,6 +478,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
             entity.bedrockDefinition(target);
             beforeSpawn.run();
             entity.spawnEntity();
+            if (modelEngineActor(entity) && ModelSeats.correct(entity.getVehicle(), entity)) entity.updateBedrockMetadata();
             var vehicle = entity.getVehicle();
             if (vehicle != null) resendLink(vehicle, entity, vehicle.getPassengers().indexOf(entity));
             var passengers = entity.getPassengers();
@@ -852,6 +868,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         if (closed) return;
         closed = true;
         interactions.close();
+        seats.close();
         GeyserApi.api().eventBus().unregisterAll(registrar);
         viewers.values().forEach(viewer -> viewer.work.discardFrames(key -> true));
         marked.clear();

@@ -137,6 +137,28 @@ class EntityAnimationTest {
     }
 
     @Test
+    void blockbench4KeyframesHaveOppositeSignsAndGiveTheSamePose() {
+        String now = "{\"meta\":{\"format_version\":\"5.0\"},\"animations\":[" + pose("10", "20", "30", "1", "0.5") + "]}";
+        String old = now.replace("5.0", "4.10").replace(pose("10", "20", "30", "1", "0.5"), pose("-10", "-20", "30", "-1", "-0.5"));
+        BbModel.Animation current = BbModel.parse(now.getBytes(java.nio.charset.StandardCharsets.UTF_8)).animations.get(0);
+        BbModel.Animation legacy = BbModel.parse(old.getBytes(java.nio.charset.StandardCharsets.UTF_8)).animations.get(0);
+        var bones = java.util.Map.of("g1", "arm");
+        JsonObject expected = assertDoesNotThrow(() -> AnimationConverter.convert(current, bones));
+        assertEquals(expected, assertDoesNotThrow(() -> AnimationConverter.convert(legacy, bones)));
+        assertEquals("[-1.0,2.0,3.0]", expected.getAsJsonObject("bones").getAsJsonObject("arm").get("position").toString());
+        assertTrue(BbModel.legacyKeyframes("4.10") && BbModel.legacyKeyframes("3.6") && BbModel.legacyKeyframes(""));
+        assertFalse(BbModel.legacyKeyframes("5.0") || BbModel.legacyKeyframes("10.1"));
+    }
+
+    /** A bezier rotation, a single position and a scale; {@code handle} is the x value of the bezier handles. */
+    private static String pose(String x, String y, String z, String px, String handle) {
+        String handles = ",\"bezier_left_value\":[" + handle + ",0,0],\"bezier_right_value\":[" + handle + ",0,0]}";
+        String a = BbFixture.keyframe("rotation", 0, x, y, z, "bezier"), b = BbFixture.keyframe("rotation", 1, "0", "0", "0", "bezier");
+        return BbFixture.animation("idle", "loop", 1, "g1", a.substring(0, a.length() - 1) + handles, b.substring(0, b.length() - 1) + handles,
+                BbFixture.keyframe("position", 0, px, "2", "3", "linear"), BbFixture.keyframe("scale", 0, "2", "1", "1", "linear"));
+    }
+
+    @Test
     void excessiveTimesAndCumulativeSamplesKeepTheModelInDisplayMode() {
         String start = BbFixture.keyframe("rotation", 0, "0", "0", "0", "bezier");
         String tooLate = BbFixture.keyframe("rotation", 100_000, "1", "0", "0", "linear");

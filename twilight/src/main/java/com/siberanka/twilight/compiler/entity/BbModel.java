@@ -69,6 +69,8 @@ public final class BbModel {
     public final Map<String, Group> groupsByName = new LinkedHashMap<>();
     /** What was read but cannot be converted (mesh elements, ...): reasons, in order of appearance. */
     public final List<String> unsupported = new ArrayList<>();
+    /** Whether an element defines an inverse kinematics chain. */
+    public boolean inverseKinematics;
     public boolean boxUvDefault;
 
     /**
@@ -119,6 +121,7 @@ public final class BbModel {
             String type = str(e, "type", "cube");
             if (!type.equals("cube")) {
                 if (type.equals("mesh")) model.unsupported.add("mesh-element");
+                if (type.equals("null_object") && !str(e, "ik_target", "").isBlank()) model.inverseKinematics = true;
                 continue;
             }
             Cube cube = new Cube();
@@ -160,7 +163,7 @@ public final class BbModel {
             }
         }
         for (JsonElement entry : array(root, "animations")) {
-            if (entry.isJsonObject()) model.animations.add(animation(entry.getAsJsonObject()));
+            if (entry.isJsonObject()) model.animations.add(animation(entry.getAsJsonObject(), legacyKeyframes(str(meta, "format_version", ""))));
         }
         return model;
     }
@@ -212,7 +215,24 @@ public final class BbModel {
         return group;
     }
 
-    private static Animation animation(JsonObject a) {
+    /**
+     * Blockbench 5 changed the sign of animation keyframes: files up to 4.x store rotation as (-x, -y, z) and position as (-x, y, z)
+     * of what 5.x stores. Everything here uses the 5.x signs. ModelEngine and BetterModel tell the two apart by the major version too.
+     */
+    static boolean legacyKeyframes(String formatVersion) {
+        try {
+            return Integer.parseInt(formatVersion.split("\\.", 2)[0].trim()) < 5;
+        } catch (NumberFormatException unknown) {
+            return true;
+        }
+    }
+
+    private static double[] upgrade(String channel, double[] v, boolean legacy) {
+        if (!legacy || channel.equals("scale")) return v;
+        return new double[]{-v[0], channel.equals("rotation") ? -v[1] : v[1], v[2]};
+    }
+
+    private static Animation animation(JsonObject a, boolean legacy) {
         Animation animation = new Animation();
         animation.name = str(a, "name", "animation");
         animation.loop = str(a, "loop", "once").toLowerCase(Locale.ROOT);
@@ -243,9 +263,9 @@ public final class BbModel {
                     }
                     if (!numeric) animation.expressions = true;
                     channels.computeIfAbsent(channel, c -> new ArrayList<>()).add(new Keyframe(channel, num(k, "time", 0),
-                            numeric ? values : null, str(k, "interpolation", "linear").toLowerCase(Locale.ROOT),
-                            vec(k, "bezier_left_time", 3, -0.1), vec(k, "bezier_left_value", 3, 0),
-                            vec(k, "bezier_right_time", 3, 0.1), vec(k, "bezier_right_value", 3, 0)));
+                            numeric ? upgrade(channel, values, legacy) : null, str(k, "interpolation", "linear").toLowerCase(Locale.ROOT),
+                            vec(k, "bezier_left_time", 3, -0.1), upgrade(channel, vec(k, "bezier_left_value", 3, 0), legacy),
+                            vec(k, "bezier_right_time", 3, 0.1), upgrade(channel, vec(k, "bezier_right_value", 3, 0), legacy)));
                 }
                 channels.values().forEach(list -> list.sort(java.util.Comparator.comparingDouble(Keyframe::time)));
                 if (!channels.isEmpty()) {

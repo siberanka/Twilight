@@ -76,7 +76,7 @@ Before installing:
 - Settings added in 1.0.3 are off by default, except `generation.vanilla-item-names` and
   `geyser.visible-frame-models`. Turn on what you need in `config.yml`, then run `/twilight convert`
   ([wiki](WIKI.md)). Settings that download Mojang files say so in their comments and at startup.
-- [Entity models](WIKI.md#entity-models) support ModelEngine R4.1.0 and BetterModel 3.3.x/3.4.x with
+- [Entity models](WIKI.md#entity-models) support ModelEngine R4.1.0 to R4.2.0 and BetterModel 3.3.x, 3.4.x and 3.8.0 with
   Geyser 2.11.3 or newer, including twilight-proxy on Velocity and BungeeCord. New installs use
   `models.render: auto`. Existing configs keep their mode, and older configs without the key use `display`.
 - Bedrock attacks and right clicks on ModelEngine bone displays, pivots and base entities reach the model's
@@ -471,8 +471,8 @@ Kurmadan önce:
 - 1.0.3'te eklenen ayarlar, `generation.vanilla-item-names` ve `geyser.visible-frame-models` dışında,
   varsayılan olarak kapalıdır. İhtiyacınız olanları `config.yml` içinde açın ve `/twilight convert` çalıştırın
   ([wiki](WIKI.md)). Mojang dosyalarını indiren ayarlar bunu açıklamalarında ve açılışta belirtir.
-- [Varlık modelleri](WIKI.md#varlık-modelleri), Geyser 2.11.3 veya üstüyle ModelEngine R4.1.0 ve BetterModel
-  3.3.x/3.4.x'i destekler. Buna Velocity ve BungeeCord üzerindeki twilight-proxy de dahildir. Yeni kurulumlar
+- [Varlık modelleri](WIKI.md#varlık-modelleri), Geyser 2.11.3 veya üstüyle ModelEngine R4.1.0 - R4.2.0 ve BetterModel
+  3.3.x, 3.4.x ve 3.8.0'i destekler. Buna Velocity ve BungeeCord üzerindeki twilight-proxy de dahildir. Yeni kurulumlar
   `models.render: auto` kullanır. Mevcut ayar korunur, anahtarın eksik olduğu eski yapılandırmalar `display` kullanır.
 - Bedrock'ta ModelEngine kemik görüntülerine, pivotlara ve temel varlıklara yapılan saldırılar ve sağ tıklamalar
   varlık ve görüntü modlarında modelin çarpışma kutusuna ulaşır.

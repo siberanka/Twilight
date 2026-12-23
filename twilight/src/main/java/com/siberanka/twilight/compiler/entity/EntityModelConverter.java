@@ -136,6 +136,8 @@ public final class EntityModelConverter {
             return fallback(id, source, "parse-error", notices);
         }
         if (!model.unsupported.isEmpty()) return fallback(id, source, model.unsupported.get(0), notices);
+        // ModelEngine solves blueprint chains only since R4.2.0, so its runtime source decides whether to convert them.
+        if (model.inverseKinematics && source.startsWith("bettermodel/")) return fallback(id, source, "inverse-kinematics", notices);
         try {
             return convertParsed(namespace, source, bbmodel, model, hash, id, notices);
         } catch (NumberFormatException invalidNumber) {
@@ -148,6 +150,7 @@ public final class EntityModelConverter {
         // Bones in depth-first order; a bone that Blockbench does not export is skipped with its subtree.
         List<Node> nodes = new ArrayList<>();
         Set<String> used = new HashSet<>();
+        String turn = unique("twilight_model", used);
         if (!model.rootCubes.isEmpty()) {
             Node root = new Node();
             root.name = unique("twilight_root", used);
@@ -204,7 +207,7 @@ public final class EntityModelConverter {
         for (Node n : nodes) {
             JsonObject bone = new JsonObject();
             bone.addProperty("name", n.name);
-            if (n.parent >= 0) bone.addProperty("parent", nodes.get(n.parent).name);
+            bone.addProperty("parent", n.parent >= 0 ? nodes.get(n.parent).name : turn);
             double[] origin = n.group == null ? new double[3] : n.group.origin;
             bone.add("pivot", vec(-origin[0], origin[1], origin[2]));
             if (n.group != null && (n.group.rotation[0] != 0 || n.group.rotation[1] != 0 || n.group.rotation[2] != 0)) {
@@ -244,6 +247,10 @@ public final class EntityModelConverter {
         description.add("visible_bounds_offset", vec(0, height / 2 - 0.5, 0));
         body.add("description", description);
         JsonArray boneArray = new JsonArray();
+        JsonObject turnBone = new JsonObject();
+        turnBone.addProperty("name", turn);
+        turnBone.add("pivot", vec(0, 0, 0));
+        boneArray.add(turnBone);
         nodes.forEach(n -> boneArray.add(n.json));
         body.add("bones", boneArray);
         JsonArray list = new JsonArray();
@@ -340,7 +347,7 @@ public final class EntityModelConverter {
             manifestEntry.addProperty("length", kept.get(i).get("animation_length").getAsDouble());
             animationManifest.add(manifestEntry);
         }
-        // Head bones follow the modelled entity's head (yaw and pitch relative to its body, sent as properties: exact on any base, living or not); the root bones take the manual animator's rotation and offset.
+        // Head bones follow the entity's head. The whole model turns around its origin while root bones retain their pivots for blueprint animations.
         JsonObject head = new JsonObject(), headBones = new JsonObject();
         for (Node n : nodes) {
             if (n.kind != BoneKind.HEAD) continue;
@@ -356,13 +363,10 @@ public final class EntityModelConverter {
             animate.add("head");
         }
         JsonObject manual = new JsonObject(), manualBones = new JsonObject();
-        for (Node n : nodes) {
-            if (n.parent >= 0) continue;
-            JsonObject m = new JsonObject();
-            m.add("rotation", strings("q.property('twilight:mrx')", "q.property('twilight:mry')", "q.property('twilight:mrz')"));
-            m.add("position", strings("q.property('twilight:mpx')", "q.property('twilight:mpy')", "q.property('twilight:mpz')"));
-            manualBones.add(n.name, m);
-        }
+        JsonObject m = new JsonObject();
+        m.add("rotation", strings("q.property('twilight:mrx')", "q.property('twilight:mry')", "q.property('twilight:mrz')"));
+        m.add("position", strings("q.property('twilight:mpx')", "q.property('twilight:mpy')", "q.property('twilight:mpz')"));
+        manualBones.add(turn, m);
         manual.addProperty("loop", true);
         manual.add("bones", manualBones);
         animationBodies.add("animation." + stem + ".manual", manual);

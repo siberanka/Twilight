@@ -28,6 +28,7 @@ public final class ModelEngineSource implements ModelSource {
     private Method getApi;
     private Method getUpdaters;
     private java.lang.reflect.Field uuidLookup;
+    private java.lang.reflect.Field ikField;
     private Method modeledEntity;
     private String apiFailure;
     private volatile boolean accessorsChecked;
@@ -38,6 +39,12 @@ public final class ModelEngineSource implements ModelSource {
         if (engine == null) {
             apiFailure = "plugin not installed";
             return;
+        }
+        try {
+            ikField = Class.forName("com.ticxo.modelengine.api.model.bone.BoneBehaviorTypes", false,
+                    engine.getClass().getClassLoader()).getField("IK");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            // Older versions have no inverse-kinematics behavior.
         }
         try {
             Class<?> api = Class.forName("com.ticxo.modelengine.api.ModelEngineAPI", false, engine.getClass().getClassLoader());
@@ -132,10 +139,23 @@ public final class ModelEngineSource implements ModelSource {
                 }
             }
         }
-        return snapshot(modeled, entity.getBoundingBox());
+        return snapshot(modeled, entity.getBoundingBox(), ikType(ikField));
     }
 
     static ModelSnapshot snapshot(Object modeled, org.bukkit.util.BoundingBox box) {
+        return snapshot(modeled, box, null);
+    }
+
+    private static Object ikType(java.lang.reflect.Field field) {
+        if (field == null) return null;
+        try {
+            return field.get(null);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
+            return null;
+        }
+    }
+
+    static ModelSnapshot snapshot(Object modeled, org.bukkit.util.BoundingBox box, Object ikType) {
         if (Reflect.bool(Reflect.call(modeled, "isDestroyed"))) return null;
         if (!(Reflect.call(modeled, "getModels") instanceof Map<?, ?> models) || models.isEmpty()) return null;
         String unsupported = models.size() > 1 ? "multiple-models" : null;
@@ -153,6 +173,7 @@ public final class ModelEngineSource implements ModelSource {
                 int own = color(Reflect.call(bone, "getDefaultTint"));
                 tint.put(key, own >= 0 ? own : modelTint);
                 if (unsupported == null && Reflect.call(bone, "getManualAnimator") != null) unsupported = "manual-animator";
+                if (unsupported == null && ikType != null && Reflect.bool(Reflect.call(bone, "hasBoneBehavior", ikType))) unsupported = "inverse-kinematics";
             }
         }
         List<String> playing = resolveAnimations(model, blueprint);
@@ -284,7 +305,7 @@ public final class ModelEngineSource implements ModelSource {
         try {
             Object api = getApi.invoke(null);
             if (api != null && uuidLookup.get(getUpdaters.invoke(api)) instanceof java.util.concurrent.ConcurrentMap<?, ?> models) {
-                discoverModels(models, entities, discover);
+                discoverModels(models, entities, discover, ikField);
             }
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             // Location-model events provide discovery when the index is unavailable.
@@ -293,22 +314,31 @@ public final class ModelEngineSource implements ModelSource {
 
     static void discoverModels(java.util.concurrent.ConcurrentMap<?, ?> models, Consumer<Entity> entities,
                                Consumer<LocationModel> discover) {
+        discoverModels(models, entities, discover, null);
+    }
+
+    private static void discoverModels(java.util.concurrent.ConcurrentMap<?, ?> models, Consumer<Entity> entities,
+                                       Consumer<LocationModel> discover, java.lang.reflect.Field ikField) {
         models.forEach((id, modeled) -> {
             Object base = Reflect.call(modeled, "getBase");
             if (!(id instanceof UUID uuid) || base == null) return;
             if (Reflect.call(base, "getOriginal") instanceof Entity entity) entities.accept(entity);
-            else discover.accept(new LocationModel(uuid, modeled, base));
+            else discover.accept(new LocationModel(uuid, modeled, base, ikField));
         });
     }
 
-    record LocationModel(UUID id, Object modeled, Object base) {
+    record LocationModel(UUID id, Object modeled, Object base, java.lang.reflect.Field ikField) {
+        LocationModel(UUID id, Object modeled, Object base) {
+            this(id, modeled, base, null);
+        }
+
         Location location() {
             return Reflect.call(base, "getLocation") instanceof Location at && at.getWorld() != null ? at.clone() : null;
         }
 
         ModelSnapshot snapshot() {
             var box = Reflect.call(base, "getBoundingBox");
-            return ModelEngineSource.snapshot(modeled, box instanceof org.bukkit.util.BoundingBox bounds ? bounds : null);
+            return ModelEngineSource.snapshot(modeled, box instanceof org.bukkit.util.BoundingBox bounds ? bounds : null, ikType(ikField));
         }
 
         void resend(UUID viewer) {
@@ -325,7 +355,7 @@ public final class ModelEngineSource implements ModelSource {
                 Object modeled = Reflect.call(event, "getTarget");
                 Object base = Reflect.call(modeled, "getBase");
                 if (Reflect.call(base, "getOriginal") instanceof Entity entity) consumer.accept(entity);
-                else if (Reflect.call(base, "getUUID") instanceof UUID id) synthetic.accept(new LocationModel(id, modeled, base));
+                else if (Reflect.call(base, "getUUID") instanceof UUID id) synthetic.accept(new LocationModel(id, modeled, base, ikField));
             }, owner, true);
         } catch (ReflectiveOperationException | LinkageError missing) {
             owner.getLogger().warning("ModelEngine event " + eventName + " is unavailable; models are found by scanning only.");

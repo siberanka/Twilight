@@ -4,6 +4,15 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.7-pre.2 - 2026-12-23
+
+### Fixed
+
+- ModelEngine and BetterModel models saved with Blockbench 4.x or older now play their animations on Bedrock in the right direction with `models.render: auto`. Their X and Y rotations and sideways movement were mirrored, so arms, wings, necks or whole bodies could bend the wrong way, while `render: display` was correct. Models saved with Blockbench 5 were not affected.
+- With `models.render: auto`, ModelEngine models no longer move away from their seat as they turn. When a model's root bone was not centred in Blockbench, the body turned around that bone instead of the model's origin, so a rider looked misplaced: about 0.28 block for a root bone 2.25 pixels off centre, and twice that at scale 2. This happened with every ModelEngine version.
+- With `models.render: auto`, ModelEngine models stand on the ground instead of 0.125 block below it.
+- Models that use inverse kinematics are now shown in display mode, with the reason `inverse-kinematics`, because Bedrock cannot solve the chain. Before, the affected limbs silently kept the wrong pose. This covers BetterModel models with an IK target and ModelEngine R4.2.0 or later, including chains added by other plugins; older ModelEngine versions ignore IK, so their models are unchanged.
+
 ## 1.0.7-pre.1 - 2026-12-22
 
 ### Added
@@ -726,6 +735,15 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.7-pre.2 - 2026-12-23
+
+##### Düzeltilenler
+
+- Blockbench 4.x veya daha eski sürümle kaydedilmiş ModelEngine ve BetterModel modellerinin animasyonları, `models.render: auto` iken Bedrock'ta artık doğru yönde oynar. X ve Y dönüşleri ile yana hareketleri ters çevriliyordu; bu yüzden kollar, kanatlar, boyunlar veya gövdenin tamamı yanlış yöne bükülebiliyordu, `render: display` ise doğruydu. Blockbench 5 ile kaydedilen modeller etkilenmiyordu.
+- `models.render: auto` iken ModelEngine modelleri dönerken artık koltuklarından uzaklaşmaz. Modelin kök kemiği Blockbench'te ortalanmamışsa gövde, modelin merkezi yerine o kemiğin etrafında dönüyordu ve binici yanlış yerde görünüyordu: merkezden 2,25 piksel uzaktaki bir kök kemikte yaklaşık 0,28 blok, 2 ölçekte bunun iki katı. Bu, her ModelEngine sürümünde oluyordu.
+- `models.render: auto` iken ModelEngine modelleri artık zeminin 0,125 blok altında değil, zeminin üzerinde durur.
+- Ters kinematik (IK) kullanan modeller artık `inverse-kinematics` nedeniyle görüntü modunda gösterilir, çünkü Bedrock bu zinciri çözemez. Önceden etkilenen uzuvlar hiçbir uyarı olmadan yanlış pozda kalıyordu. Bu, IK hedefi olan BetterModel modellerini ve başka eklentilerin eklediği zincirler dahil ModelEngine R4.2.0 ve üstünü kapsar; daha eski ModelEngine sürümleri IK'yi yok saydığından modelleri değişmez.
 
 #### 1.0.7-pre.1 - 2026-12-22
 

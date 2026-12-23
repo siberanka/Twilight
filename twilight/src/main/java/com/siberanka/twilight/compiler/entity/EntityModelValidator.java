@@ -45,7 +45,8 @@ public final class EntityModelValidator {
         }
         JsonArray bones = geometry.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonArray("bones");
         if (bones.isEmpty()) return Optional.of("no-bones");
-        if (bones.size() > MAX_BONES) return Optional.of("geometry-too-large");
+        // Geometry includes one additional model-turning bone.
+        if (bones.size() > MAX_BONES + 1) return Optional.of("geometry-too-large");
         Set<String> names = new HashSet<>();
         for (JsonElement b : bones) {
             if (!names.add(b.getAsJsonObject().get("name").getAsString())) return Optional.of("duplicate-bone-name");

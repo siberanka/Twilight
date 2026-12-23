@@ -895,7 +895,7 @@ backend's pack after a switch may see displays until it reconnects or transfers 
 
 ### Providers and fallbacks
 
-- **ModelEngine R4.1.0.** Bedrock attacks and right clicks on bone displays, packet-only pivots and the
+- **ModelEngine R4.1.0 to R4.2.0.** Bedrock attacks and right clicks on bone displays, packet-only pivots and the
   base entity reach ModelEngine's hitbox in entity and display modes, including models restored after a
   restart. With twilight-proxy on Velocity or BungeeCord, the proxy and backend negotiate click routing
   support so older peers keep working. ModelEngine's death animation can continue until it removes the
@@ -907,6 +907,9 @@ backend's pack after a switch may see displays until it reconnects or transfers 
 - Item bones, player limbs, sub-hitboxes, segments, IK and physics bones, meshes and expression keyframes
   can require display mode. Geometry, texture and property limits also apply, including an atlas limit of 4,096 pixels per side and up to 32 properties. Passenger seat markers are kept as metadata. A runtime state such as
   multiple active models or a manual animator can also trigger fallback.
+- `inverse-kinematics`: the model has an IK chain that its plugin solves while it runs (BetterModel, ModelEngine R4.2.0
+  or later). Bedrock cannot solve it, so the model is shown in display mode with the right pose. BetterModel models are
+  listed in the build summary; for ModelEngine the reason appears in the console and in `/twilight diagnose`.
 
 ### Proxy setup
 
@@ -2366,7 +2369,7 @@ modelleri görüntü modunda görebilir.
 
 ##### Sağlayıcılar ve görüntü moduna geçiş
 
-- **ModelEngine R4.1.0.** Bedrock'ta kemik görüntülerine, yalnızca paketlerle gönderilen pivotlara ve temel
+- **ModelEngine R4.1.0 - R4.2.0.** Bedrock'ta kemik görüntülerine, yalnızca paketlerle gönderilen pivotlara ve temel
   varlığa yapılan saldırılar ve sağ tıklamalar, yeniden başlatmada geri yüklenen modeller dahil varlık ve
   görüntü modlarında ModelEngine'in çarpışma kutusuna ulaşır. Velocity veya BungeeCord üzerinde twilight-proxy
   kullanıldığında proxy ve arka uç yönlendirme desteğini karşılıklı bildirir, eski sürümler çalışmaya devam
@@ -2381,6 +2384,9 @@ modelleri görüntü modunda görebilir.
   geçerlidir. Atlasın bir kenarı en fazla 4.096 piksel, özellik sayısı en fazla 32 olabilir. Yolcu koltuğu işaretleri
   üstveri olarak saklanır. Birden fazla etkin model veya elle yönetilen bir animatör de çalışma sırasında
   görüntü moduna geçişe yol açabilir.
+- `inverse-kinematics`: modelde, eklentisinin çalışırken çözdüğü bir IK zinciri var (BetterModel, ModelEngine R4.2.0
+  veya üstü). Bedrock bunu çözemediği için model, doğru pozuyla görüntü modunda gösterilir. BetterModel modelleri
+  derleme özetinde listelenir; ModelEngine için neden konsolda ve `/twilight diagnose` çıktısında görünür.
 
 ##### Proxy kurulumu
 
