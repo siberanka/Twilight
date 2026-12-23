@@ -1,6 +1,22 @@
-# Twilight 1.0.7-pre.3 - prerelease
+# Twilight 1.0.7-pre.4 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
+
+2026-12-24.
+
+**Fixed.** twilight-proxy no longer stays on an older pack when a server builds twice within 30 seconds. The server ignored the request for the second pack, and the proxy received it only when another player joined or the pack was built again. A newer pack is now transferred at once, and a request that cannot be served yet is followed by a new offer 45 seconds later. Proxies that read the pack from the server's folder on the same machine were not affected.
+
+A player who joined through twilight-proxy before its Geyser had finished starting made the server build once without and once with the models of item displays, and furniture or model bones could be missing on Bedrock until the next join. The proxy now waits until Geyser knows its display entity before it tells the server what it shows.
+
+The pack transfer fix is in Twilight on the servers and the display fix in twilight-proxy: replace both JARs and restart. A single server without a proxy gains nothing over 1.0.7-pre.3.
+
+**Tested.** 1425 tests passed. With two builds a few seconds apart, the newest pack reached the proxy on Velocity and BungeeCord; with 1.0.7-pre.3 it did not on Velocity. The platform matrix (Paper 1.21.4, 26.3 and 26.4, Folia) and the proxy matrix (Velocity with Paper 1.21.4 and 26.4, BungeeCord) passed. The runtime refresh, tested with a build of Geyser that offers it, published new content on Paper, Folia, Velocity and, for the first time, BungeeCord; after a refresh that failed, the next one published the waiting changes on Paper and Folia. In a game on Bedrock, the HUD, CustomFishing, dyed item, weapon, menu, chat head and seat stages looked the same as in earlier releases, and models of ModelEngine R4.1.0, R4.1.1 and R4.2.0 and BetterModel 3.8.0 matched between `auto` and `display`.
+
+The notes below describe 1.0.7-pre.3 and earlier releases.
+
+---
+
+## Twilight 1.0.7-pre.3 - prerelease
 
 2026-12-23.
 
@@ -1012,6 +1028,20 @@ Geyser 2.11.3; other Geyser core versions require validation.
 ---
 
 ## Türkçe
+
+### Twilight 1.0.7-pre.4 - ön sürüm
+
+2026-12-24.
+
+**Düzeltildi.** Bir sunucu 30 saniye içinde iki kez derleme yaptığında twilight-proxy artık eski pakette kalmaz. Sunucu ikinci paketin isteğini yok sayıyordu ve proxy onu ancak başka bir oyuncu katıldığında veya paket yeniden derlendiğinde alıyordu. Yeni paket artık hemen aktarılır; o an karşılanamayan bir istekten 45 saniye sonra paket yeniden önerilir. Paketi aynı makinedeki sunucu klasöründen okuyan proxy'ler etkilenmiyordu.
+
+Geyser'i henüz açılmamışken twilight-proxy üzerinden katılan bir oyuncu, sunucunun eşya görüntülerinin modelleri olmadan ve sonra onlarla birlikte iki kez derleme yapmasına yol açıyordu; mobilyalar veya model kemikleri bir sonraki katılıma kadar Bedrock'ta görünmeyebiliyordu. Proxy artık sunucuya ne gösterdiğini söylemeden önce Geyser'in görüntü varlığını tanımasını bekler.
+
+Paket aktarımı düzeltmesi sunuculardaki Twilight'ta, görüntü düzeltmesi twilight-proxy'dedir: iki JAR'ı da değiştirip yeniden başlatın. Proxy'siz tek bir sunucu için 1.0.7-pre.3'e göre bir fark yoktur.
+
+**Test edildi.** 1425 test geçti. Birkaç saniye arayla yapılan iki derlemede en yeni paket Velocity ve BungeeCord'da proxy'ye ulaştı; 1.0.7-pre.3 ile Velocity'de ulaşmıyordu. Platform matrisi (Paper 1.21.4, 26.3 ve 26.4, Folia) ve proxy matrisi (Paper 1.21.4 ve 26.4 ile Velocity, BungeeCord) geçti. Yenilemeyi sunan bir Geyser derlemesiyle sınanan çalışırken yenileme, yeni içeriği Paper, Folia, Velocity ve ilk kez BungeeCord'da yayınladı; başarısız olan bir yenilemeden sonra bir sonraki, bekleyen değişiklikleri Paper ve Folia'da yayınladı. Bedrock'ta oyun içinde HUD, CustomFishing, boyalı eşya, silah, menü, sohbet kafası ve oturma aşamaları önceki sürümlerdekiyle aynı göründü; ModelEngine R4.1.0, R4.1.1 ve R4.2.0 ile BetterModel 3.8.0 modelleri `auto` ve `display` arasında eşleşti.
+
+Aşağıdaki notlar 1.0.7-pre.3 ve önceki sürümleri açıklar.
 
 ### Twilight 1.0.7-pre.3 - ön sürüm
 

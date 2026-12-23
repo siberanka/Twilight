@@ -69,6 +69,10 @@ public final class ProxyCore implements TwilightProxyApi {
     /** True with the proxy's real Geyser (not a test attacher): the runtime may start. */
     private final boolean realGeyser;
     private volatile boolean runtimeSettled;
+    /** How long the statement of what this proxy shows waits for Geyser to take the display entity. */
+    static final long DISPLAY_WAIT_MILLIS = 120_000;
+    private volatile long runtimeStarted;
+    private volatile boolean statementOwed;
     /** Why twilight-proxy is not attached to Geyser ("" once attached). */
     private volatile String geyserProblem = "not attached yet";
     private final Sessions.Attacher attacher;
@@ -510,12 +514,9 @@ public final class ProxyCore implements TwilightProxyApi {
             platform.warn("Twilight's text layout and loading protection are unavailable for this Geyser build: "
                     + Sessions.describe(failure), failure);
         } finally {
+            runtimeStarted = now();
             runtimeSettled = true;
-            if (runtime != null) {
-                for (String server : platform.serverNames()) {
-                    for (byte[] statement : capabilitiesStatement(server)) platform.sendToServer(server, statement);
-                }
-            }
+            stateCapabilities();
         }
     }
 
@@ -1110,7 +1111,7 @@ public final class ProxyCore implements TwilightProxyApi {
         java.util.List<byte[]> replies = new ArrayList<>(2);
         byte[] request = transfers.onMessage(server, message, current.maxPackBytes());
         if (request != null) replies.add(request);
-        if (statementReady(enabled, realGeyser, runtimeSettled)) {
+        if (statementReady()) {
             byte[] features = transfers.capabilities(server, message, capabilities());
             if (features != null) replies.add(features);
         }
@@ -1123,8 +1124,28 @@ public final class ProxyCore implements TwilightProxyApi {
      * Empty without a shared secret.
      */
     public List<byte[]> capabilitiesStatement(String server) {
-        if (!statementReady(enabled, realGeyser, runtimeSettled)) return List.of();
+        if (!statementReady()) return List.of();
         return transfers.capabilities(server, capabilities());
+    }
+
+    private boolean statementReady() {
+        ProxyRuntime running = runtime;
+        return statementReady(enabled, realGeyser, runtimeSettled)
+                && displaysDecided(running != null && running.displaysPending(), now() - runtimeStarted);
+    }
+
+    /** A player can reach a server before Geyser has started; saying "no item displays" then would cost the server two builds. */
+    static boolean displaysDecided(boolean pending, long sinceStart) {
+        return !pending || sinceStart >= DISPLAY_WAIT_MILLIS;
+    }
+
+    private void stateCapabilities() {
+        if (runtime == null) return;
+        statementOwed = !statementReady();
+        if (statementOwed) return;
+        for (String server : platform.serverNames()) {
+            for (byte[] statement : capabilitiesStatement(server)) platform.sendToServer(server, statement);
+        }
     }
 
     static boolean statementReady(boolean enabled, boolean realGeyser, boolean settled) {
@@ -1389,6 +1410,7 @@ public final class ProxyCore implements TwilightProxyApi {
     /** Every five seconds (package-private for tests). */
     void sweep() {
         transfers.sweep();
+        if (statementOwed) stateCapabilities();
         ProxyModels shown = models;
         if (shown != null) {
             try {

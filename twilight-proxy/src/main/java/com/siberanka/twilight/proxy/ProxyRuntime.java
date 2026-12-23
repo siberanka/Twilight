@@ -264,6 +264,12 @@ final class ProxyRuntime implements AutoCloseable {
                 : com.siberanka.twilight.conflicts.Diagnostics.Layer.off(name, whyNot);
     }
 
+    /** Geyser has not taken the display entity yet: it asks for entity definitions some seconds after the proxy starts. */
+    boolean displaysPending() {
+        GeyserDisplayBridge bridge = displays;
+        return bridge != null && !bridge.registered();
+    }
+
     boolean showsItemDisplays() {
         GeyserDisplayBridge bridge = displays;
         return bridge != null && bridge.registered();

@@ -4,6 +4,13 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.7-pre.4 - 2026-12-24
+
+### Fixed
+
+- twilight-proxy no longer stays on an older pack when a server builds twice within 30 seconds. The server ignored the request for the second pack, and the proxy received it only when another player joined or the pack was built again. A pack that differs from the last one sent is now transferred at once, and a request that cannot be served yet is followed by a new offer 45 seconds later. Proxies that read the pack from the server's folder on the same machine were not affected.
+- A player who joined through twilight-proxy before its Geyser had finished starting made the server build once without and once with the models of item displays, and furniture or model bones could be missing on Bedrock until the next join. The proxy now waits until Geyser knows its display entity before it tells the server what it shows.
+
 ## 1.0.7-pre.3 - 2026-12-23
 
 ### Added
@@ -749,6 +756,13 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.7-pre.4 - 2026-12-24
+
+##### Düzeltilenler
+
+- Bir sunucu 30 saniye içinde iki kez derleme yaptığında twilight-proxy artık eski pakette kalmaz. Sunucu ikinci paketin isteğini yok sayıyordu ve proxy onu ancak başka bir oyuncu katıldığında veya paket yeniden derlendiğinde alıyordu. Son gönderilenden farklı bir paket artık hemen aktarılır; o an karşılanamayan bir istekten 45 saniye sonra paket yeniden önerilir. Paketi aynı makinedeki sunucu klasöründen okuyan proxy'ler etkilenmiyordu.
+- Geyser'i henüz açılmamışken twilight-proxy üzerinden katılan bir oyuncu, sunucunun eşya görüntülerinin modelleri olmadan ve sonra onlarla birlikte iki kez derleme yapmasına yol açıyordu; mobilyalar veya model kemikleri bir sonraki katılıma kadar Bedrock'ta görünmeyebiliyordu. Proxy artık sunucuya ne gösterdiğini söylemeden önce Geyser'in görüntü varlığını tanımasını bekler.
 
 #### 1.0.7-pre.3 - 2026-12-23
 

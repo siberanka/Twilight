@@ -1377,7 +1377,7 @@ the receiver's clock; messages larger than 30128 bytes are dropped unread.
   carry an HMAC tag, a timestamp and (requests) a nonce that Twilight accepts only once, so a client
   connected straight to a backend cannot forge or replay a request.
 - **Bounded work.** Twilight serves one transfer at a time, at most two chunks per tick, with a
-  30-second pause between complete transfers, and stops when the player leaves or the pack changes.
+  30-second pause before it sends the same pack again (a newer build goes out at once), and stops when the player leaves or the pack changes.
   The proxy accepts a transfer only for its own nonce, in order, of the announced size and SHA-256,
   runs at most four at once, drops idle ones after 30 seconds and deletes partial files.
 - **Checked packs.** Size limit, ZIP structure, root `manifest.json` and safe entry names are checked
@@ -2858,8 +2858,8 @@ içinde olmalıdır; 30128 bayttan büyük mesajlar okunmadan atılır.
   tüketir: istemciler asla paket verisi almaz ve bir arka uca mesaj gönderemez. Mesajlar bir HMAC etiketi,
   bir zaman damgası ve (isteklerde) Twilight'ın yalnızca bir kez kabul ettiği bir nonce taşır; bu yüzden
   doğrudan bir arka uca bağlanan bir istemci bir isteği sahteleyemez veya yeniden oynatamaz.
-- **Sınırlı iş.** Twilight aynı anda bir aktarıma hizmet eder, tick başına en fazla iki parça gönderir, tam
-  aktarımlar arasında 30 saniye bekler ve oyuncu ayrıldığında veya paket değiştiğinde durur. Proxy bir
+- **Sınırlı iş.** Twilight aynı anda bir aktarıma hizmet eder, tick başına en fazla iki parça gönderir, aynı
+  paketi yeniden göndermeden önce 30 saniye bekler (yeni bir derleme hemen gönderilir) ve oyuncu ayrıldığında veya paket değiştiğinde durur. Proxy bir
   aktarımı yalnızca kendi nonce'u için, sırayla, duyurulan boyut ve SHA-256 ile kabul eder, aynı anda en
   fazla dördünü yürütür, boşta kalanları 30 saniye sonra bırakır ve kısmi dosyaları siler.
 - **Görüntü bildirimleri.** Yetenekler ve görülenler mesajları diğerleri gibi imzalıdır. Anahtarlar iki tarafta

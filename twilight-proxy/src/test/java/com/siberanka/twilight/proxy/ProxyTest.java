@@ -525,6 +525,9 @@ class ProxyTest {
         assertTrue(ProxyCore.statementReady(true, false, false));
         assertFalse(ProxyCore.statementReady(true, true, false));
         assertTrue(ProxyCore.statementReady(true, true, true));
+        assertFalse(ProxyCore.displaysDecided(true, 5_000), "Geyser has not asked for entity definitions yet");
+        assertTrue(ProxyCore.displaysDecided(true, ProxyCore.DISPLAY_WAIT_MILLIS), "a bridge that never registers is reported");
+        assertTrue(ProxyCore.displaysDecided(false, 0));
     }
 
     @Test
