@@ -217,6 +217,10 @@ public final class GeyserDisplayBridge implements AutoCloseable {
         registrar = EventRegistrar.of(owner);
         if (!register) return;
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntitiesEvent.class, event -> {
+            if (definition != null && registered(EntityType.ITEM_DISPLAY) == definition) {
+                event.register(CustomEntityDefinition.of(ID));
+                return;
+            }
             if (!entities.available()) {
                 logger.warning("This Geyser build keeps its entity types where Twilight cannot reach them; item displays are "
                         + "registered without an ownership check and furniture frames, dropped 3D items and clouds stay Geyser's.");
@@ -257,18 +261,26 @@ public final class GeyserDisplayBridge implements AutoCloseable {
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar, GeyserDefineEntityPropertiesEvent.class, event -> {
             if (definition == null) return;
             for (int i = 0; i < DisplayWire.SIZE; i++) {
-                to[i] = event.registerFloatProperty(ID, Identifier.of(DisplayWire.POSE_PROPERTY_PREFIX + i),
+                var handle = event.registerFloatProperty(ID, Identifier.of(DisplayWire.POSE_PROPERTY_PREFIX + i),
                         -DisplayWire.PROPERTY_LIMIT, DisplayWire.PROPERTY_LIMIT, DisplayWire.IDENTITY[i]);
+                if (to[i] == null) to[i] = handle;
             }
             for (int i = 0; i < 9; i++) {
-                context[i] = event.registerFloatProperty(ID, Identifier.of("twilight:c" + i), -1_000_000, 1_000_000, i >= 6 ? 1f : 0f);
+                var handle = event.registerFloatProperty(ID, Identifier.of("twilight:c" + i), -1_000_000, 1_000_000, i >= 6 ? 1f : 0f);
+                if (context[i] == null) context[i] = handle;
             }
-            seconds = event.registerFloatProperty(ID, Identifier.of("twilight:seconds"), 0, 3600, 0f);
-            revision = event.registerIntegerProperty(ID, Identifier.of("twilight:revision"), 0, 1_000_000, 0);
-            appearance = event.registerIntegerProperty(ID, Identifier.of("twilight:appearance"), -9, DisplayIndex.MAX_VARIANTS * 9 - 1, -9);
-            delay = event.registerFloatProperty(ID, Identifier.of("twilight:delay"), -3600, 3600, 0f);
-            style = event.registerIntegerProperty(ID, Identifier.of("twilight:style"), 0, 4095, 0);
-            tint = event.registerIntegerProperty(ID, Identifier.of("twilight:tint"), 0, DisplayTint.MAX, 0);
+            var newSeconds = event.registerFloatProperty(ID, Identifier.of("twilight:seconds"), 0, 3600, 0f);
+            var newRevision = event.registerIntegerProperty(ID, Identifier.of("twilight:revision"), 0, 1_000_000, 0);
+            var newAppearance = event.registerIntegerProperty(ID, Identifier.of("twilight:appearance"), -9, DisplayIndex.MAX_VARIANTS * 9 - 1, -9);
+            var newDelay = event.registerFloatProperty(ID, Identifier.of("twilight:delay"), -3600, 3600, 0f);
+            var newStyle = event.registerIntegerProperty(ID, Identifier.of("twilight:style"), 0, 4095, 0);
+            var newTint = event.registerIntegerProperty(ID, Identifier.of("twilight:tint"), 0, DisplayTint.MAX, 0);
+            if (seconds == null) seconds = newSeconds;
+            if (revision == null) revision = newRevision;
+            if (appearance == null) appearance = newAppearance;
+            if (delay == null) delay = newDelay;
+            if (style == null) style = newStyle;
+            if (tint == null) tint = newTint;
         });
     }
 

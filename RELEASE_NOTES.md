@@ -1,6 +1,24 @@
-# Twilight 1.0.7-pre.2 - prerelease
+# Twilight 1.0.7-pre.3 - prerelease
 
 > Türkçe: [aşağıda](#türkçe)
+
+2026-12-23.
+
+**New content without a restart, where Geyser supports it.** Some Geyser builds offer a content refresh for plugins (`GeyserApi#refreshCustomContent()`). When the running Geyser has it, Twilight uses it after a deployment: new and changed items, blocks, player heads, entity models, mob skins and trident projectiles reach Bedrock players who join afterwards, on a server and on twilight-proxy. **Geyser's official builds do not offer it; with them nothing changes** and new content still needs a restart. Twilight does not ship or recommend such a build.
+
+Connected players keep the content they joined with, so they do not see a model added since then. They are told once to reconnect; `geyser.runtime-refresh-players` can disconnect them instead or do nothing. When a refresh fails or takes longer than five minutes, the log names the cause and Twilight asks for a restart as before. `geyser.runtime-refresh: off` turns it off; the proxy has the same keys under `item-mappings`.
+
+**Fixed.** Item displays that ride a mob sit at Java's height on Bedrock. BetterModel models in display mode were too low, by 0.55 block on a zombie and 0.19 block on a pig.
+
+**Credit.** The runtime refresh was proposed by [ege-kilavuz](https://github.com/ege-kilavuz) in [#8](https://github.com/siberanka/Twilight/issues/8). siberanka designed and wrote Twilight's side independently.
+
+**Tested.** 1421 tests passed. With official Geyser, the platform matrix (Paper 1.21.4, 26.3 and 26.4, Folia) and the proxy matrix (Velocity with Paper 1.21.4 and 26.4, BungeeCord) passed. With a test build of Geyser that offers the refresh, new content was published without a restart on Paper 26.3, Folia 26.3 and Velocity; a refresh that Geyser rejected kept the restart notice, and the next successful one published the waiting changes. On Bedrock, on Paper 26.3, an item, a block, a conditional mob skin, a trident projectile and a BetterModel model added while the server ran showed after a reconnect, and a player who stayed connected kept the earlier content; a new item was also checked through Velocity. A runtime refresh was not tested on BungeeCord. In display mode, BetterModel models on a pig, a cow and an iron golem stand at the same height as in `auto`.
+
+The notes below describe 1.0.7-pre.2 and earlier releases.
+
+---
+
+## Twilight 1.0.7-pre.2 - prerelease
 
 2026-12-23.
 
@@ -994,6 +1012,22 @@ Geyser 2.11.3; other Geyser core versions require validation.
 ---
 
 ## Türkçe
+
+### Twilight 1.0.7-pre.3 - ön sürüm
+
+2026-12-23.
+
+**Geyser desteklediğinde yeniden başlatmadan yeni içerik.** Bazı Geyser derlemeleri eklentilere içerik yenileme sunar (`GeyserApi#refreshCustomContent()`). Çalışan Geyser'da bu varsa Twilight dağıtımdan sonra onu kullanır: yeni ve değişen eşyalar, bloklar, oyuncu kafaları, varlık modelleri, mob görünümleri ve trident mermileri, sonradan katılan Bedrock oyuncularına ulaşır; sunucuda da twilight-proxy'de de. **Geyser'ın resmî derlemeleri bunu sunmaz; onlarla hiçbir şey değişmez** ve yeni içerik için yine yeniden başlatmak gerekir. Twilight böyle bir derleme dağıtmaz ve önermez.
+
+Bağlı oyuncular katıldıkları içeriği korur, bu yüzden sonradan eklenen bir modeli görmezler. Bir kez yeniden bağlanmaları söylenir; `geyser.runtime-refresh-players` bunun yerine onları çıkarabilir veya hiçbir şey yapmayabilir. Yenileme başarısız olursa veya beş dakikadan uzun sürerse günlük nedeni yazar ve Twilight eskisi gibi yeniden başlatma ister. `geyser.runtime-refresh: off` özelliği kapatır; proxy'de aynı anahtarlar `item-mappings` altındadır.
+
+**Düzeltildi.** Bir moba binen eşya görüntüleri Bedrock'ta Java'daki yükseklikte durur. Display modundaki BetterModel modelleri zombide 0,55, domuzda 0,19 blok alçaktaydı.
+
+**Katkı.** Çalışırken yenilemeyi [ege-kilavuz](https://github.com/ege-kilavuz) [#8](https://github.com/siberanka/Twilight/issues/8) içinde önerdi. Twilight tarafını siberanka bağımsız olarak tasarlayıp yazdı.
+
+**Test edildi.** 1421 test geçti. Resmî Geyser ile platform testleri (Paper 1.21.4, 26.3 ve 26.4, Folia) ve proxy testleri (Paper 1.21.4 ve 26.4 ile Velocity, BungeeCord) geçti. Yenileme sunan bir Geyser deneme derlemesiyle yeni içerik Paper 26.3, Folia 26.3 ve Velocity'de yeniden başlatmadan yayımlandı; Geyser'ın reddettiği yenilemede yeniden başlatma bildirimi korundu ve sonraki başarılı yenileme bekleyen değişiklikleri yayımladı. Bedrock'ta, Paper 26.3'te, sunucu çalışırken eklenen eşya, blok, koşullu mob görünümü, trident mermisi ve BetterModel modeli yeniden bağlanınca göründü, bağlı kalan oyuncu önceki içeriği korudu; yeni bir eşya Velocity üzerinden de denendi. Çalışırken yenileme BungeeCord'da denenmedi. Display modunda domuz, inek ve demir golem üzerindeki BetterModel modelleri `auto` ile aynı yükseklikte durur.
+
+Aşağıdaki notlar 1.0.7-pre.2 ve önceki sürümleri açıklar.
 
 ### Twilight 1.0.7-pre.2 - ön sürüm
 

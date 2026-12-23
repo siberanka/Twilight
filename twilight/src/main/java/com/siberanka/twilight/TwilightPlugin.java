@@ -112,6 +112,11 @@ public final class TwilightPlugin extends JavaPlugin {
     private com.siberanka.twilight.geyser.CustomBlocks customBlocks;
     private volatile com.siberanka.twilight.update.UpdateCheck updates;
     private volatile boolean notifyUpdatePlayers = true;
+    private volatile boolean runtimeRefreshEnabled = true;
+    /** Null when the running Geyser offers no content refresh or the option was off at start. */
+    private volatile RuntimeRefresh runtimeRefresh;
+    private com.siberanka.twilight.geyser.RefreshNotice refreshNotice;
+    private volatile com.siberanka.twilight.geyser.RefreshNotice.Mode runtimeRefreshPlayers = com.siberanka.twilight.geyser.RefreshNotice.Mode.NOTIFY;
 
     /**
      * Before any plugin enables, so before Geyser loads its folder: moves Twilight files this server does not own
@@ -246,6 +251,10 @@ public final class TwilightPlugin extends JavaPlugin {
         if (mismatch != null) extra.add(mismatch);
         var lines = com.siberanka.twilight.conflicts.Diagnostics.render("Twilight " + getDescription().getVersion() + " diagnostics",
                 environment, assessment, layers(environment), extra, conflictSettings);
+        if (localGeyserEnabled()) {
+            RuntimeRefresh refresh = runtimeRefresh;
+            lines.add("Runtime content refresh: " + (!runtimeRefreshEnabled ? "off" : refresh == null ? "not offered by this Geyser" : refresh.status()));
+        }
         if (entityModels != null) lines.addAll(entityModels.report());
         if (proxyModels != null) lines.addAll(proxyModels.report());
         if (entityModels == null && proxyModels == null) {
@@ -304,14 +313,30 @@ public final class TwilightPlugin extends JavaPlugin {
                         }
 
                         @Override public boolean usable(org.geysermc.geyser.api.connection.GeyserConnection connection, String id) {
-                            return renderEntities && live.hasModel(connection, catalog.byId(id));
+                            var bridge = entityModelBridge;
+                            return renderEntities && bridge != null && live.hasModel(connection, bridge.model(connection, id));
                         }
-                    }, null);
+                    }, runtimeRefresh == null ? null : refreshedModels(renderEntities, catalog));
             if (displayBridge instanceof com.siberanka.twilight.integration.display.GeyserDisplayBridge display) display.entityModels(entityModelBridge);
         } catch (Exception | LinkageError failure) {
             entityModelStatus = "display mode (local Geyser integration could not start)";
             getLogger().log(Level.WARNING, "Entity models are unavailable; models stay in display mode.", failure);
         }
+    }
+
+    /** The models Geyser is given: those of the pack it starts with, then those of the pack deployed before a refresh. */
+    private java.util.function.Supplier<com.siberanka.twilight.integration.model.EntityModelCatalog> refreshedModels(boolean renderEntities,
+            com.siberanka.twilight.integration.model.EntityModelCatalog startup) {
+        var started = new java.util.concurrent.atomic.AtomicBoolean();
+        return () -> {
+            if (!renderEntities || started.compareAndSet(false, true)) return startup;
+            try {
+                return com.siberanka.twilight.integration.model.EntityModelCatalog.read(servedPack())
+                        .forProviders(this::entityProviderEnabled);
+            } catch (java.io.IOException unreadable) {
+                throw new java.io.UncheckedIOException(unreadable);
+            }
+        };
     }
 
     private boolean entityProviderEnabled(String provider) {
@@ -533,6 +558,7 @@ public final class TwilightPlugin extends JavaPlugin {
         readConflictSettings();
         resolveConflicts();
         if (localGeyserEnabled()) {
+            findRuntimeRefresh();
             if (config.sendPackToBedrock()) {
                 try {
                     if (com.siberanka.twilight.integration.display.DisplayIndex.legacy(servedPack())) {
@@ -600,7 +626,7 @@ public final class TwilightPlugin extends JavaPlugin {
             }
             if (nativeMobSkinsEnabled()) {
                 try {
-                    mobSkins = com.siberanka.twilight.integration.mob.MobSkinBridge.start(this, servedPack());
+                    mobSkins = com.siberanka.twilight.integration.mob.MobSkinBridge.start(this, servedPack(), runtimeRefresh != null);
                 } catch (Exception | LinkageError failure) {
                     getLogger().log(Level.WARNING, "Native mob skin selection unavailable for this Geyser build.", failure);
                 }
@@ -618,7 +644,7 @@ public final class TwilightPlugin extends JavaPlugin {
             }
             if (experimental(ExperimentalFeature.TRIDENT_PROJECTILES)) {
                 try {
-                    tridentProjectiles = com.siberanka.twilight.integration.mob.TridentProjectileBridge.start(this, servedPack());
+                    tridentProjectiles = com.siberanka.twilight.integration.mob.TridentProjectileBridge.start(this, servedPack(), runtimeRefresh != null);
                 } catch (Exception | LinkageError failure) {
                     getLogger().log(Level.WARNING, "Custom trident projectile rendering unavailable.", failure);
                 }
@@ -633,6 +659,7 @@ public final class TwilightPlugin extends JavaPlugin {
                     getLogger().log(Level.WARNING, "Custom biome matching is unavailable for this Geyser build.", failure);
                 }
             }
+            addRuntimeRefreshParts();
             startPackHost();
             startBedrockNetwork();
             warnConnectionGuards();
@@ -809,6 +836,7 @@ public final class TwilightPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (runtimeRefresh != null) runtimeRefresh.close();
         if (updates != null) updates.close();
         if (entityModels != null) entityModels.close();
         if (entityModelBridge != null) entityModelBridge.close();
@@ -878,6 +906,7 @@ public final class TwilightPlugin extends JavaPlugin {
 
     private void loadServices() {
         reloadConfig();
+        readRuntimeRefreshSettings();
         config = TwilightConfig.read(getConfig(), serverRoot);
         if (deployment == null) deployment = new GeyserDeploymentService(serverRoot, getDataFolder().toPath(), config);
         else deployment.reconfigure(config);
@@ -1200,7 +1229,7 @@ public final class TwilightPlugin extends JavaPlugin {
                 }
                 if (deployed != null) {
                     operationLog.info("deploy-result", deployed);
-                    reloadGeyser(operationLog, deployed);
+                    deployed = reloadGeyser(operationLog, deployed);
                 }
                 return new ScanOutcome(report, build, deployed, inputFingerprint, unchanged);
             } catch (Exception exception) {
@@ -1489,16 +1518,14 @@ public final class TwilightPlugin extends JavaPlugin {
         runExclusive(sender, "Geyser deployment", log -> {
             com.siberanka.twilight.deploy.BuildPublication.recover(getDataFolder().toPath().resolve("build/current"));
             DeploymentResult result = deployment.deploy(getDataFolder().toPath().resolve("build/current"));
-            reloadGeyser(log, result);
-            return result;
+            return reloadGeyser(log, result);
         });
     }
 
     void rollback(CommandSender sender, int index) {
         runExclusive(sender, "Geyser rollback", log -> {
             DeploymentResult result = deployment.rollback(index);
-            reloadGeyser(log, result);
-            return result;
+            return reloadGeyser(log, result);
         });
     }
 
@@ -1752,6 +1779,11 @@ public final class TwilightPlugin extends JavaPlugin {
             return new RestartRequest(itemsPending, missingModels, pendingSince);
         }
 
+        /** What is still missing after Geyser registered the deployed content while running. */
+        RestartRequest afterRefresh(boolean missingItems, boolean missingModels) {
+            return new RestartRequest(missingItems, missingModels, missingItems || missingModels ? since : 0);
+        }
+
         boolean addsReasonTo(RestartRequest before) {
             return items && !before.items || models && !before.models;
         }
@@ -1784,6 +1816,20 @@ public final class TwilightPlugin extends JavaPlugin {
         return "when-empty".equalsIgnoreCase(getConfig().getString("geyser.restart-for-item-changes", "notify").strip());
     }
 
+    private void readRuntimeRefreshSettings() {
+        String refresh = getConfig().getString("geyser.runtime-refresh", "auto").strip().toLowerCase(java.util.Locale.ROOT);
+        if (!refresh.equals("auto") && !refresh.equals("off")) {
+            getLogger().warning("geyser.runtime-refresh must be auto or off, not '" + refresh + "'; using auto.");
+            refresh = "auto";
+        }
+        runtimeRefreshEnabled = !refresh.equals("off");
+        String players = getConfig().getString("geyser.runtime-refresh-players", "notify").strip().toLowerCase(java.util.Locale.ROOT);
+        if (!players.equals("notify") && !players.equals("reconnect") && !players.equals("silent")) {
+            getLogger().warning("geyser.runtime-refresh-players must be notify, reconnect or silent, not '" + players + "'; using notify.");
+        }
+        runtimeRefreshPlayers = com.siberanka.twilight.geyser.RefreshNotice.Mode.of(players);
+    }
+
     private String restartNotice() {
         RestartRequest request = restartRequest;
         String what = request.items() && request.models() ? "Bedrock custom items and entity models or property catalogs changed"
@@ -1796,7 +1842,8 @@ public final class TwilightPlugin extends JavaPlugin {
     private void restartIfEmpty() {
         RestartRequest request = restartRequest;
         if (restarting || request.since() == 0 || !restartWhenEmpty() || !isEnabled()) return;
-        if (System.currentTimeMillis() - request.since() >= 60_000 && Bukkit.getOnlinePlayers().isEmpty()
+        RuntimeRefresh refresh = runtimeRefresh;
+        if (System.currentTimeMillis() - request.since() >= 60_000 && (refresh == null || !refresh.running()) && Bukkit.getOnlinePlayers().isEmpty()
                 && restartRequest == request) {
             restarting = true;
             getLogger().warning(restartNotice() + " Restarting now because nobody is online.");
@@ -1929,7 +1976,72 @@ public final class TwilightPlugin extends JavaPlugin {
         }
     }
 
-    private void reloadGeyser(OperationLog operationLog, DeploymentResult deploymentResult) throws Exception {
+    private void findRuntimeRefresh() {
+        if (!runtimeRefreshEnabled) return;
+        try {
+            var content = com.siberanka.twilight.geyser.RuntimeContent.find(getLogger());
+            if (content == null) return;
+            refreshNotice = new com.siberanka.twilight.geyser.RefreshNotice(getLogger());
+            runtimeRefresh = new RuntimeRefresh(content, getLogger(), RuntimeRefresh.TIMEOUT_MILLIS);
+            getLogger().info("This Geyser can refresh Bedrock content while it runs; new items and models need no restart.");
+        } catch (LinkageError unavailable) {
+            runtimeRefresh = null;
+        }
+    }
+
+    private void addRuntimeRefreshParts() {
+        RuntimeRefresh refresh = runtimeRefresh;
+        if (refresh == null) return;
+        if (customBlocks != null) refresh.add(customBlocks.content());
+        if (customSkulls != null) refresh.add(customSkulls.content());
+        if (entityModelBridge != null) refresh.add(entityModelBridge.content());
+        if (mobSkins != null) refresh.add(mobSkins.content());
+        if (tridentProjectiles != null) refresh.add(tridentProjectiles.content());
+    }
+
+    /**
+     * Lets a Geyser that offers it register the deployed content now. Runs on the worker, as does the late completion, so
+     * no other deployment changes the files in between. Returns whether the content is registered.
+     */
+    private boolean refreshGeyser(OperationLog operationLog, boolean nativeCatalogs) throws Exception {
+        RuntimeRefresh refresh = runtimeRefresh;
+        if (refresh == null || !runtimeRefreshEnabled || !localGeyser() || !localGeyserEnabled()) return false;
+        var live = config.sendPackToBedrock() ? livePacks : null;
+        var state = deployment.registrationState();
+        // Property catalogs belong to their registration: the new pack is offered only once Geyser published it.
+        Object pack = live == null ? null : nativeCatalogs ? live.stage() : live.refreshing();
+        operationLog.info("geyser-refresh", "asking Geyser to register the new content");
+        boolean done = refresh.run(() -> {
+            try {
+                worker.execute(() -> {
+                    try {
+                        published(live, pack, state);
+                    } catch (Exception | LinkageError failure) {
+                        getLogger().log(Level.WARNING, "Could not finish the Bedrock content refresh", failure);
+                    }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException stopping) {
+                // The server is stopping.
+            }
+        });
+        if (done) published(live, pack, state);
+        operationLog.info("geyser-refresh", refresh.status());
+        return done;
+    }
+
+    /** Geyser published the content of {@code state}: what was deployed after it, or was refused, still needs a restart. */
+    private void published(com.siberanka.twilight.integration.pack.LivePacks live, Object pack,
+                           java.util.Map<Path, java.util.Map<String, String>> state) throws java.io.IOException {
+        deployment.registered(state);
+        if (live != null) live.refreshed(pack);
+        if (languageBridge != null) languageBridge.refresh();
+        restartRequest = restartRequest.afterRefresh(deployment.registrationPending(), pendingEntityModels() > 0 || pendingNativeCatalogs());
+        getLogger().info("Geyser published the new Bedrock content without a restart.");
+        refreshNotice.apply(runtimeRefreshPlayers, org.geysermc.geyser.api.GeyserApi.api().onlineConnections());
+    }
+
+    /** Makes Geyser use the deployed files; returns the result as it is after that. */
+    private DeploymentResult reloadGeyser(OperationLog operationLog, DeploymentResult deploymentResult) throws Exception {
         var live = config.sendPackToBedrock() ? livePacks : null;
         boolean nativeCatalogs = deploymentResult.success() && pendingNativeCatalogs();
         if (live != null && deploymentResult.success() && !nativeCatalogs) {
@@ -1939,27 +2051,35 @@ public final class TwilightPlugin extends JavaPlugin {
             operationLog.info("live-pack", "Bedrock players get the new pack when they join");
         }
         int models = pendingEntityModels();
+        boolean items = deploymentResult.restartRequired();
+        if (deploymentResult.success() && (items || models > 0 || nativeCatalogs) && refreshGeyser(operationLog, nativeCatalogs)) {
+            items = deployment.registrationPending();
+            models = pendingEntityModels();
+            nativeCatalogs = pendingNativeCatalogs();
+            if (!items) deploymentResult = deploymentResult.refreshed();
+            if (!items && models == 0 && !nativeCatalogs) return deploymentResult;
+        }
         if (nativeCatalogs) operationLog.warn("native-catalog-restart", "Mob or projectile property catalog changed; a full restart is required.");
-        refreshRestartRequest(deploymentResult.restartRequired(), models > 0 || nativeCatalogs);
-        if (deploymentResult.restartRequired() || models > 0 || nativeCatalogs) {
-            operationLog.warn("geyser-restart-required", deploymentResult.restartRequired() ? deploymentResult.message()
+        refreshRestartRequest(items, models > 0 || nativeCatalogs);
+        if (items || models > 0 || nativeCatalogs) {
+            operationLog.warn("geyser-restart-required", items ? deploymentResult.message()
                     : nativeCatalogs ? "Native mob or projectile catalogs changed; restart the server to register them."
                     : "The new pack has " + models + " entity model(s) Geyser has not registered; a restart registers them.");
-            return;
+            return deploymentResult;
         }
         if (!config.reloadAfterDeploy()) {
             operationLog.info("geyser-reload", "disabled by configuration");
-            return;
+            return deploymentResult;
         }
         if (live != null) {
             operationLog.info("geyser-reload", "not needed: the pack is offered to each joining player");
-            return;
+            return deploymentResult;
         }
         if (!localGeyserEnabled()) {
             // A Geyser folder without a running Geyser-Spigot (it failed to start, or was removed): the deployed
             // files load when Geyser next starts; there is no command to dispatch.
             operationLog.info("geyser-reload", "skipped: Geyser-Spigot is not running; the files load when it starts");
-            return;
+            return deploymentResult;
         }
         operationLog.info("geyser-reload", "dispatching console command: geyser reload");
         CompletableFuture<Boolean> result = new CompletableFuture<>();
@@ -1973,6 +2093,7 @@ public final class TwilightPlugin extends JavaPlugin {
         boolean accepted = result.get(15, TimeUnit.SECONDS);
         if (!accepted) throw new IllegalStateException("Geyser rejected the reload command after deployment");
         operationLog.info("geyser-reload", "command accepted");
+        return deploymentResult;
     }
 
     private void scheduleProviderBuild(String reason, long delayTicks) {

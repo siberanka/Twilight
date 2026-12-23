@@ -297,6 +297,22 @@ final class ProxyRuntime implements AutoCloseable {
     private volatile CustomBlocks blocks;
     private volatile com.siberanka.twilight.geyser.CustomSkulls skulls;
 
+    private Sessions contentSessions;
+    private java.util.List<com.siberanka.twilight.geyser.RuntimeContent.Part> registeredParts = java.util.List.of();
+
+    void contentParts(Sessions sessions) {
+        java.util.List<com.siberanka.twilight.geyser.RuntimeContent.Part> parts = new java.util.ArrayList<>();
+        if (blocks != null) parts.add(blocks.content());
+        if (skulls != null) parts.add(skulls.content());
+        if (models != null) {
+            parts.add(models.bridge().content());
+            parts.add(models.content());
+        }
+        contentSessions = sessions;
+        registeredParts = java.util.List.copyOf(parts);
+        sessions.contentParts(parts);
+    }
+
     /**
      * The servers' packs changed: their translations are read again.
      *
@@ -323,6 +339,7 @@ final class ProxyRuntime implements AutoCloseable {
 
     @Override
     public void close() {
+        if (contentSessions != null) contentSessions.removeContentParts(registeredParts);
         try {
             if (text != null) text.onSprites(null);
         } catch (RuntimeException ignored) {

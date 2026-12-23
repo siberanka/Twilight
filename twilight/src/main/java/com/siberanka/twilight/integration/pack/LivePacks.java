@@ -131,6 +131,8 @@ public final class LivePacks implements AutoCloseable {
     private final Snapshot startup;
     private final Map<GeyserConnection, Snapshot> sessions = Collections.synchronizedMap(new WeakHashMap<>());
     private volatile Snapshot current;
+    private volatile List<Snapshot> offers;
+    private Snapshot staged;
     private volatile boolean ordered;
 
     private LivePacks(Object owner, Path deployed, Path store, Snapshot startup, Logger logger) {
@@ -138,6 +140,7 @@ public final class LivePacks implements AutoCloseable {
         this.store = store;
         this.startup = startup;
         this.current = startup;
+        this.offers = startup == null ? List.of() : List.of(startup);
         this.logger = logger;
         this.registrar = EventRegistrar.of(owner);
     }
@@ -164,7 +167,34 @@ public final class LivePacks implements AutoCloseable {
         if (!Files.isRegularFile(deployed)) return;
         Snapshot next = snapshot(deployed, store, logger);
         current = next;
+        staged = null;
         retire(next.file);
+    }
+
+    /** Takes the deployed pack without offering it yet; {@link #refreshed} starts to offer it. */
+    public synchronized Object stage() throws IOException {
+        if (!Files.isRegularFile(deployed)) return current;
+        staged = snapshot(deployed, store, logger);
+        return staged;
+    }
+
+    /** The pack associated with a refresh request. */
+    public Object refreshing() {
+        return current;
+    }
+
+    /** Retains a pack Geyser may offer after publishing a refresh. */
+    public synchronized void refreshed(Object snapshot) {
+        if (!(snapshot instanceof Snapshot offer)) return;
+        if (offer == staged) {
+            current = offer;
+            staged = null;
+        }
+        var next = new java.util.ArrayList<>(offers);
+        next.remove(offer);
+        next.add(offer);
+        while (next.size() > 3) next.remove(0);
+        offers = List.copyOf(next);
     }
 
     private static Snapshot snapshot(Path deployed, Path store, Logger logger) throws IOException {
@@ -254,9 +284,16 @@ public final class LivePacks implements AutoCloseable {
             for (ResourcePack pack : event.resourcePacks()) {
                 if (pack.uuid().equals(latest.uuid)) served = pack;
             }
-            if (served != null && latest.pack != null && startup != null && startup.sameVersion(served)) {
+            if (served != null && latest.pack != null) {
                 Path source = sourceFile(served);
-                if (source != null && replaceStartupOffer(deployed, source, startup, latest)) {
+                boolean replace = false;
+                for (Snapshot offer : offers) {
+                    if (source != null && offer.sameVersion(served) && replaceStartupOffer(deployed, source, offer, latest)) {
+                        replace = true;
+                        break;
+                    }
+                }
+                if (replace) {
                     ResourcePackOption<?>[] options = event.options(served.uuid()).toArray(ResourcePackOption<?>[]::new);
                     event.unregister(served.uuid());
                     try {
@@ -288,9 +325,11 @@ public final class LivePacks implements AutoCloseable {
                     sessions.put(event.connection(), latest);
                     return;
                 }
-                if (startup != null && startup != latest && startup.matchesFile(pack)) {
-                    sessions.put(event.connection(), startup);
-                    return;
+                for (Snapshot offer : offers) {
+                    if (offer != latest && offer.matchesFile(pack)) {
+                        sessions.put(event.connection(), offer);
+                        return;
+                    }
                 }
             }
         } catch (IOException | RuntimeException | LinkageError failure) {
@@ -311,7 +350,12 @@ public final class LivePacks implements AutoCloseable {
                             && path.getFileName().toString().endsWith(".zip"))
                     .sorted(Comparator.comparing(LivePacks::modified).reversed()).toList();
             for (int i = KEEP; i < snapshots.size(); i++) {
-                if (snapshots.get(i).equals(keep) || startup != null && snapshots.get(i).equals(startup.file)) continue;
+                Path file = snapshots.get(i);
+                if (file.equals(keep) || staged != null && file.equals(staged.file) || startup != null && file.equals(startup.file)
+                        || offers.stream().anyMatch(offer -> offer.file.equals(file))) continue;
+                synchronized (sessions) {
+                    if (sessions.values().stream().anyMatch(offer -> offer.file.equals(file))) continue;
+                }
                 try {
                     Files.deleteIfExists(snapshots.get(i));
                 } catch (IOException inUse) {

@@ -4,6 +4,20 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.7-pre.3 - 2026-12-23
+
+### Added
+
+- When the running Geyser offers a content refresh (`GeyserApi#refreshCustomContent()`; Geyser's official builds do not), Twilight uses it after a deployment: new and changed items, blocks, player heads, entity models, mob skins and trident projectiles reach Bedrock players who join afterwards without a restart, on a server and on twilight-proxy. Connected players keep the content they joined with and are told once to reconnect. A refresh that fails or takes longer than five minutes leads to the usual restart notice. Settings: `geyser.runtime-refresh`, `geyser.runtime-refresh-players` and the same keys under `item-mappings` on the proxy. With an official Geyser nothing changes.
+
+### Fixed
+
+- Item displays that ride a mob sit at Java's height on Bedrock. BetterModel models in display mode were too low, by 0.55 block on a zombie and 0.19 block on a pig.
+
+### Credits
+
+- The runtime refresh was proposed by [ege-kilavuz](https://github.com/ege-kilavuz) in [#8](https://github.com/siberanka/Twilight/issues/8). siberanka designed and wrote Twilight's side independently.
+
 ## 1.0.7-pre.2 - 2026-12-23
 
 ### Fixed
@@ -735,6 +749,20 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.7-pre.3 - 2026-12-23
+
+##### Eklenenler
+
+- Çalışan Geyser içerik yenilemesi sunuyorsa (`GeyserApi#refreshCustomContent()`; resmî Geyser derlemeleri sunmaz) Twilight, dağıtımdan sonra onu kullanır: yeni ve değişen eşyalar, bloklar, oyuncu kafaları, varlık modelleri, mob görünümleri ve trident mermileri, sonradan katılan Bedrock oyuncularına yeniden başlatmadan ulaşır; sunucuda da twilight-proxy'de de. Bağlı oyuncular katıldıkları içeriği korur ve bir kez yeniden bağlanmaları söylenir. Başarısız olan veya beş dakikadan uzun süren yenilemede olağan yeniden başlatma bildirimi verilir. Ayarlar: `geyser.runtime-refresh`, `geyser.runtime-refresh-players` ve proxy'de `item-mappings` altındaki aynı anahtarlar. Resmî Geyser ile hiçbir şey değişmez.
+
+##### Düzeltilenler
+
+- Bir moba binen eşya görüntüleri Bedrock'ta Java'daki yükseklikte durur. Display modundaki BetterModel modelleri zombide 0,55, domuzda 0,19 blok alçaktaydı.
+
+##### Katkılar
+
+- Çalışırken yenilemeyi [ege-kilavuz](https://github.com/ege-kilavuz) [#8](https://github.com/siberanka/Twilight/issues/8) içinde önerdi. Twilight tarafını siberanka bağımsız olarak tasarlayıp yazdı.
 
 #### 1.0.7-pre.2 - 2026-12-23
 

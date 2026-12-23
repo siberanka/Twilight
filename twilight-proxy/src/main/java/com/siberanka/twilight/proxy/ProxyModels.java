@@ -81,6 +81,26 @@ final class ProxyModels implements AutoCloseable {
     private volatile ModelPool.Merged current = ModelPool.Merged.EMPTY;
     private volatile Set<String> registered = Set.of();
     private volatile String registeredSignature = ModelPool.signatureOf(EntityModelCatalog.EMPTY);
+    private boolean defined;
+    private ModelPool.Merged pending;
+    private final com.siberanka.twilight.geyser.RuntimeContent.Part content = new com.siberanka.twilight.geyser.RuntimeContent.Part() {
+        @Override public void commit() {
+            synchronized (ProxyModels.this) {
+                if (pending != null) publish(pending);
+                pending = null;
+            }
+        }
+
+        @Override public void rollback() {
+            synchronized (ProxyModels.this) {
+                pending = null;
+            }
+        }
+    };
+
+    com.siberanka.twilight.geyser.RuntimeContent.Part content() {
+        return content;
+    }
     private volatile Map<String, List<UUID>> viewers = Map.of();
     private volatile long rejected, revisions, cleared, sentViewers, sentReady, reaped;
     private volatile boolean reportedConflicts;
@@ -114,19 +134,27 @@ final class ProxyModels implements AutoCloseable {
     // ---- the pool ----
 
     /** The pool to register: the servers' packs, else the one persisted by the last run. */
-    private EntityModelCatalog define() {
+    private synchronized EntityModelCatalog define() {
         ModelPool.Merged merged = poolNow();
         if (merged.catalog().isEmpty()) {
             EntityModelCatalog persisted = ModelPool.read(poolFile);
             if (!persisted.isEmpty()) merged = new ModelPool.Merged(persisted, Map.of(), List.of());
         }
         current = merged;
+        if (defined) pending = merged;
+        else {
+            defined = true;
+            publish(merged);
+        }
+        report(merged);
+        host.info("Entity models: registering " + merged.catalog().models().size() + " model definition(s) with Geyser.");
+        return merged.catalog();
+    }
+
+    private void publish(ModelPool.Merged merged) {
         registered = Set.copyOf(merged.catalog().models().keySet());
         registeredSignature = merged.signature();
         persist(merged);
-        report(merged);
-        host.info("Entity models: registering " + registered.size() + " model definition(s) with Geyser.");
-        return merged.catalog();
     }
 
     private void persist(ModelPool.Merged merged) {
@@ -173,19 +201,31 @@ final class ProxyModels implements AutoCloseable {
      * can only be registered when Geyser starts, like items.
      */
     synchronized String packsChanged() {
+        String text = missing();
+        if (text != null) warnRestart();
+        return text;
+    }
+
+    /** What Geyser has not registered yet, without a warning; null when nothing is missing. */
+    synchronized String missing() {
         ModelPool.Merged now = poolNow();
         if (now.catalog().isEmpty() && !current.catalog().isEmpty()) return null; // packs not loaded yet: keep the persisted pool
         current = now;
         report(now);
         if (!ModelPool.restartNeeded(registeredSignature, now, bridge.fired() || late)) return null;
         persist(now);
+        return now.catalog().models().size() + " entity model definition(s)";
+    }
+
+    /** Says once per change that the models need a restart. */
+    synchronized void warnRestart() {
+        ModelPool.Merged now = current;
         String text = now.catalog().models().size() + " entity model definition(s)";
         if (!now.signature().equals(reportedRestart)) {
             reportedRestart = now.signature();
             host.warn("Entity models changed (" + text + "). Geyser registers model entities when it starts: restart the proxy; "
                     + "until then the new or changed models stay in display mode.");
         }
-        return text;
     }
 
     /** Whether entity models can be shown at all: Geyser registered at least one definition. */

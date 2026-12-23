@@ -171,6 +171,38 @@ public final class GeyserDeploymentService {
         liveDisplayVariants = live;
     }
 
+    /** Captures the deployed registration mappings for a refresh request. */
+    public Map<Path, Map<String, String>> registrationState() throws IOException {
+        lock.lock();
+        try {
+            Path geyser = resolveGeyserDirectory();
+            return Map.of(geyser, mappingHashes(geyser));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Records the mappings published by Geyser as the comparison baseline. */
+    public void registered(Map<Path, Map<String, String>> state) {
+        lock.lock();
+        try {
+            state.forEach((path, hashes) -> startupMappings.put(path, Map.copyOf(hashes)));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Whether the deployed mappings differ from those Geyser registered. */
+    public boolean registrationPending() throws IOException {
+        lock.lock();
+        try {
+            Path geyser = resolveGeyserDirectory();
+            return startupMappings.containsKey(geyser) && mappingsChanged(geyser);
+        } finally {
+            lock.unlock();
+        }
+    }
+
     private boolean mappingsChanged(Path geyser) throws IOException {
         Map<String, String> before = new LinkedHashMap<>(startupMappings.get(geyser)), now = new LinkedHashMap<>(mappingHashes(geyser));
         if (liveDisplayVariants) {

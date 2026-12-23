@@ -1,6 +1,8 @@
 /* Copyright (c) 2026 siberanka. Twilight License (PolyForm Noncommercial 1.0.0 + terms), see LICENSE. */
 package com.siberanka.twilight.integration.model;
 
+import com.siberanka.twilight.geyser.ContentGenerations;
+import com.siberanka.twilight.geyser.RuntimeContent;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityFlag;
 import org.geysermc.geyser.api.GeyserApi;
 import org.geysermc.geyser.api.connection.GeyserConnection;
@@ -69,18 +71,21 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     private static final class Entry {
         final String scope, modelId, provider;
         final UUID uuid;
+        final EntityModelCatalog.Model model;
         final Retirement retirement;
         volatile State state;
         volatile ModelWire.Target target;
         volatile java.util.List<ModelWire.Target> pivots = java.util.List.of();
         volatile Set<Integer> bones = Set.of();
 
-        Entry(String scope, UUID uuid, String modelId, String provider, ModelFrame frame, Retirement retirement) {
+        Entry(String scope, UUID uuid, String modelId, String provider, ModelFrame frame, Retirement retirement,
+              EntityModelCatalog.Model model) {
             this.scope = scope;
             this.uuid = uuid;
             this.modelId = modelId;
             this.provider = provider;
             this.retirement = retirement;
+            this.model = model;
             this.state = new State(frame, null, 0);
         }
 
@@ -127,12 +132,14 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         }
     }
 
-    private volatile EntityModelCatalog catalog;
+    private record Registered(EntityModelCatalog catalog, Map<String, CustomEntityDefinition> definitions,
+                              Map<String, Map<String, GeyserEntityProperty<?>>> properties) {}
+
+    private final ContentGenerations<Registered> generations;
+    private volatile Registered pending;
     private final java.util.function.Supplier<EntityModelCatalog> late;
     private final Logger logger;
     private final EventRegistrar registrar;
-    private final Map<String, CustomEntityDefinition> definitions = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, GeyserEntityProperty<?>>> properties = new ConcurrentHashMap<>();
     private final Scoping scoping;
     private final Map<Key, Entry> marked = new ConcurrentHashMap<>();
     private final Map<Key, Entry> ownedEntities = new ConcurrentHashMap<>();
@@ -169,7 +176,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                              java.util.function.Supplier<EntityModelCatalog> late) {
         this.scoping = scoping;
         this.late = late;
-        this.catalog = catalog;
+        this.generations = new ContentGenerations<>(new Registered(catalog, Map.of(), Map.of()));
         this.logger = logger;
         this.seats = new ModelSeats(this::modelEngineActor, logger);
         this.registrar = EventRegistrar.of(owner);
@@ -185,6 +192,9 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         interactions.install();
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar,
                 org.geysermc.geyser.api.event.bedrock.SessionJoinEvent.class, event -> interactions.install());
+        com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar,
+                org.geysermc.geyser.api.event.bedrock.SessionInitializeEvent.class,
+                event -> generations.pin(event.connection()));
         com.siberanka.twilight.geyser.GeyserEvents.subscribe(registrar,
                 org.geysermc.geyser.api.event.bedrock.SessionDisconnectEvent.class,
                 event -> dropSession(event.connection()));
@@ -248,13 +258,15 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
 
     private void define(GeyserDefineEntitiesEvent event) {
         fired = true;
+        EntityModelCatalog catalog = generations.active().catalog();
         if (late != null) {
             try {
-                catalog = late.get();
+                catalog = Objects.requireNonNull(late.get());
             } catch (RuntimeException failure) {
                 logger.warning("Entity models: the model pool could not be read (" + failure.getMessage() + "); models stay in display mode.");
             }
         }
+        Map<String, CustomEntityDefinition> definitions = new HashMap<>();
         int count = 0;
         for (EntityModelCatalog.Model model : catalog.models().values()) {
             try {
@@ -266,10 +278,16 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                 logger.warning("Entity model " + model.id() + " could not be defined: " + failure.getMessage());
             }
         }
+        pending = new Registered(catalog, Map.copyOf(definitions), Map.of());
         logger.info("Entity models: defined " + count + " Bedrock model entities.");
     }
 
     private void defineProperties(GeyserDefineEntityPropertiesEvent event) {
+        Registered pass = pending;
+        if (pass == null) return;
+        Map<String, CustomEntityDefinition> definitions = new HashMap<>(pass.definitions());
+        Map<String, Map<String, GeyserEntityProperty<?>>> properties = new HashMap<>();
+        EntityModelCatalog catalog = pass.catalog();
         for (EntityModelCatalog.Model model : catalog.models().values()) {
             if (!definitions.containsKey(model.id())) continue;
             Identifier entity = Identifier.of(model.id());
@@ -281,16 +299,21 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                             ? event.registerFloatProperty(entity, name, (float) p.min(), (float) p.max(), (float) p.def())
                             : event.registerIntegerProperty(entity, name, (int) p.min(), (int) p.max(), (int) p.def()));
                 }
-                properties.put(model.id(), handles);
+                properties.put(model.id(), Map.copyOf(handles));
             } catch (RuntimeException failure) {
                 definitions.remove(model.id());
                 logger.warning("Entity model " + model.id() + " properties were rejected, it stays in display mode: " + failure.getMessage());
             }
         }
+        generations.define(new Registered(catalog, Map.copyOf(definitions), Map.copyOf(properties)));
+        pending = null;
     }
 
     /** Reattaches to definitions that survived a Twilight-only reload. */
     public void reuseRegisteredDefinitions() {
+        EntityModelCatalog catalog = generations.active().catalog();
+        Map<String, CustomEntityDefinition> definitions = new HashMap<>();
+        Map<String, Map<String, GeyserEntityProperty<?>>> properties = new HashMap<>();
         for (EntityModelCatalog.Model model : catalog.models().values()) {
             try {
                 var definition = CustomEntityDefinition.of(Identifier.of(model.id()));
@@ -299,18 +322,23 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                 Map<String, GeyserEntityProperty<?>> handles = ModelPropertyHandles.match(model, definition.properties());
                 if (handles == null) continue;
                 definitions.put(model.id(), definition);
-                properties.put(model.id(), handles);
+                properties.put(model.id(), Map.copyOf(handles));
             } catch (RuntimeException | LinkageError ignored) {
                 // Geyser has not registered this definition, or exposes a different definition API.
             }
         }
+        generations.define(new Registered(catalog, Map.copyOf(definitions), Map.copyOf(properties)));
+        generations.commit();
     }
+
+    /** The registration state switched after a successful refresh. */
+    public RuntimeContent.Part content() { return generations; }
 
     /** Whether Geyser has asked for entity definitions yet (it does once, when it starts). */
     public boolean fired() { return fired; }
 
     /** The model ids Geyser has definitions and properties for. */
-    public Set<String> definedIds() { return Set.copyOf(properties.keySet()); }
+    public Set<String> definedIds() { return generations.active().properties().keySet(); }
 
     /**
      * Removes the model entities a session still has from a backend it no longer plays on. Geyser keeps a session's entities across
@@ -334,6 +362,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
 
     /** Forgets the Bedrock entities of a session that left (nothing is sent to it any more). */
     private synchronized void dropSession(GeyserConnection connection) {
+        generations.forget(connection);
         if (connection instanceof GeyserSession session) {
             disconnected.add(session);
             Viewer viewer = viewers.remove(session);
@@ -364,12 +393,18 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     }
 
     /** Whether Geyser has started with definitions for these models (they cannot be added later). */
-    public boolean defined() { return !properties.isEmpty(); }
+    public boolean defined() { return !generations.active().properties().isEmpty(); }
 
     /** Whether this model got its Bedrock entity when Geyser started. */
-    public boolean has(String modelId) { return properties.containsKey(modelId); }
+    public boolean has(String modelId) { return generations.active().properties().containsKey(modelId); }
 
-    public EntityModelCatalog catalog() { return catalog; }
+    /** Whether this session has the model definition. */
+    public boolean has(GeyserConnection session, String modelId) { return generations.of(session).properties().containsKey(modelId); }
+
+    public EntityModelCatalog catalog() { return generations.active().catalog(); }
+
+    /** The model as this session's content describes it, or null. */
+    public EntityModelCatalog.Model model(GeyserConnection session, String modelId) { return generations.of(session).catalog().byId(modelId); }
 
     public int spawns() { return spawned; }
 
@@ -412,8 +447,11 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                                   ModelWire.Target target, java.util.List<ModelWire.Target> pivots) {
         if (closed) return;
         Key model = new Key(scope, uuid);
+        EntityModelCatalog.Model modelRecord = generations.active().catalog().models().get(modelId);
         Entry current = marked.compute(model, (k, old) -> {
-            if (old != null && old.modelId.equals(modelId) && old.provider.equals(provider)) {
+            if (old != null && old.modelId.equals(modelId) && old.provider.equals(provider)
+                    && Objects.equals(old.model == null ? null : old.model.properties(),
+                    modelRecord == null ? null : modelRecord.properties())) {
                 old.setFrame(frame, null, false);
                 return old;
             }
@@ -421,7 +459,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
                 unlinkBones(old);
                 unlinkOwnedEntities(old);
             }
-            return new Entry(scope, uuid, modelId, provider, frame, old == null ? new Retirement() : old.retirement);
+            return new Entry(scope, uuid, modelId, provider, frame, old == null ? new Retirement() : old.retirement, modelRecord);
         });
         unlinkOwnedEntities(current);
         current.target = target;
@@ -624,8 +662,9 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         Entry entry = marked.get(new Key(scope, event.uuid()));
         if (entry == null) return;
         matched++;
-        CustomEntityDefinition definition = definitions.get(entry.modelId);
-        if (definition == null || !properties.containsKey(entry.modelId) || !scoping.usable(event.connection(), entry.modelId)) return;
+        Registered registered = generations.of(event.connection());
+        CustomEntityDefinition definition = registered.definitions().get(entry.modelId);
+        if (definition == null || !usable(event.connection(), entry)) return;
         event.definition(definition);
         event.preSpawnConsumer(entity -> {
             State state = entry.state;
@@ -658,7 +697,8 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
 
     private void applyProperties(GeyserEntity entity, String modelId, Map<String, Number> values) {
         if (values.isEmpty()) return;
-        Map<String, GeyserEntityProperty<?>> handles = properties.get(modelId);
+        if (!(entity instanceof Entity internal)) return;
+        Map<String, GeyserEntityProperty<?>> handles = generations.of(internal.getSession()).properties().get(modelId);
         if (handles == null || handles.isEmpty()) return;
         entity.updatePropertiesBatched(batch -> {
             values.forEach((name, value) -> ModelPropertyHandles.update(batch, handles.get(name), value));
@@ -790,8 +830,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     }
 
     private boolean matches(GeyserSession session, Entity entity, Entry entry, State state) {
-        return state.javaId() != null && state.javaId() == entity.javaId() && has(entry.modelId)
-                && scoping.usable(session, entry.modelId);
+        return state.javaId() != null && state.javaId() == entity.javaId() && usable(session, entry);
     }
 
     private void applyFrame(Entity entity, Live actor, State state) {
@@ -809,7 +848,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     }
 
     private boolean promote(Entity entity, Key key, Entry entry, State state, Viewer viewer) {
-        if (!(definitions.get(entry.modelId) instanceof org.geysermc.geyser.entity.BedrockEntityDefinition target)) return false;
+        if (!(generations.of(entity.getSession()).definitions().get(entry.modelId) instanceof org.geysermc.geyser.entity.BedrockEntityDefinition target)) return false;
         return retarget(entity, target, () -> key.scope().equals(scoping.scope(entity.getSession()))
                 && marked.get(key) == entry, () -> {
             restoreBody(entity);
@@ -841,7 +880,14 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
         if (scope == null || !scope.equals(scoping.scope(connection))) return false;
         Map<Integer, Entry> links = boneLinks.get(scope);
         Entry entry = links == null ? null : links.get(javaId);
-        return entry != null && has(entry.modelId) && scoping.usable(connection, entry.modelId);
+        return entry != null && usable(connection, entry);
+    }
+
+    private boolean usable(GeyserConnection connection, Entry entry) {
+        Registered registered = generations.of(connection);
+        EntityModelCatalog.Model sessionModel = registered.catalog().models().get(entry.modelId);
+        return registered.properties().containsKey(entry.modelId) && sessionModel != null && entry.model != null
+                && sessionModel.properties().equals(entry.model.properties()) && scoping.usable(connection, entry.modelId);
     }
 
     private void recheckScope(String scope) {
@@ -867,6 +913,7 @@ public final class EntityModelBridge implements AutoCloseable, ModelSink {
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
+        generations.clear();
         interactions.close();
         seats.close();
         GeyserApi.api().eventBus().unregisterAll(registrar);

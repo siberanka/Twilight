@@ -67,9 +67,9 @@ public final class CustomBlocks implements AutoCloseable {
     private final Consumer<String> info;
     private final BiConsumer<String, Throwable> warn;
     private final java.util.function.Predicate<String> keepState;
-    private volatile Merged registered;
-    /** Bedrock block name -> identifier Geyser gave it. */
-    private final Map<String, String> identifiers = new LinkedHashMap<>();
+    private record Pass(Merged merged, Map<String, String> identifiers) {}
+    private final ContentGenerations<Merged> generations = new ContentGenerations<>(null);
+    private volatile Pass pass;
 
     private CustomBlocks(Object owner, Supplier<Collection<Path>> packs, Consumer<String> info,
                          BiConsumer<String, Throwable> warn, java.util.function.Predicate<String> keepState) {
@@ -102,8 +102,11 @@ public final class CustomBlocks implements AutoCloseable {
 
     /** What Geyser registered when it started, or null before. */
     public Merged registered() {
-        return registered;
+        return generations.active();
     }
+
+    /** The registration state switched after a successful refresh. */
+    public RuntimeContent.Part content() { return generations; }
 
     /** The blocks the packs describe now (for telling whether Geyser needs a restart). */
     public Merged current() {
@@ -114,25 +117,24 @@ public final class CustomBlocks implements AutoCloseable {
         Merged merged = read(packs.get());
         int count = 0, failed = 0;
         int skipped = 0;
-        synchronized (identifiers) {
-            identifiers.clear();
-            for (JsonObject block : merged.blocks()) {
-                if (!keepState.test(block.get("state").getAsString())) {
-                    skipped++;
-                    continue;
-                }
-                try {
-                    CustomBlockData data = data(block);
-                    event.register(data);
-                    event.registerOverride(block.get("state").getAsString(), data.defaultBlockState());
-                    identifiers.put(data.name(), data.identifier());
-                    count++;
-                } catch (RuntimeException | LinkageError failure) {
-                    if (failed++ == 0) warn.accept("Could not register the custom block " + block.get("name") + " with Geyser", failure);
-                }
+        Map<String, String> identifiers = new LinkedHashMap<>();
+        for (JsonObject block : merged.blocks()) {
+            if (!keepState.test(block.get("state").getAsString())) {
+                skipped++;
+                continue;
+            }
+            try {
+                CustomBlockData data = data(block);
+                event.register(data);
+                event.registerOverride(block.get("state").getAsString(), data.defaultBlockState());
+                identifiers.put(data.name(), data.identifier());
+                count++;
+            } catch (RuntimeException | LinkageError failure) {
+                if (failed++ == 0) warn.accept("Could not register the custom block " + block.get("name") + " with Geyser", failure);
             }
         }
-        registered = merged;
+        pass = new Pass(merged, Map.copyOf(identifiers));
+        generations.define(merged);
         if (skipped > 0) info.accept("Left " + skipped + " block state(s) to CraftEngine's Geyser extension.");
         if (count > 0 || failed > 0) {
             info.accept("Registered " + count + " custom block(s) for Bedrock players"
@@ -149,12 +151,11 @@ public final class CustomBlocks implements AutoCloseable {
                 warn.accept("Twilight custom blocks: could not copy extended item options, using the basic copy", null);
             }
         };
-        Merged merged = registered;
+        Pass current = pass;
+        if (current == null) return;
+        Merged merged = current.merged();
         if (merged == null || merged.items().isEmpty()) return;
-        Map<String, String> blocks;
-        synchronized (identifiers) {
-            blocks = Map.copyOf(identifiers);
-        }
+        Map<String, String> blocks = current.identifiers();
         try {
             int placed = 0;
             for (Collection<CustomItemDefinition> definitions : liveDefinitions(event).values()) {

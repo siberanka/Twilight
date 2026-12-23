@@ -169,6 +169,10 @@ item-mappings:
   #   when-empty - also stop the proxy once nobody is online; only for hosts that start it again by
   #                themselves (panel auto-restart, a start script loop, systemd Restart=always)
   restart: notify
+  # Refresh registered content when the Geyser build supports it: auto or off.
+  runtime-refresh: auto
+  # After a refresh, notify players, reconnect them, or stay silent: notify, reconnect or silent.
+  runtime-refresh-players: notify
 
 # Look for a newer twilight-proxy release on GitHub (on the GitLab mirror when GitHub
 # cannot be reached) shortly after start and every six hours. A newer version is written

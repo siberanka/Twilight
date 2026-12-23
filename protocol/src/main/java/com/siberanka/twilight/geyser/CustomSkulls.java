@@ -58,7 +58,7 @@ public final class CustomSkulls implements AutoCloseable {
     private final Supplier<Collection<Path>> packs;
     private final Consumer<String> info;
     private final BiConsumer<String, Throwable> warn;
-    private volatile Heads registered;
+    private final ContentGenerations<Heads> generations = new ContentGenerations<>(null);
 
     private CustomSkulls(Object owner, Supplier<Collection<Path>> packs, Consumer<String> info, BiConsumer<String, Throwable> warn) {
         this.registrar = EventRegistrar.of(owner);
@@ -77,8 +77,11 @@ public final class CustomSkulls implements AutoCloseable {
 
     /** What Geyser registered when it started, or null before. */
     public Heads registered() {
-        return registered;
+        return generations.active();
     }
+
+    /** The registration state switched after a successful refresh. */
+    public RuntimeContent.Part content() { return generations; }
 
     /** The heads the packs list now (for telling whether Geyser needs a restart). */
     public Heads current() {
@@ -112,7 +115,7 @@ public final class CustomSkulls implements AutoCloseable {
                 warn.accept("Could not register the player head of " + name + " with Geyser", failure);
             }
         }
-        registered = heads;
+        generations.define(heads);
         if (count > 0) info.accept("Registered " + count + " player head skin(s) for Bedrock players.");
     }
 

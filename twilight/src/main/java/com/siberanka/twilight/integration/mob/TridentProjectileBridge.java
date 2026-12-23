@@ -3,6 +3,8 @@ package com.siberanka.twilight.integration.mob;
 
 import com.google.gson.*;
 import com.siberanka.twilight.geyser.GeyserEvents;
+import com.siberanka.twilight.geyser.ContentGenerations;
+import com.siberanka.twilight.geyser.RuntimeContent;
 import com.siberanka.twilight.geyser.PackCatalogJson;
 import com.siberanka.twilight.geyser.TranslatorChain;
 import org.bukkit.Bukkit;
@@ -11,6 +13,8 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
 import org.geysermc.geyser.api.event.EventRegistrar;
+import org.geysermc.geyser.api.event.bedrock.SessionInitializeEvent;
+import org.geysermc.geyser.api.event.bedrock.SessionDisconnectEvent;
 import org.geysermc.geyser.api.event.lifecycle.*;
 import org.geysermc.geyser.api.util.Identifier;
 import org.geysermc.geyser.registry.Registries;
@@ -32,9 +36,25 @@ public final class TridentProjectileBridge implements AutoCloseable {
     private static final String PROPERTY = "twilight:trident_variant";
     private static final String PATH = "twilight/trident-projectiles.json";
     private final Plugin plugin;
-    private final Map<String, Integer> selectors;
-    private final boolean customActors;
-    private final boolean authoritative;
+    private record Generation(Catalog catalog, Map<Integer, org.geysermc.geyser.entity.BedrockEntityDefinition> actors,
+                              GeyserIntEntityProperty property) {
+        Generation { actors = Map.copyOf(actors); }
+    }
+    private final Path pack;
+    private final Catalog initialCatalog;
+    private final ContentGenerations<Generation> generations;
+    private final RuntimeContent.Part content = new RuntimeContent.Part() {
+        @Override public void commit() {
+            generations.commit();
+            if (generations.active().catalog().authoritative()) {
+                Bukkit.getScheduler().runTask(plugin, TridentProjectileBridge.this::installOrientation);
+            }
+        }
+        @Override public void rollback() { generations.rollback(); }
+    };
+    private volatile Generation registering;
+    private volatile boolean registered;
+    private final AtomicBoolean refreshWarning = new AtomicBoolean();
     private static final String YAW="twilight:flight_yaw", ELEVATION="twilight:flight_elevation";
     private record Viewer(GeyserSession session,int javaId,UUID uuid,int variant,long runtimeId) {}
     record Direction(float yaw,float elevation) {}
@@ -57,20 +77,18 @@ public final class TridentProjectileBridge implements AutoCloseable {
             }
         }
     };
-    private final Map<Integer,org.geysermc.geyser.entity.BedrockEntityDefinition> actors=new java.util.concurrent.ConcurrentHashMap<>();
     private final EventRegistrar registrar;
     private final Hook hook = new Hook();
     private final AtomicBoolean warned = new AtomicBoolean();
     private final Semaphore pendingLookups = new Semaphore(256);
-    private volatile GeyserIntEntityProperty property;
     private volatile boolean closed;
     private volatile boolean hookAttached;
 
-    private TridentProjectileBridge(Plugin plugin, Catalog catalog) {
+    private TridentProjectileBridge(Plugin plugin, Path pack, Catalog catalog) {
         this.plugin = plugin;
-        this.selectors = catalog.selectors();
-        this.customActors = catalog.customActors();
-        this.authoritative = catalog.authoritative();
+        this.pack = pack;
+        this.initialCatalog = catalog;
+        this.generations = new ContentGenerations<>(new Generation(catalog, Map.of(), null));
         this.registrar = EventRegistrar.of(plugin);
     }
 
@@ -101,17 +119,44 @@ public final class TridentProjectileBridge implements AutoCloseable {
         return new Catalog(selectors, customActors && !selectors.isEmpty(), authoritative);
     }
 
-    public Map<String,Integer> selectors() { return selectors; }
-    public Catalog catalog() { return new Catalog(selectors,customActors,authoritative); }
+    public Map<String,Integer> selectors() { return generations.active().catalog().selectors(); }
+    public Catalog catalog() { return generations.active().catalog(); }
+
+    /** Content publication and deferred orientation setup for runtime refreshes. */
+    public RuntimeContent.Part content() {
+        return content;
+    }
+
+    static Catalog refreshCatalog(Path pack, Catalog previous, java.util.function.Consumer<IOException> warning) {
+        try {
+            if (!java.nio.file.Files.isRegularFile(pack) || !java.nio.file.Files.isReadable(pack)) throw new IOException("Pack is unreadable");
+            return readCatalog(pack);
+        } catch (IOException failure) {
+            warning.accept(failure);
+            return previous;
+        }
+    }
+
+    static boolean shouldStart(Catalog catalog, boolean refreshable) {
+        return refreshable || !catalog.selectors().isEmpty();
+    }
+
+    private void installOrientation() {
+        if (closed || orientationTask != null) return;
+        Bukkit.getPluginManager().registerEvents(impactListener, plugin);
+        orientationTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickOrientation, 1L, 1L);
+    }
 
     public Catalog activeCatalog() {
         if (closed || !hookAttached) return new Catalog(Map.of(), false);
-        if (!customActors) return property == null ? new Catalog(Map.of(), false) : catalog();
+        Generation generation = generations.active();
+        Catalog catalog = generation.catalog();
+        if (!catalog.customActors()) return generation.property() == null ? new Catalog(Map.of(), false) : catalog;
         Map<String, Integer> active = new HashMap<>();
-        selectors.forEach((selector, id) -> {
-            if (actors.containsKey(id)) active.put(selector, id);
+        catalog.selectors().forEach((selector, id) -> {
+            if (generation.actors().containsKey(id)) active.put(selector, id);
         });
-        return new Catalog(active, !active.isEmpty());
+        return new Catalog(active, !active.isEmpty(), catalog.authoritative());
     }
 
     public static boolean runtimeSupported() {
@@ -126,41 +171,54 @@ public final class TridentProjectileBridge implements AutoCloseable {
     }
 
     public static TridentProjectileBridge start(Plugin plugin, Path pack) throws IOException {
+        return start(plugin, pack, false);
+    }
+    public static TridentProjectileBridge start(Plugin plugin, Path pack, boolean refreshable) throws IOException {
         Catalog catalog=readCatalog(pack);
         var selectors=catalog.selectors();
-        if (selectors.isEmpty()) return null;
+        if (!shouldStart(catalog, refreshable)) return null;
         if (!runtimeSupported()) {
             plugin.getLogger().warning("Custom trident projectiles require main-thread UUID entity lookup and carried item access.");
             return null;
         }
-        var bridge = new TridentProjectileBridge(plugin, catalog);
-        if(catalog.customActors()) {
+        var bridge = new TridentProjectileBridge(plugin, pack, catalog);
             GeyserEvents.subscribe(bridge.registrar,GeyserDefineEntitiesEvent.class,event -> {
-                bridge.actors.clear();
-                for(int id:new TreeSet<>(selectors.values())){
+                Catalog current = bridge.initialCatalog;
+                if (bridge.registered) {
+                    current = refreshCatalog(bridge.pack, bridge.generations.active().catalog(), failure -> {
+                        if (bridge.refreshWarning.compareAndSet(false, true)) plugin.getLogger().log(Level.WARNING, "Could not read the refreshed trident catalog; retaining the previous catalog.", failure);
+                    });
+                }
+                bridge.registered = true;
+                Map<Integer, org.geysermc.geyser.entity.BedrockEntityDefinition> actors = new HashMap<>();
+                for(int id : current.customActors() ? new TreeSet<>(current.selectors().values()) : Set.<Integer>of()){
                     try {
                         var actor=org.geysermc.geyser.api.entity.custom.CustomEntityDefinition.of(
                                 Identifier.of("twilight:trident_projectile_"+id));
                         event.register(actor);
-                        bridge.actors.put(id,(org.geysermc.geyser.entity.BedrockEntityDefinition)actor);
+                        actors.put(id,(org.geysermc.geyser.entity.BedrockEntityDefinition)actor);
                     } catch(RuntimeException | LinkageError failure){bridge.warn(failure);}
                 }
-                plugin.getLogger().info("Registered "+bridge.actors.size()+" custom trident projectile actors.");
+                bridge.registering = new Generation(current, actors, null);
+                if (current.customActors()) plugin.getLogger().info("Registered "+actors.size()+" custom trident projectile actors.");
             });
-            if(catalog.authoritative()) {
                 GeyserEvents.subscribe(bridge.registrar,GeyserDefineEntityPropertiesEvent.class,event -> {
-                    for(int id:new TreeSet<>(bridge.actors.keySet())) {
+                    Generation pending = bridge.registering;
+                    if (pending == null) return;
+                    GeyserIntEntityProperty property = null;
+                    if (pending.catalog().authoritative()) for(int id:new TreeSet<>(pending.actors().keySet())) {
                         Identifier actor=Identifier.of("twilight:trident_projectile_"+id);
                         event.registerFloatProperty(actor,Identifier.of(YAW),-180f,180f,0f);
                         event.registerFloatProperty(actor,Identifier.of(ELEVATION),-90f,90f,0f);
                     }
+                    if (!pending.catalog().customActors() && !pending.catalog().selectors().isEmpty()) {
+                        property = event.registerIntegerProperty(Identifier.of("minecraft:thrown_trident"), Identifier.of(PROPERTY), 0, 256, 0);
+                    }
+                    bridge.generations.define(new Generation(pending.catalog(), pending.actors(), property));
                 });
-                Bukkit.getPluginManager().registerEvents(bridge.impactListener,plugin);
-                bridge.orientationTask=Bukkit.getScheduler().runTaskTimer(plugin,bridge::tickOrientation,1L,1L);
-            }
-        } else GeyserEvents.subscribe(bridge.registrar, GeyserDefineEntityPropertiesEvent.class, event ->
-                bridge.property = event.registerIntegerProperty(Identifier.of("minecraft:thrown_trident"),
-                        Identifier.of(PROPERTY), 0, 256, 0));
+        GeyserEvents.subscribe(bridge.registrar, SessionInitializeEvent.class, event -> bridge.generations.pin(event.connection()));
+        GeyserEvents.subscribe(bridge.registrar, SessionDisconnectEvent.class, event -> bridge.generations.forget(event.connection()));
+        if (catalog.authoritative()) bridge.installOrientation();
         GeyserEvents.subscribe(bridge.registrar, GeyserPostInitializeEvent.class, event -> bridge.attach());
         GeyserEvents.subscribe(bridge.registrar, GeyserPostReloadEvent.class, event -> bridge.attach());
         bridge.attach();
@@ -174,7 +232,7 @@ public final class TridentProjectileBridge implements AutoCloseable {
     }
 
     @SuppressWarnings("deprecation")
-    private int select(ItemStack stack) {
+    private int select(ItemStack stack, Map<String, Integer> selectors) {
         if (stack == null || stack.getType() != org.bukkit.Material.TRIDENT || !stack.hasItemMeta()) return 0;
         var meta = stack.getItemMeta();
         String model = meta.hasItemModel() && meta.getItemModel() != null ? meta.getItemModel().toString() : null;
@@ -183,6 +241,10 @@ public final class TridentProjectileBridge implements AutoCloseable {
     }
 
     private void spawned(GeyserSession session, ClientboundAddEntityPacket packet) {
+        Generation generation = generations.of(session);
+        boolean customActors = generation.catalog().customActors();
+        var actors = generation.actors();
+        var property = generation.property();
         if (closed || (customActors ? actors.isEmpty() : property == null) || !packet.getType().name().equals("TRIDENT")) return;
         var entity = session.getEntityCache().getEntityByJavaId(packet.getEntityId());
         if (entity == null || entity.uuid() == null || !pendingLookups.tryAcquire()) return;
@@ -201,7 +263,8 @@ public final class TridentProjectileBridge implements AutoCloseable {
         try {
             if (closed || session.isClosed()) return;
             Trident trident = Bukkit.getEntity(uuid) instanceof Trident found && found.isValid() ? found : null;
-            int id = trident == null ? 0 : select(trident.getItemStack());
+            Generation generation = generations.of(session);
+            int id = trident == null ? 0 : select(trident.getItemStack(), generation.catalog().selectors());
             if (id == 0) {
                 if (retry) {
                     Bukkit.getScheduler().runTaskLater(plugin, () -> resolve(session, javaId, uuid, false), 2L);
@@ -220,6 +283,10 @@ public final class TridentProjectileBridge implements AutoCloseable {
                 var current = session.getEntityCache().getEntityByJavaId(javaId);
                 if (current == null || !current.isValid() || !uuid.equals(current.uuid())) return;
                 try {
+                    boolean customActors = generation.catalog().customActors();
+                    boolean authoritative = generation.catalog().authoritative();
+                    var actors = generation.actors();
+                    var property = generation.property();
                     if(customActors) {
                         var actor=actors.get(id);
                         if(actor==null || actor.equals(current.bedrockDefinition()))return;
@@ -294,14 +361,14 @@ public final class TridentProjectileBridge implements AutoCloseable {
             if(closed||viewer.session().isClosed()||tracked.get(viewer)!=track)return;
             var entity=viewer.session().getEntityCache().getEntityByJavaId(viewer.javaId());
             if(entity==null||!entity.isValid()||!viewer.uuid().equals(entity.uuid())||entity.geyserId()!=viewer.runtimeId()
-                    ||!Objects.equals(actors.get(viewer.variant()),entity.bedrockDefinition())) {
+                    ||!Objects.equals(generations.of(viewer.session()).actors().get(viewer.variant()),entity.bedrockDefinition())) {
                 tracked.remove(viewer,track);return;
             }
             try {sendOrientation(viewer,next);} catch(RuntimeException | LinkageError failure){tracked.remove(viewer,track);warn(failure);}
         });
     }
     private void sendOrientation(Viewer viewer,Direction direction) {
-        var props=actors.get(viewer.variant()).registeredProperties();
+        var props=generations.of(viewer.session()).actors().get(viewer.variant()).registeredProperties();
         var packet=new org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket();
         packet.setRuntimeEntityId(viewer.runtimeId());
         packet.getProperties().getFloatProperties().add(new org.cloudburstmc.protocol.bedrock.data.entity.FloatEntityProperty(props.getPropertyIndex(YAW),direction.yaw()));
@@ -330,6 +397,7 @@ public final class TridentProjectileBridge implements AutoCloseable {
         if(orientationTask!=null)orientationTask.cancel();
         org.bukkit.event.HandlerList.unregisterAll(impactListener);
         tracked.clear();
+        generations.clear();
         GeyserEvents.unregisterAll(registrar);
         if (hook.original != null) Registries.JAVA_PACKET_TRANSLATORS.get()
                 .replace(ClientboundAddEntityPacket.class, hook, hook.original);

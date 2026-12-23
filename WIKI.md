@@ -241,6 +241,8 @@ Datapack discovery also reads Minecraft 26.x villager and wandering trader trade
 | `send-pack-to-bedrock` | `true` | Let Geyser send the pack; `false` when a proxy or another plugin sends `export/Twilight.mcpack` |
 | `retire-stale-files` | `true` | Move Twilight files this server does not own (older versions, copies, sync tools) out of the local Geyser to `plugins/Twilight/retired/`, at start before Geyser loads them and after every deployment |
 | `restart-for-item-changes` | `notify` | Geyser registers custom items and new or changed model definitions only at start. `notify`: tell the console and players with `twilight.admin`; `when-empty`: also restart once nobody is online (`spigot.yml` `settings.restart-script`; without one the server stops) |
+| `runtime-refresh` | `auto` | `auto`: when the running Geyser offers a content refresh (`GeyserApi#refreshCustomContent()`), Twilight uses it after a deployment instead of asking for a restart. Geyser's official builds do not offer it: there nothing changes and `restart-for-item-changes` applies. `off`: never. Needs a restart to turn on; see [Content without a restart](#content-without-a-restart) |
+| `runtime-refresh-players` | `notify` | After a refresh: `notify` tells connected Bedrock players once to reconnect, `reconnect` disconnects them with that message, `silent` does nothing. Until they reconnect they keep the content they joined with, so a model added since then is not visible to them |
 | `loading-protection-seconds` | `300` | Keep a Bedrock player connected while its client is still loading the resource packs after joining: with Geyser's `forward-player-ping: true`, Java keep-alives and pings are answered for it until the client is in game, at most this long (0-1800; 0 only logs loading times). Without ping forwarding Geyser answers them itself and only the loading times are logged. Loads of 10 s or more are logged. Needs Geyser on this server; on a proxy network twilight-proxy does the same |
 | `item-display-models` | `auto` | Bedrock models for custom items in Java item displays: furniture, ModelEngine and BetterModel models, and the mobs and NPCs built from them ([item displays](#item-displays)). `auto`: when Geyser runs on this server, or when the twilight-proxy in front of it says that it shows item displays; `on`; `off`. The pack is rebuilt by itself when that changes |
 | `item-display-variants` | `seen` | Which items get those models. `seen`: the items this server has shown in item displays, and every model bone; `all`: every custom item (each client then builds a model for every item while loading) |
@@ -488,7 +490,8 @@ when it starts:
   join) are told to restart the proxy; until then those items show as their base item for Bedrock
   players. With `item-mappings.restart: when-empty` the proxy stops by itself a minute later once
   nobody is online, for hosts that start it again (panel auto-restart, a start script loop, systemd
-  `Restart=always`). Geyser cannot register items without a restart; `geyser reload` does not.
+  `Restart=always`). Geyser's official builds cannot register items without a restart; `geyser reload` does not
+  ([content without a restart](#content-without-a-restart)).
 - The same Java item (custom model data or item model) is the same Bedrock item on every backend,
   and each server's pack decides how it looks there. When two servers map the same selector to
   different Bedrock items (older Twilight versions, hand-made packs), the first server in name order
@@ -868,6 +871,21 @@ CraftEngine's blocks are note block, mushroom block or tripwire states whose mod
 
 The build report counts them (`custom_blocks`, `block_items`); the server or proxy log says
 "Registered N custom block(s) for Bedrock players" and "N custom item(s) show their block in 3D".
+
+### Content without a restart
+
+Geyser registers custom items, blocks, player heads and entities when it starts, so new ones normally need a restart. Some Geyser
+builds offer a content refresh for plugins (`GeyserApi#refreshCustomContent()`); Geyser's official builds do not. When the running
+Geyser offers it, Twilight uses it by itself after a deployment that changes items, blocks, heads, entity models, mob skins or
+trident projectiles, on a server and on twilight-proxy (`item-mappings.runtime-refresh`, `item-mappings.runtime-refresh-players`):
+
+- Bedrock players who join afterwards get the new content. Players who are connected keep the content they joined with until they
+  reconnect; a model that changed for them is drawn from item displays meanwhile.
+- When the refresh fails or takes longer than five minutes, Geyser keeps the old content and Twilight asks for a restart as without it.
+- On a proxy, several changes within a few seconds use one refresh.
+- `/twilight diagnose` and `/twilightproxy diagnose` show `Runtime content refresh`: not offered, off, ready, running or the last result.
+
+A Geyser with this method is not an official Geyser build; Twilight does not ship or recommend one.
 
 <a id="entity-models-experimental"></a>
 
@@ -1706,6 +1724,8 @@ Veri paketi keşfi Minecraft 26.x köylü ve gezgin tüccar ticaretlerinin girdi
 | `send-pack-to-bedrock` | `true` | Paketi Geyser'ın göndermesine izin verir; bir proxy veya başka bir eklenti `export/Twilight.mcpack` dosyasını gönderiyorsa `false` |
 | `retire-stale-files` | `true` | Bu sunucunun sahip olmadığı Twilight dosyalarını (eski sürümler, kopyalar, eşitleme araçları) açılışta Geyser onları yüklemeden önce ve her dağıtımdan sonra yerel Geyser'dan `plugins/Twilight/retired/` klasörüne taşır |
 | `restart-for-item-changes` | `notify` | Geyser özel eşyaları ve yeni veya değişen model tanımlarını yalnızca açılışta kaydeder. `notify`: konsola ve `twilight.admin` iznine sahip oyunculara bildirir; `when-empty`: ayrıca kimse çevrimiçi değilken yeniden başlatır (`spigot.yml` `settings.restart-script`; yoksa sunucu durur) |
+| `runtime-refresh` | `auto` | `auto`: çalışan Geyser içerik yenilemesi sunuyorsa (`GeyserApi#refreshCustomContent()`) Twilight, dağıtımdan sonra yeniden başlatma istemek yerine onu kullanır. Resmî Geyser derlemeleri bunu sunmaz: orada hiçbir şey değişmez ve `restart-for-item-changes` geçerlidir. `off`: hiç kullanılmaz. Açmak yeniden başlatma gerektirir; bkz. [Yeniden başlatmadan içerik](#yeniden-başlatmadan-içerik) |
+| `runtime-refresh-players` | `notify` | Yenilemeden sonra: `notify` bağlı Bedrock oyuncularına bir kez yeniden bağlanmalarını söyler, `reconnect` onları bu iletiyle çıkarır, `silent` hiçbir şey yapmaz. Yeniden bağlanana kadar katıldıkları içeriği kullanırlar; bu yüzden sonradan eklenen bir modeli görmezler |
 | `loading-protection-seconds` | `300` | Bir Bedrock oyuncusunu, istemcisi katıldıktan sonra kaynak paketlerini yüklerken bağlı tutar: Geyser'da `forward-player-ping: true` ise istemci oyuna girene kadar, en fazla bu süre boyunca Java keep-alive'ları ve ping'leri onun yerine yanıtlanır (0-1800; 0 yalnızca yükleme sürelerini günlüğe yazar). Ping yönlendirmesi olmadan Geyser bunları kendisi yanıtlar ve yalnızca yükleme süreleri günlüğe yazılır. 10 saniye veya daha uzun yüklemeler günlüğe yazılır. Bu sunucuda Geyser gerekir; proxy'li ağda aynı işi twilight-proxy yapar |
 | `item-display-models` | `auto` | Java eşya görüntülerindeki özel eşyalar için Bedrock modelleri: mobilyalar, ModelEngine ve BetterModel modelleri ve onlardan yapılan moblar ve NPC'ler ([eşya görüntüleri](#eşya-görüntüleri)). `auto`: Geyser bu sunucuda çalışıyorsa veya önündeki twilight-proxy eşya görüntülerini gösterdiğini söylüyorsa; `on`; `off`. Bu değişince paket kendiliğinden yeniden derlenir |
 | `item-display-variants` | `seen` | Bu modelleri hangi eşyaların alacağı. `seen`: bu sunucunun eşya görüntülerinde gösterdiği eşyalar ve her model kemiği; `all`: her özel eşya (her istemci yüklerken her eşya için bir model kurar) |
@@ -1952,8 +1972,8 @@ bir kez okur:
   (katıldıklarında) proxy'yi yeniden başlatmaları söylenir; o zamana kadar bu eşyalar Bedrock oyuncularına temel
   eşyaları olarak görünür. `item-mappings.restart: when-empty` ile proxy, kimse çevrimiçi değilken bir dakika
   sonra kendiliğinden durur; bu, onu yeniden başlatan sunucular içindir (panelin otomatik yeniden başlatması,
-  döngülü bir başlatma betiği, systemd `Restart=always`). Geyser yeniden başlatma olmadan eşya kaydedemez;
-  `geyser reload` bunu yapmaz.
+  döngülü bir başlatma betiği, systemd `Restart=always`). Resmî Geyser derlemeleri yeniden başlatma olmadan eşya
+  kaydedemez; `geyser reload` bunu yapmaz ([yeniden başlatmadan içerik](#yeniden-başlatmadan-içerik)).
 - Aynı Java eşyası (custom model data veya item model) her arka uçta aynı Bedrock eşyasıdır ve orada nasıl
   görüneceğine her sunucunun kendi paketi karar verir. İki sunucu aynı seçiciyi farklı Bedrock eşyalarına
   eşlerse (eski Twilight sürümleri, elle hazırlanmış paketler) ad sırasında ilk sunucu kazanır ve günlük her
@@ -2341,6 +2361,24 @@ bloğu veya tuzak teli durumlarıdır. Dönüştürülmezlerse Bedrock vanilla n
 
 Derleme raporu bunları sayar (`custom_blocks`, `block_items`); sunucu veya proxy günlüğü "Registered N
 custom block(s) for Bedrock players" ve "N custom item(s) show their block in 3D" yazar.
+
+#### Yeniden başlatmadan içerik
+
+Geyser özel eşyaları, blokları, oyuncu kafalarını ve varlıkları açılışta kaydeder; bu yüzden yenileri normalde yeniden başlatma
+gerektirir. Bazı Geyser derlemeleri eklentilere içerik yenilemesi sunar (`GeyserApi#refreshCustomContent()`); resmî Geyser derlemeleri
+sunmaz. Çalışan Geyser bunu sunuyorsa Twilight; eşya, blok, kafa, varlık modeli, mob görünümü veya trident mermisi değiştiren bir
+dağıtımdan sonra onu kendiliğinden kullanır; sunucuda da twilight-proxy'de de (`item-mappings.runtime-refresh`,
+`item-mappings.runtime-refresh-players`):
+
+- Sonradan katılan Bedrock oyuncuları yeni içeriği alır. Bağlı oyuncular yeniden bağlanana kadar katıldıkları içeriği kullanır;
+  onlar için değişen bir model bu sırada eşya görüntülerinden çizilir.
+- Yenileme başarısız olursa veya beş dakikadan uzun sürerse Geyser eski içeriği korur ve Twilight, yenileme yokmuş gibi yeniden
+  başlatma ister.
+- Proxy'de birkaç saniye içindeki değişiklikler tek yenileme kullanır.
+- `/twilight diagnose` ve `/twilightproxy diagnose`, `Runtime content refresh` satırını gösterir: sunulmuyor, kapalı, hazır, sürüyor
+  veya son sonuç.
+
+Bu yöntemi içeren bir Geyser resmî bir Geyser derlemesi değildir; Twilight böyle bir derleme dağıtmaz veya önermez.
 
 <a id="varlık-modelleri-deneysel"></a>
 

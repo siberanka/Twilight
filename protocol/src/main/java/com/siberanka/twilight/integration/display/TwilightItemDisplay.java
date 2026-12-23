@@ -79,6 +79,9 @@ final class TwilightItemDisplay extends Entity implements DisplayFlushQueue.Targ
             // at their feet. Geyser's generic 75% mount offset places a display
             // 0.125 blocks too low, potentially sampling light inside the floor.
             position = Vector3f.from(position.getX(), vehicle.getJavaDefinition().height(), position.getZ());
+        } else if (vehicle instanceof org.geysermc.geyser.entity.type.LivingEntity) {
+            Vector3f seat = JavaSeats.of(vehicle.getEntityType().name(), vehicle.getBoundingBoxHeight(), vehicle.getJavaDefinition().height());
+            if (seat != null) position = seat;
         }
         super.setRiderSeatPosition(position);
     }

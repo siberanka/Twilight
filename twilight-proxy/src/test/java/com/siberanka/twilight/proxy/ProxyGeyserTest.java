@@ -444,6 +444,150 @@ class ProxyGeyserTest {
         assertThrows(IllegalArgumentException.class, () -> ProxyConfig.parse("packs:\n  default: auto\nitem-mappings:\n  restart: always\n"));
     }
 
+    /** A core whose Geyser registered one server's items and can refresh; every call adds a future. */
+    private final class Refreshing {
+        final RecordingPlatform platform;
+        final Path packs;
+        final FakeSessions sessions;
+        final ProxyCore core;
+        final List<java.util.concurrent.CompletableFuture<Void>> calls = new ArrayList<>();
+        Runnable during = () -> { };
+
+        Refreshing(String name, String settings) throws Exception {
+            platform = platform(name, "lobby", "survival");
+            packs = platform.dataDirectory().resolve("packs");
+            Files.createDirectories(packs);
+            Files.writeString(platform.dataDirectory().resolve("config.yml"),
+                    "packs:\n  default: none\n  server:\n    lobby: lobby.zip\n    survival: survival.zip\nitem-mappings:\n" + settings);
+            pack("lobby", 1);
+            pack("survival", 2);
+            Path geyser = root.resolve(name + "-geyser");
+            Files.createDirectories(geyser.resolve("custom_mappings"));
+            sessions = new FakeSessions(geyser);
+            sessions.refresh = () -> {
+                during.run();
+                calls.add(new java.util.concurrent.CompletableFuture<>());
+                return calls.getLast();
+            };
+            core = new ProxyCore(platform, this, ignored -> Sessions.Attach.attached(sessions));
+            core.enable();
+            sessions.registered = true;
+            platform.runQueued();
+        }
+
+        void pack(String server, int data) throws Exception {
+            Files.copy(zip(server + "-" + data + ".zip", "manifest.json", "{}", ItemMappings.PACK_ENTRY,
+                    mappings(legacy("minecraft:paper", data, "twilight:minecraft_paper_" + data + "_aaaaaaaaaaaa")).toString()),
+                    packs.resolve(server + ".zip"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        void change(String server, int data) throws Exception {
+            pack(server, data);
+            assertTrue(core.reload());
+        }
+
+        /** The mapping merge, then the quiet time. */
+        void settle() {
+            platform.runQueued();
+            platform.runQueued();
+        }
+
+        long restartWarnings() {
+            return platform.warns.stream().filter(line -> line.contains("restart the proxy")).count();
+        }
+    }
+
+    @Test
+    void refreshRegistersChangedItemsWithoutARestart() throws Exception {
+        Refreshing rig = new Refreshing("refresh-ok", "  runtime-refresh-players: reconnect\n");
+        rig.change("lobby", 11);
+        rig.change("survival", 12);
+        rig.during = rig.core::beforeGeyserItems;
+        rig.settle();
+        assertEquals(1, rig.calls.size(), "two packs, one refresh");
+        assertTrue(rig.core.statusText().contains("waiting for Geyser's content refresh"), rig.core.statusText());
+        assertEquals(0, rig.restartWarnings());
+        rig.calls.getFirst().complete(null);
+        assertTrue(rig.core.statusText().contains("2 item(s) from lobby, survival, registered"), rig.core.statusText());
+        assertTrue(rig.core.adminNotice().isEmpty());
+        assertEquals(List.of("reconnect"), rig.sessions.notices);
+        rig.settle();
+        assertEquals(1, rig.calls.size(), "Geyser's own events ask for no further refresh");
+        rig.core.disable();
+    }
+
+    @Test
+    void failedRefreshAsksForARestartAsWithoutIt() throws Exception {
+        Refreshing rig = new Refreshing("refresh-fails", "  restart: when-empty\n");
+        rig.change("lobby", 11);
+        rig.settle();
+        assertEquals(0, rig.restartWarnings());
+        rig.calls.getFirst().completeExceptionally(new IllegalStateException("bad mapping"));
+        assertTrue(rig.platform.warns.stream().anyMatch(line -> line.contains("did not refresh") && line.contains("bad mapping")), rig.platform.warns.toString());
+        assertEquals(1, rig.restartWarnings());
+        assertTrue(rig.core.adminNotice().isPresent());
+        assertTrue(rig.sessions.notices.isEmpty());
+        // The next change succeeds and brings the earlier one along.
+        rig.change("lobby", 13);
+        rig.settle();
+        rig.calls.getLast().complete(null);
+        assertTrue(rig.core.adminNotice().isEmpty());
+        rig.core.disable();
+    }
+
+    @Test
+    void changeDuringARefreshStartsExactlyOneMore() throws Exception {
+        Refreshing rig = new Refreshing("refresh-again", "  runtime-refresh: auto\n");
+        rig.change("lobby", 11);
+        rig.settle();
+        rig.change("lobby", 12);
+        rig.settle();
+        assertEquals(1, rig.calls.size());
+        rig.calls.getFirst().complete(null);
+        rig.settle();
+        assertEquals(2, rig.calls.size());
+        rig.calls.getLast().complete(null);
+        rig.settle();
+        assertEquals(2, rig.calls.size());
+        assertEquals(0, rig.restartWarnings());
+        rig.core.disable();
+    }
+
+    @Test
+    void refreshSwitchedOffWarnsAtOnce() throws Exception {
+        Refreshing rig = new Refreshing("refresh-off", "  runtime-refresh: off\n");
+        rig.change("lobby", 11);
+        rig.platform.runQueued();
+        assertEquals(1, rig.restartWarnings());
+        assertTrue(rig.calls.isEmpty());
+        rig.core.disable();
+    }
+
+    @Test
+    void nothingHappensAfterDisable() throws Exception {
+        Refreshing rig = new Refreshing("refresh-disable", "  runtime-refresh: auto\n");
+        rig.change("lobby", 11);
+        rig.settle();
+        rig.core.disable();
+        rig.calls.getFirst().complete(null);
+        assertTrue(rig.sessions.notices.isEmpty());
+        assertEquals(0, rig.restartWarnings());
+    }
+
+    @Test
+    void parsesRuntimeRefreshSettings() {
+        ProxyConfig defaults = ProxyConfig.parse("packs:\n  default: auto\n");
+        assertEquals("auto", defaults.runtimeRefresh());
+        assertEquals("notify", defaults.runtimeRefreshPlayers());
+        ProxyConfig custom = ProxyConfig.parse("packs:\n  default: auto\nitem-mappings:\n  runtime-refresh: off\n  runtime-refresh-players: reconnect\n");
+        assertEquals("off", custom.runtimeRefresh());
+        assertEquals("reconnect", custom.runtimeRefreshPlayers());
+        ProxyConfig silent = ProxyConfig.parse("packs:\n  default: auto\nitem-mappings:\n  runtime-refresh-players: silent\n");
+        assertEquals("silent", silent.runtimeRefreshPlayers());
+        assertThrows(IllegalArgumentException.class, () -> ProxyConfig.parse("packs:\n  default: auto\nitem-mappings:\n  runtime-refresh: always\n"));
+        assertThrows(IllegalArgumentException.class, () -> ProxyConfig.parse("packs:\n  default: auto\nitem-mappings:\n  runtime-refresh-players: always\n"));
+    }
+
     private static Path backend(Path folder, int port, boolean twilight) throws IOException {
         Files.createDirectories(folder.resolve("logs"));
         Files.writeString(folder.resolve("server.properties"), "motd=test\nserver-port=" + port + "\n");
@@ -591,6 +735,15 @@ class ProxyGeyserTest {
     private static final class FakeSessions implements Sessions {
         private final Path folder;
         volatile boolean registered;
+        /** Null: this Geyser offers no content refresh. */
+        java.util.function.Supplier<java.util.concurrent.CompletableFuture<Void>> refresh;
+        final List<String> notices = new ArrayList<>();
+
+        @Override public boolean offersRefresh() { return refresh != null; }
+        @Override public Optional<java.util.concurrent.CompletableFuture<Void>> refreshContent() {
+            return refresh == null ? Optional.empty() : Optional.of(refresh.get());
+        }
+        @Override public int contentRefreshed(String mode) { notices.add(mode); return 1; }
 
         FakeSessions(Path folder) { this.folder = folder; }
 
@@ -633,7 +786,8 @@ class ProxyGeyserTest {
         @Override public void warn(String message, Throwable failure) { warns.add(message); }
         @Override public void async(Runnable task) { task.run(); }
         @Override public void repeat(Runnable task, long periodSeconds) { }
-        @Override public void later(Runnable task, long millis) { queued.add(task); }
+        /** A refresh timeout is not due in any test here. */
+        @Override public void later(Runnable task, long millis) { if (millis < ContentRefresh.TIMEOUT_MILLIS) queued.add(task); }
         @Override public Optional<InetAddress> address(UUID player) { return Optional.empty(); }
         @Override public Optional<String> currentServer(UUID player) { return Optional.empty(); }
         @Override public String version() { return "test"; }

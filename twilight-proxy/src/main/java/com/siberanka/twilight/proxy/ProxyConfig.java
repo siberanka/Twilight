@@ -22,6 +22,7 @@ record ProxyConfig(PackSource defaultSource, Map<String, PackSource> servers, bo
                    int transferTimeoutSeconds, java.util.Set<String> loginServers,
                    com.siberanka.twilight.host.HostSettings host, boolean updateCheck, boolean updateNotify,
                    LocalSettings local, boolean retireStaleFiles, boolean restartWhenEmpty,
+                   String runtimeRefresh, String runtimeRefreshPlayers,
                    boolean textLayout, boolean itemText, boolean tabNames, boolean translations, int loadingProtectionSeconds, boolean customBlocks,
                    boolean itemDisplays, boolean frameShadowHitbox, boolean visibleFrameModels, boolean playerHeads,
                    boolean entityModels,
@@ -130,6 +131,8 @@ record ProxyConfig(PackSource defaultSource, Map<String, PackSource> servers, bo
                 localSettings(root.get("local-backends")),
                 itemSetting(root.get("item-mappings"), "retire-stale-files"),
                 restartSetting(root.get("item-mappings")),
+                refreshSetting(root.get("item-mappings"), "runtime-refresh", "auto", java.util.Set.of("auto", "off")),
+                refreshSetting(root.get("item-mappings"), "runtime-refresh-players", "notify", java.util.Set.of("notify", "reconnect", "silent")),
                 bedrockSwitch(root.get("bedrock"), "text-layout"),
                 bedrockSwitch(root.get("bedrock"), "item-text", false),
                 bedrockSwitch(root.get("bedrock"), "tab-names", false),
@@ -216,6 +219,14 @@ record ProxyConfig(PackSource defaultSource, Map<String, PackSource> servers, bo
         if (value.equals("notify")) return false;
         if (value.equals("when-empty")) return true;
         throw new IllegalArgumentException("item-mappings.restart must be notify or when-empty");
+    }
+
+    private static String refreshSetting(Object section, String key, String fallback, java.util.Set<String> allowed) {
+        String path = "item-mappings." + key;
+        Object value = section == null ? fallback : map(section, "item-mappings").getOrDefault(key, fallback);
+        String result = string(value, path).strip().toLowerCase(Locale.ROOT);
+        if (!allowed.contains(result)) throw new IllegalArgumentException(path + " must be " + String.join(", ", allowed));
+        return result;
     }
 
     /** A switch in the {@code update-check} section; on when the section or the key is missing. */

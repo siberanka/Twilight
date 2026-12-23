@@ -25,9 +25,14 @@ import java.util.UUID;
  */
 final class GeyserBridge implements Sessions {
     private final EventRegistrar registrar;
+    private final com.siberanka.twilight.geyser.RuntimeContent content;
+    private final com.siberanka.twilight.geyser.RefreshNotice refreshNotice;
 
-    private GeyserBridge(Object owner) {
+    private GeyserBridge(Object owner, ProxyCore core) {
         this.registrar = EventRegistrar.of(owner);
+        java.util.logging.Logger logger = proxyLog(core);
+        this.content = core.runtimeRefreshEnabled() ? com.siberanka.twilight.geyser.RuntimeContent.find(logger) : null;
+        this.refreshNotice = new com.siberanka.twilight.geyser.RefreshNotice(logger);
     }
 
     /**
@@ -44,7 +49,7 @@ final class GeyserBridge implements Sessions {
             return Attach.notReady("Geyser's API is not available yet (" + Sessions.describe(notLoaded) + ")");
         }
         if (api == null) return Attach.notReady("Geyser's API is not available yet");
-        GeyserBridge bridge = new GeyserBridge(owner);
+        GeyserBridge bridge = new GeyserBridge(owner, core);
         try {
             // Through GeyserEvents: Floodgate's copy of Geyser's event library must never be linked against.
             GeyserEvents.subscribe(bridge.registrar, SessionLoadResourcePacksEvent.class, event -> {
@@ -139,6 +144,33 @@ final class GeyserBridge implements Sessions {
     @Override
     public boolean itemsRegistered() {
         return itemsRegistered;
+    }
+
+    @Override
+    public boolean offersRefresh() {
+        return content != null;
+    }
+
+    @Override
+    public Optional<java.util.concurrent.CompletableFuture<Void>> refreshContent() {
+        return content == null ? Optional.empty() : Optional.of(content.refresh());
+    }
+
+    @Override
+    public int contentRefreshed(String mode) {
+        return refreshNotice.apply(com.siberanka.twilight.geyser.RefreshNotice.Mode.of(mode), GeyserApi.api().onlineConnections());
+    }
+
+    @Override
+    public void contentParts(java.util.Collection<com.siberanka.twilight.geyser.RuntimeContent.Part> parts) {
+        if (content == null) return;
+        for (var part : parts) content.add(part);
+    }
+
+    @Override
+    public void removeContentParts(java.util.Collection<com.siberanka.twilight.geyser.RuntimeContent.Part> parts) {
+        if (content == null) return;
+        for (var part : parts) content.remove(part);
     }
 
     @Override

@@ -112,6 +112,12 @@ geyser:
   # older version, copied by hand or written by a sync tool) to plugins/Twilight/retired/, at start before
   # Geyser loads them and after every deployment. They would register items twice or send a second pack.
   retire-stale-files: true
+  # Runtime content refresh: auto uses it when the local Geyser offers it; off never uses it.
+  # Official Geyser builds do not offer it, so restart-for-item-changes still applies there.
+  runtime-refresh: auto
+  # After a refresh: notify asks Bedrock players to reconnect; reconnect disconnects them with that
+  # message; silent leaves them connected without a message.
+  runtime-refresh-players: notify
   # Geyser registers custom items only when the server starts. When a build changes them:
   #   notify     - tell the console and players with twilight.admin to restart
   #   when-empty - also restart once nobody is online (spigot.yml settings.restart-script; without

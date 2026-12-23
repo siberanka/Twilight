@@ -35,6 +35,8 @@ ege-kilavuz (https://github.com/ege-kilavuz) proposed model provider diagnostics
 (https://github.com/siberanka/Twilight/pull/6) and inventory item learning after interactions
 (https://github.com/siberanka/Twilight/pull/7). siberanka reimplemented and extended both with independent
 code and tests.
+ege-kilavuz also proposed refreshing Geyser content without a restart
+(https://github.com/siberanka/Twilight/issues/8); siberanka designed and wrote it independently.
 
 Third-party material
 

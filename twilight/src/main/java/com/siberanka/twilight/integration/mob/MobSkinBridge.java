@@ -2,12 +2,16 @@
 package com.siberanka.twilight.integration.mob;
 
 import com.siberanka.twilight.geyser.GeyserEvents;
+import com.siberanka.twilight.geyser.ContentGenerations;
+import com.siberanka.twilight.geyser.RuntimeContent;
 import com.siberanka.twilight.geyser.TranslatorChain;
 import org.bukkit.Bukkit;
 import org.bukkit.Keyed;
 import org.bukkit.plugin.Plugin;
 import org.geysermc.geyser.api.entity.property.type.GeyserIntEntityProperty;
 import org.geysermc.geyser.api.event.EventRegistrar;
+import org.geysermc.geyser.api.event.bedrock.SessionInitializeEvent;
+import org.geysermc.geyser.api.event.bedrock.SessionDisconnectEvent;
 import org.geysermc.geyser.api.event.lifecycle.*;
 import org.geysermc.geyser.api.util.Identifier;
 import org.geysermc.geyser.entity.type.Entity;
@@ -31,9 +35,15 @@ public final class MobSkinBridge implements AutoCloseable {
     private static final int MAX_TRACKED_PER_SESSION = 4096;
     private static final int REFRESH_PER_TICK = 32;
     private final Plugin plugin;
-    private final MobSkinCatalog catalog;
+    private record Generation(MobSkinCatalog catalog, Map<String, GeyserIntEntityProperty> properties) {
+        Generation { properties = Map.copyOf(properties); }
+    }
+    private final Path pack;
+    private final MobSkinCatalog initialCatalog;
+    private final ContentGenerations<Generation> generations;
+    private volatile boolean registered;
+    private final AtomicBoolean refreshWarning = new AtomicBoolean();
     private final EventRegistrar registrar;
-    private final Map<String,GeyserIntEntityProperty> properties=new ConcurrentHashMap<>();
     private final Map<GeyserSession,Map<Integer,Tracked>> tracked=Collections.synchronizedMap(new WeakHashMap<>());
     private final List<Hook<?>> hooks=new ArrayList<>();
     private final AtomicBoolean logged=new AtomicBoolean();
@@ -52,11 +62,12 @@ public final class MobSkinBridge implements AutoCloseable {
         final AtomicBoolean pending=new AtomicBoolean();
         Tracked(UUID uuid,String type){this.uuid=uuid;this.type=type;}
     }
-    private MobSkinBridge(Plugin plugin,MobSkinCatalog catalog){
-        this.plugin=plugin;this.catalog=catalog;this.registrar=EventRegistrar.of(plugin);
+    private MobSkinBridge(Plugin plugin,Path pack,MobSkinCatalog catalog){
+        this.plugin=plugin;this.pack=pack;this.initialCatalog=catalog;this.registrar=EventRegistrar.of(plugin);
+        this.generations = new ContentGenerations<>(new Generation(catalog, Map.of()));
         hooks.add(new Hook<>(ClientboundAddEntityPacket.class,(session,packet)->{
             String type="minecraft:"+packet.getType().name().toLowerCase(Locale.ROOT);
-            if(catalog.channels(type).isEmpty())return;
+            if(generations.of(session).catalog().channels(type).isEmpty())return;
             Entity entity=session.getEntityCache().getEntityByJavaId(packet.getEntityId());
             if(entity==null||!entity.isValid()||entity.uuid()==null)return;
             Map<Integer,Tracked> map=entities(session);
@@ -74,12 +85,30 @@ public final class MobSkinBridge implements AutoCloseable {
             for(int id:packet.getEntityIds())map.remove(id);
         }));
     }
-    public MobSkinCatalog catalog() { return catalog; }
+    public MobSkinCatalog catalog() { return generations.active().catalog(); }
+
+    /** Content publication for runtime refreshes. */
+    public RuntimeContent.Part content() { return generations; }
+
+    static MobSkinCatalog refreshCatalog(Path pack, MobSkinCatalog previous, java.util.function.Consumer<IOException> warning) {
+        try {
+            if (!java.nio.file.Files.isRegularFile(pack) || !java.nio.file.Files.isReadable(pack)) throw new IOException("Pack is unreadable");
+            return MobSkinCatalog.read(pack);
+        } catch (IOException failure) {
+            warning.accept(failure);
+            return previous;
+        }
+    }
+
+    static boolean shouldStart(MobSkinCatalog catalog, boolean refreshable) {
+        return refreshable || !catalog.isEmpty();
+    }
 
     public Map<String, MobSkinCatalog.Mob> activeCatalog() {
         if (closed || !hooksAttached) return Map.of();
+        Generation generation = generations.active();
         Map<String, MobSkinCatalog.Mob> active = new HashMap<>();
-        for (String channel : properties.keySet()) active.put(channel, catalog.mobs().get(channel));
+        for (String channel : generation.properties().keySet()) active.put(channel, generation.catalog().mobs().get(channel));
         return Map.copyOf(active);
     }
 
@@ -94,24 +123,37 @@ public final class MobSkinBridge implements AutoCloseable {
     }
 
     public static MobSkinBridge start(Plugin plugin,Path pack)throws IOException{
+        return start(plugin, pack, false);
+    }
+    public static MobSkinBridge start(Plugin plugin,Path pack,boolean refreshable)throws IOException{
         MobSkinCatalog catalog=MobSkinCatalog.read(pack);
-        if(catalog.isEmpty())return null;
+        if(!shouldStart(catalog, refreshable))return null;
         // Bukkit world reads here require the ordinary Paper main thread; never read another Folia region.
         if (!runtimeSupported()) {
             plugin.getLogger().warning("Native mob skins need main-thread UUID entity lookup; vanilla appearances are retained.");
             return null;
         }
-        MobSkinBridge bridge=new MobSkinBridge(plugin,catalog);
+        MobSkinBridge bridge=new MobSkinBridge(plugin,pack,catalog);
         GeyserEvents.subscribe(bridge.registrar,GeyserDefineEntityPropertiesEvent.class,event->{
-            bridge.properties.clear();
-            for(var entry:catalog.mobs().entrySet()){
+            MobSkinCatalog current = bridge.initialCatalog;
+            if (bridge.registered) {
+                current = refreshCatalog(bridge.pack, bridge.generations.active().catalog(), failure -> {
+                    if (bridge.refreshWarning.compareAndSet(false, true)) plugin.getLogger().log(Level.WARNING, "Could not read the refreshed mob skin catalog; retaining the previous catalog.", failure);
+                });
+            }
+            bridge.registered = true;
+            Map<String, GeyserIntEntityProperty> properties = new HashMap<>();
+            for(var entry:current.mobs().entrySet()){
                 try{
                     GeyserIntEntityProperty property=event.registerIntegerProperty(Identifier.of(entry.getValue().bedrock()),
                             Identifier.of(entry.getValue().property()),0,MobSkinCatalog.MAX_ID,0);
-                    bridge.properties.put(entry.getKey(),property);
+                    properties.put(entry.getKey(),property);
                 }catch(RuntimeException failure){bridge.warn(failure);}
             }
+            bridge.generations.define(new Generation(current, properties));
         });
+        GeyserEvents.subscribe(bridge.registrar,SessionInitializeEvent.class,event->bridge.generations.pin(event.connection()));
+        GeyserEvents.subscribe(bridge.registrar,SessionDisconnectEvent.class,event->bridge.generations.forget(event.connection()));
         GeyserEvents.subscribe(bridge.registrar,GeyserPostInitializeEvent.class,event->bridge.attach());
         GeyserEvents.subscribe(bridge.registrar,GeyserPostReloadEvent.class,event->bridge.attach());
         if(Registries.JAVA_PACKET_TRANSLATORS.get().get(ClientboundAddEntityPacket.class)!=null)bridge.attach();
@@ -153,6 +195,9 @@ public final class MobSkinBridge implements AutoCloseable {
         }
     }
     private void update(GeyserSession session,int id,Tracked state,boolean force){
+        Generation generation = generations.of(session);
+        MobSkinCatalog catalog = generation.catalog();
+        Map<String, GeyserIntEntityProperty> properties = generation.properties();
         List<String> channels=catalog.channels(state.type);
         if(closed||session.isClosed()||channels.stream().noneMatch(properties::containsKey))return;
         long now=System.nanoTime();
@@ -268,7 +313,7 @@ public final class MobSkinBridge implements AutoCloseable {
         closed=true;if(refreshTask!=null)refreshTask.cancel();GeyserEvents.unregisterAll(registrar);
         var translators=Registries.JAVA_PACKET_TRANSLATORS.get();
         for(Hook<?> hook:hooks)if(hook.original!=null)translators.replace(hook.type,hook,hook.original);
-        tracked.clear();properties.clear();
+        tracked.clear();generations.clear();
     }
     @FunctionalInterface private interface Action<P>{void run(GeyserSession session,P packet);}
     private final class Hook<P extends Packet> extends PacketTranslator<P> implements TranslatorChain.Link{

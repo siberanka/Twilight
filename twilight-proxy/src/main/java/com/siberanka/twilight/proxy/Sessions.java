@@ -34,6 +34,29 @@ interface Sessions {
     /** True once Geyser has registered its custom items (it does so once, when it starts). */
     boolean itemsRegistered();
 
+    /** Whether the connected Geyser can register content while it runs. */
+    default boolean offersRefresh() {
+        return false;
+    }
+
+    /** Requests a content refresh when the connected Geyser offers it. */
+    default Optional<java.util.concurrent.CompletableFuture<Void>> refreshContent() {
+        return Optional.empty();
+    }
+
+    /** Applies the configured policy to players after a refresh. */
+    default int contentRefreshed(String mode) {
+        return 0;
+    }
+
+    /** Supplies the components whose candidate content must follow publication. */
+    default void contentParts(java.util.Collection<com.siberanka.twilight.geyser.RuntimeContent.Part> parts) {
+    }
+
+    /** Removes parts belonging to a closed runtime. */
+    default void removeContentParts(java.util.Collection<com.siberanka.twilight.geyser.RuntimeContent.Part> parts) {
+    }
+
     /** Removes every listener registered with Geyser. */
     void close();
 
