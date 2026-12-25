@@ -171,7 +171,8 @@ runtime layers.
 ## Remaining differences
 
 - A text display riding a mob is drawn about 0.4 blocks lower on Bedrock (Geyser's
-  mount offset); on players the plate sits where Java draws it.
+  mount offset); on players the plate sits where Java draws it. Since 1.0.7 text displays on mobs use Java's
+  height with Geyser 2.12 and newer.
 - Bedrock's name tag box is hidden for every name tag or none; Java decides per text
   display.
 - Hex colours in text are shown in the nearest of Bedrock's 28 text colours.
@@ -323,7 +324,8 @@ yalnızca proxy'deki bir Geyser paketi alır ama bu çalışma zamanı katmanlar
 #### Kalan farklar
 
 - Bir moba binen yazı görüntüsü Bedrock'ta yaklaşık 0,4 blok daha aşağıda çizilir (Geyser'ın binek
-  kayması); oyuncularda etiket Java'nın çizdiği yerde durur.
+  kayması); oyuncularda etiket Java'nın çizdiği yerde durur. 1.0.7'den beri moblardaki yazı görüntüleri
+  Geyser 2.12 ve sonrasında Java'nın yüksekliğini kullanır.
 - Bedrock'un ad etiketi kutusu ya her ad etiketi için ya hiçbiri için gizlenir; Java her yazı görüntüsü
   için ayrı karar verir.
 - Yazıdaki hex renkler Bedrock'un 28 yazı renginden en yakınıyla gösterilir.

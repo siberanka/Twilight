@@ -187,6 +187,22 @@ class JavaContainerUiTest {
     }
 
     @Test
+    void javaScoreboardNumbersNeedNoCustomFonts() throws Exception {
+        Path source = root.resolve("source");
+        Files.createDirectories(source);
+        ContentSource pack = new ContentSource("test", ContentSource.Kind.RESOURCE_PACK, source, 1);
+        for (String mode : List.of("java", "hidden", "shown")) {
+            Path built = new BedrockPackCompiler(root.resolve(mode), config(true)).withScoreboardNumbers(mode)
+                    .build(List.of(pack), List.of()).outputDirectory().resolve("pack.zip");
+            try (ZipFile zip = new ZipFile(built.toFile())) {
+                assertNull(zip.getEntry("twilight/text-layout.json"), "no custom font, no other text changes");
+                assertEquals(mode.equals("java"), zip.getEntry("twilight/scoreboard-numbers.json") != null);
+                assertEquals(!mode.equals("shown"), zip.getEntry("ui/scoreboards.json") != null);
+            }
+        }
+    }
+
+    @Test
     void hudScreenClearsTheActionBarBackdropWithoutCustomFonts() throws Exception {
         Path source = root.resolve("source");
         Files.createDirectories(source);

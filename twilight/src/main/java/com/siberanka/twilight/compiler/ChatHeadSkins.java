@@ -20,12 +20,16 @@ final class ChatHeadSkins implements Function<String, BufferedImage> {
     };
     private final SkinCache skins;
     private final Map<String, String> known;
+    private final Map<String, String> names;
     private final ProfileLookup lookup;
     private final VanillaAssetCache vanilla;
 
-    ChatHeadSkins(SkinCache skins, Map<String, String> known, ProfileLookup lookup, VanillaAssetCache vanilla) {
+    /** @param names the names as they are written, by head: Java picks the default skin of an offline name by it */
+    ChatHeadSkins(SkinCache skins, Map<String, String> known, Map<String, String> names, ProfileLookup lookup,
+                  VanillaAssetCache vanilla) {
         this.skins = skins;
         this.known = known;
+        this.names = names;
         this.lookup = lookup;
         this.vanilla = vanilla;
     }
@@ -44,7 +48,7 @@ final class ChatHeadSkins implements Function<String, BufferedImage> {
                 uuid = UUID.fromString(id.substring(0, 8) + "-" + id.substring(8, 12) + "-" +
                         id.substring(12, 16) + "-" + id.substring(16, 20) + "-" + id.substring(20));
             } else if (head.matches("n/[a-z0-9_]{3,16}")) {
-                uuid = UUID.nameUUIDFromBytes(("OfflinePlayer:" + head.substring(2)).getBytes(StandardCharsets.UTF_8));
+                uuid = offlineId(names.getOrDefault(head, head.substring(2)));
             } else {
                 return null;
             }
@@ -63,6 +67,10 @@ final class ChatHeadSkins implements Function<String, BufferedImage> {
         } catch (IOException | RuntimeException failure) {
             return null;
         }
+    }
+
+    static UUID offlineId(String name) {
+        return UUID.nameUUIDFromBytes(("OfflinePlayer:" + name).getBytes(StandardCharsets.UTF_8));
     }
 
     static int defaultSkinIndex(UUID uuid) {

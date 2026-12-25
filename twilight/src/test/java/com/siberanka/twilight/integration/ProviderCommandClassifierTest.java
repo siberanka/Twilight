@@ -3,6 +3,7 @@ package com.siberanka.twilight.integration;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProviderCommandClassifierTest {
@@ -14,6 +15,14 @@ class ProviderCommandClassifierTest {
         assertEquals("Nexo:nexo reload", ProviderCommandClassifier.classify("nexo:nexo reload all").orElseThrow().toString());
         assertEquals("CraftEngine:ce reload", ProviderCommandClassifier.classify("/ce reload").orElseThrow().toString());
         assertEquals("ModelEngine:meg reload", ProviderCommandClassifier.classify(" /meg reload ").orElseThrow().toString());
+    }
+
+    @Test
+    void knowsWhichCommandsRewriteAnAnnouncedPack() {
+        for (String command : new String[]{"/oraxen reload", "oraxen reload all", "/nexo reload pack"})
+            assertTrue(ProviderCommandClassifier.classify(command).orElseThrow().writesPack(), command);
+        for (String command : new String[]{"/oraxen reload items", "/oraxen pack send", "/ce reload", "/iazip"})
+            assertFalse(ProviderCommandClassifier.classify(command).orElseThrow().writesPack(), command);
     }
 
     @Test

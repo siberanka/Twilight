@@ -159,7 +159,7 @@ public final class Conflicts {
                     "To let Twilight convert CraftEngine too, remove the extension or its data and set integrations.conflicts.craftengine-extension to twilight."));
         } else if (settings.craftEngine() != Owner.OTHER && state.presence() == CraftEngineExtension.Presence.IDLE) {
             add(findings, new Finding("craftengine-extension-idle", Level.INFO,
-                    "CraftEngine's Geyser extension is installed but has no Bedrock data (extensions/craftengine/data/" + state.dataFileName() + " is missing), so it converts nothing; Twilight converts CraftEngine content. The extension still handles text display entities for Bedrock clients.",
+                    "CraftEngine's Geyser extension is installed but has no Bedrock data (extensions/craftengine/data/" + state.dataFileName() + " is missing), so it converts nothing; Twilight converts CraftEngine content. When Geyser loads it, the extension still handles text display entities for Bedrock clients.",
                     "Remove the extension, or add the generate_bedrock_pack step to CraftEngine's workflow and restart Geyser if you want it to own CraftEngine content."));
         } else if (settings.craftEngine() == Owner.AUTO && state.presence() == CraftEngineExtension.Presence.BROKEN) {
             add(findings, new Finding("craftengine-extension-broken", Level.WARN,

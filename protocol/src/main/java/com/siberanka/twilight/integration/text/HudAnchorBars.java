@@ -71,15 +71,14 @@ final class HudAnchorBars {
     }
 
     /**
-     * As {@link #layers(List, java.util.Set)} with at most {@code budget} bars: every anchor keeps its first
-     * layer, the extra layers go to the glyphs that come first, and glyphs left without a layer are
-     * {@link #DROPPED}.
+     * As {@link #layers(List, java.util.Set)} with at most {@code budget} bars. A frame without its fill would show an
+     * empty bar, so anchors are shown as completely as possible: those with one layer come first, then the others in
+     * the order of their glyphs, each with as many layers as are left (its first glyphs) but not with only one. Glyphs
+     * without a layer are {@link #DROPPED}.
      */
     static Map<Integer, Integer> layers(List<TextLayout.Glyph> glyphs, java.util.Set<Integer> anchors, int budget) {
         Map<Integer, Integer> keys = new java.util.HashMap<>();
-        Map<Integer, List<List<double[]>>> spans = new TreeMap<>();
-        long present = glyphs.stream().map(TextLayout.Glyph::anchor).filter(anchors::contains).distinct().count();
-        long extras = Math.max(0, budget - present);
+        Map<Integer, List<List<double[]>>> spans = new java.util.LinkedHashMap<>();
         for (TextLayout.Glyph glyph : glyphs) {
             if (!anchors.contains(glyph.anchor())) continue;
             List<List<double[]>> layers = spans.computeIfAbsent(glyph.anchor(), ignored -> new ArrayList<>());
@@ -91,19 +90,31 @@ final class HudAnchorBars {
                 }
                 if (!overlaps) break;
             }
-            int key = glyph.anchor() * LAYERS + layer;
-            if (!layers.isEmpty() && (layer >= LAYERS || layer == layers.size() && extras <= 0)) {
-                // Out of bars: left out (drawn beside the glyphs it covers, it would mislead more than miss).
+            if (layer >= LAYERS) {
+                // Out of layers: left out (drawn beside the glyphs it covers, it would mislead more than miss).
                 keys.put(glyph.index(), DROPPED);
                 continue;
             }
-            if (layer == layers.size()) {
-                if (layer > 0) extras--;
-                layers.add(new ArrayList<>());
-            }
+            if (layer == layers.size()) layers.add(new ArrayList<>());
             layers.get(layer).add(new double[]{glyph.start(), glyph.end()});
-            keys.put(glyph.index(), key);
+            keys.put(glyph.index(), glyph.anchor() * LAYERS + layer);
         }
+        Map<Integer, Integer> shown = new java.util.HashMap<>();
+        int left = Math.max(1, budget);
+        for (Map.Entry<Integer, List<List<double[]>>> anchor : spans.entrySet()) {
+            if (anchor.getValue().size() == 1 && left > 0) {
+                shown.put(anchor.getKey(), 1);
+                left--;
+            }
+        }
+        for (Map.Entry<Integer, List<List<double[]>>> anchor : spans.entrySet()) {
+            int needed = anchor.getValue().size();
+            if (needed == 1 || left == 0 || left == 1 && !shown.isEmpty()) continue;
+            int given = Math.min(needed, left);
+            shown.put(anchor.getKey(), given);
+            left -= given;
+        }
+        keys.replaceAll((index, key) -> key != DROPPED && key % LAYERS >= shown.getOrDefault(key / LAYERS, 0) ? DROPPED : key);
         return keys;
     }
 

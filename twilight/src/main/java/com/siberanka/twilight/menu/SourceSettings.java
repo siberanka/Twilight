@@ -16,7 +16,7 @@ public final class SourceSettings {
             new Provider("craftengine", "CraftEngine"), new Provider("oraxen", "Oraxen"),
             new Provider("bettermodel", "BetterModel"), new Provider("modelengine", "ModelEngine"),
             new Provider("customnameplates", "CustomNameplates"), new Provider("betterhud", "BetterHud"),
-            new Provider("realisticseasons", "RealisticSeasons"));
+            new Provider("realisticseasons", "RealisticSeasons"), new Provider("magic", "Magic"));
     public static final List<String> MODES = List.of("auto", "generated", "contents", "off");
 
     private static final Pattern ENTRY = Pattern.compile("^( *)([A-Za-z0-9-]+):(.*)$");

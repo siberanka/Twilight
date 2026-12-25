@@ -21,7 +21,7 @@ import java.util.TreeSet;
  * transparent sprites and use only the boss bar's name) are hidden on Bedrock. Colours whose
  * sprites a pack redraws (a custom health bar) are shown with those sprites: Bedrock tints one
  * white texture, so the generated HUD draws the Java background, progress and notch sprites
- * itself, as Java does ({@code BossHealthOverlay}).
+ * itself, as Java does ({@code BossHealthOverlay}). Java draws the notches of an invisible colour too.
  */
 final class BossBars {
     /** Java's boss bar colours in protocol order. */
@@ -66,14 +66,15 @@ final class BossBars {
 
     /**
      * Bedrock textures for the styled colours and every notch overlay: the pack's sprite, else the
-     * vanilla one (a pack may redraw only the progress sprite). Sprites that cannot be read are left out.
+     * vanilla one (a pack may redraw only the progress sprite). Sprites that cannot be read and invisible
+     * notches are left out.
      *
      * @return the sprite names (for example {@code red_progress}) that were written
      */
     static Set<String> writeSprites(ResourceIndex resources, VanillaAssetCache vanilla, Set<String> styled,
-                                    Map<String, byte[]> packFiles) {
+                                    Set<String> hidden, Map<String, byte[]> packFiles) {
         Set<String> written = new TreeSet<>();
-        if (styled.isEmpty()) return written;
+        if (styled.isEmpty() && hidden.isEmpty()) return written;
         List<String> sprites = new java.util.ArrayList<>();
         for (String colour : styled) {
             sprites.add(colour + "_background");
@@ -85,7 +86,7 @@ final class BossBars {
         }
         for (String sprite : sprites) {
             Optional<BufferedImage> image = image(resources, vanilla, sprite);
-            if (image.isEmpty()) continue;
+            if (image.isEmpty() || NOTCHES.stream().anyMatch(sprite::startsWith) && transparent(image.get())) continue;
             try {
                 packFiles.put(BEDROCK_FOLDER + sprite + ".png", TextureSet.png(image.get()));
                 written.add(sprite);
@@ -96,9 +97,13 @@ final class BossBars {
         return written;
     }
 
-    /** Styled colours with at least one converted sprite (the others keep Bedrock's bar). */
-    static Set<String> drawn(Set<String> styled, Set<String> sprites) {
+    /**
+     * Styled colours with at least one converted sprite (the others keep Bedrock's bar), and the hidden colours
+     * when there are notches to draw.
+     */
+    static Set<String> drawn(Set<String> styled, Set<String> hidden, Set<String> sprites) {
         Set<String> drawn = new TreeSet<>();
+        if (sprites.stream().anyMatch(sprite -> NOTCHES.stream().anyMatch(sprite::startsWith))) drawn.addAll(hidden);
         for (String colour : styled) {
             if (sprites.contains(colour + "_background") || sprites.contains(colour + "_progress")) drawn.add(colour);
         }
@@ -132,15 +137,18 @@ final class BossBars {
         var asset = resources.find(JAVA_FOLDER + sprite + ".png");
         if (asset.isEmpty()) return false;
         try {
-            BufferedImage image = PngImages.read(asset.get().readBytes());
-            for (int y = 0; y < image.getHeight(); y++) {
-                for (int x = 0; x < image.getWidth(); x++) {
-                    if ((image.getRGB(x, y) >>> 24) != 0) return false;
-                }
-            }
-            return true;
+            return transparent(PngImages.read(asset.get().readBytes()));
         } catch (IOException | RuntimeException unreadable) {
             return false;
         }
+    }
+
+    private static boolean transparent(BufferedImage image) {
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if ((image.getRGB(x, y) >>> 24) != 0) return false;
+            }
+        }
+        return true;
     }
 }

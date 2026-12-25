@@ -119,6 +119,12 @@ final class AdventureTextLayout {
         return result.suffix().isEmpty() ? wrapper : adventure.append(wrapper, adventure.text(result.suffix()));
     }
 
+    /** Whether one label could only approximate the line: Java moves back over characters it already drew. */
+    static boolean movesBack(TextLayoutTable table, Object component, Function<String, String> translations,
+                             boolean title) throws ReflectiveOperationException {
+        return LayeredTextLayout.movesBack(table, segments(Adventure.of(component), component, translations, title, table));
+    }
+
     /** Whether the layout only copied the text: no padding, every segment as it was. */
     private static boolean unchanged(List<TextLayout.Segment> segments, TextLayout.Result result) {
         if (!result.suffix().isEmpty()) return false;
@@ -175,6 +181,14 @@ final class AdventureTextLayout {
     static List<Object> layered(TextLayoutTable table, Object component, TextLayout.Mode mode,
                                 Function<String, String> translations, boolean title, int linesPerUnit,
                                 boolean shadows, int maxLayers) throws ReflectiveOperationException {
+        return layered(table, component, mode, translations, title, linesPerUnit, shadows, maxLayers,
+                LayeredTextLayout.Relaxation.NONE);
+    }
+
+    static List<Object> layered(TextLayoutTable table, Object component, TextLayout.Mode mode,
+                                Function<String, String> translations, boolean title, int linesPerUnit,
+                                boolean shadows, int maxLayers, LayeredTextLayout.Relaxation relaxation)
+            throws ReflectiveOperationException {
         Adventure adventure = Adventure.of(component);
         List<TextLayout.Segment> segments = new ArrayList<>(segments(adventure, component, translations, title, table));
         List<Object> styles = new ArrayList<>();
@@ -184,20 +198,55 @@ final class AdventureTextLayout {
                 segments.set(index, segments.get(index).withShadowless(adventure.shadowless(styles.get(index))));
             }
         }
-        LayeredTextLayout.Result result = LayeredTextLayout.layout(table, segments, mode, linesPerUnit, shadows, maxLayers);
+        LayeredTextLayout.Result result = LayeredTextLayout.layout(table, segments, mode, linesPerUnit, shadows, maxLayers, relaxation);
         if (result == null) return null;
         List<Object> layers = new ArrayList<>();
         for (int index = 0; index < result.count(); index++) {
-            List<LayeredTextLayout.Run> runs = result.layers().get(index);
             // Leading newlines move the layer down; unstyled, before any formatting code of the layer.
-            Object root = adventure.text("\n".repeat(result.lines().get(index)));
-            for (LayeredTextLayout.Run run : runs) {
-                Object text = adventure.text(run.text());
-                root = adventure.append(root, run.segment() < 0 ? text : adventure.withStyle(text, styles.get(run.segment())));
-            }
-            layers.add(root);
+            layers.add(layer(adventure, "\n".repeat(result.lines().get(index)), result.layers().get(index), styles));
         }
         return layers;
+    }
+
+    private static Object layer(Adventure adventure, String lead, List<LayeredTextLayout.Run> runs, List<Object> styles)
+            throws ReflectiveOperationException {
+        Object root = adventure.text(lead);
+        for (LayeredTextLayout.Run run : runs) {
+            Object text = adventure.text(run.text());
+            root = adventure.append(root, run.segment() < 0 ? text : adventure.withStyle(text, styles.get(run.segment())));
+        }
+        return root;
+    }
+
+    /** One layer of a text display: its component and how many Java text units lower it sits. */
+    record DisplayLayer(Object component, int shift) {}
+
+    /** Most text shapes one display may need: plates of tiles take two, text and icons over them one or two more. */
+    private static final int DISPLAY_LAYERS = 6;
+
+    /**
+     * The layers of a text display's line, bottom first, when Java moves back over characters it already drew;
+     * null when one label shows it (or it has several lines, wraps, or cannot be layered).
+     */
+    static List<DisplayLayer> displayLayers(TextLayoutTable table, Object component, Function<String, String> translations,
+                                            int lineWidth) throws ReflectiveOperationException {
+        Adventure adventure = Adventure.of(component);
+        List<TextLayout.Segment> segments = segments(adventure, component, translations, false, table);
+        if (!LayeredTextLayout.movesBack(table, segments)) return null;
+        if (!(LayeredTextLayout.width(table, segments) <= lineWidth)) return null;
+        for (LayeredTextLayout.Relaxation relaxation : List.of(LayeredTextLayout.Relaxation.NONE, LayeredTextLayout.Relaxation.NEAR)) {
+            LayeredTextLayout.Result result = LayeredTextLayout.layout(table, segments, TextLayout.Mode.CENTERED, 1, false,
+                    DISPLAY_LAYERS, relaxation);
+            if (result == null || result.count() < 2) continue;
+            List<Object> styles = new ArrayList<>();
+            effectiveStyles(adventure, component, null, styles, translations, table);
+            List<DisplayLayer> layers = new ArrayList<>();
+            for (int index = 0; index < result.count(); index++) {
+                layers.add(new DisplayLayer(layer(adventure, "", result.layers().get(index), styles), result.lines().get(index)));
+            }
+            return layers;
+        }
+        return null;
     }
 
     /**

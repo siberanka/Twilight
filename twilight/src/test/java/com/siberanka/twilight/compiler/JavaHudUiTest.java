@@ -12,6 +12,30 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 
 class JavaHudUiTest {
+    /** Without a text layout nothing halves Geyser's percent signs, so the label must, as Bedrock's own does. */
+    @Test
+    void packsWithoutALayoutFormatBossNamesLikeBedrock() {
+        String own = JavaHudUi.hudScreen().getAsJsonObject("boss_name_panel").toString();
+        String bedrock = JavaHudUi.withBedrockNames(JavaHudUi.hudScreen()).getAsJsonObject("boss_name_panel").toString();
+        assertFalse(own.contains("\"localize\":true"));
+        assertEquals(2, bedrock.split("\"localize\":true", -1).length);
+    }
+
+    @Test
+    void bossNamesAreDrawnAboveTheirBar() {
+        JsonObject root = JavaHudUi.hudScreen();
+        int names = 0;
+        for (var change : root.getAsJsonObject("boss_name_panel").getAsJsonArray("modifications")) {
+            if (!change.getAsJsonObject().get("operation").getAsString().startsWith("insert")) continue;
+            for (var control : change.getAsJsonObject().getAsJsonArray("value")) {
+                var label = control.getAsJsonObject().entrySet().iterator().next().getValue().getAsJsonObject();
+                assertEquals(JavaHudUi.BOSS_NAME_LAYER, label.get("layer").getAsInt());
+                names++;
+            }
+        }
+        assertTrue(names > 1);
+    }
+
     @Test
     void titleFramesLayerLabelsAndPreserveProperties() {
         JsonArray changes = JavaHudUi.hudScreen().getAsJsonObject("hud_title_text").getAsJsonArray("modifications");
@@ -84,13 +108,17 @@ class JavaHudUiTest {
         assertEquals("hud.twilight_hud_anchor_item", grid.get("grid_item_template").getAsString());
         assertEquals(JavaHudUi.HUD_ITEMS, grid.getAsJsonArray("grid_dimensions").get(1).getAsInt());
         JsonObject item = root.getAsJsonObject("twilight_hud_anchor_item");
-        assertEquals("0.1%", item.getAsJsonArray("size").get(1).getAsString());
+        // The grid is as tall as its items: a full-screen grid of such items hangs the Bedrock client.
+        assertEquals("0.008%", grid.getAsJsonArray("size").get(1).getAsString());
+        assertEquals("12.5%", item.getAsJsonArray("size").get(1).getAsString());
+        // All items together: under a tenth of a pixel on a 1080-pixel screen, so parts of one HUD stay aligned.
+        assertTrue(JavaHudUi.HUD_ITEM_HEIGHT * JavaHudUi.HUD_ITEMS / 100 * 1080 < 0.1);
         JsonArray labels = item.getAsJsonArray("controls");
         int layers = LayerEncoding.HUD_LAYERS;
         assertEquals(2 * layers, labels.size());
         for (int layer = 0; layer < layers; layer++) {
-            checkLabel(labels.get(layer).getAsJsonObject(), 2, layer, "10%", "25000%", "top_middle", 40 - layers + layer, 1.0);
-            checkLabel(labels.get(layers + layer).getAsJsonObject(), 7, layer, "35%", "100000%", "bottom_middle",
+            checkLabel(labels.get(layer).getAsJsonObject(), 2, layer, "10%", "2500000%", "top_middle", 40 - layers + layer, 1.0);
+            checkLabel(labels.get(layers + layer).getAsJsonObject(), 7, layer, "35%", "10000000%", "bottom_middle",
                     40 + 2 * layers + layer, 0.5);
         }
         JsonArray bossChanges = root.getAsJsonObject("boss_name_panel").getAsJsonArray("modifications");

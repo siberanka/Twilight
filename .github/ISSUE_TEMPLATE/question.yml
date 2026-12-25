@@ -20,5 +20,5 @@ body:
       label: Setup / Kurulum
       description: Twilight version, server and proxy software, where Geyser and Floodgate run. Remove secrets and addresses. / Twilight sürümü, sunucu ve proxy yazılımı, Geyser ve Floodgate'in nerede çalıştığı. Gizli bilgileri ve adresleri silin.
       placeholder: |
-        Twilight 1.0.0-beta.1, Paper 1.21.8
-        Velocity 3.4.0 with Geyser 2.11.3 and TwilightProxy 1.0.0-beta.1
+        Twilight 1.0.7, Paper 1.21.8
+        Velocity 3.4.0 with Geyser 2.11.3 and TwilightProxy 1.0.7

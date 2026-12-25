@@ -11,8 +11,11 @@ import java.util.Set;
  * point from their bone positions, so another height moves the whole model: Geyser's general rule (three quarters of the mob's
  * height) drew a model on a zombie 0.55 block too low.
  */
-final class JavaSeats {
-    /** Mobs whose passenger point is not the top of their hitbox (measured on Paper 1.21.4 and 26.4, adult, scale 1). */
+public final class JavaSeats {
+    /**
+     * Mobs whose passenger point is not the top of the hitbox Geyser gives them: Java's own points (measured on Paper
+     * 1.21.4 and 26.4, adult, scale 1), and the hitbox tops of the mobs Geyser makes 1.8 blocks high.
+     */
     private static final Map<String, Vector3f> SEATS = Map.ofEntries(
             seat("CAT", 0.5125f, 0f),
             seat("CHICKEN", 0.7f, -0.1f),
@@ -39,6 +42,7 @@ final class JavaSeats {
             seat("NAUTILUS", 1.1375f, 0f),
             seat("OCELOT", 0.6375f, 0f),
             seat("PARROT", 0.4625f, 0f),
+            seat("PARCHED", 1.99f, 0f),
             seat("PHANTOM", 0.3375f, 0f),
             seat("PIG", 0.86875f, 0f),
             seat("PIGLIN", 2.0125f, 0f),
@@ -47,13 +51,17 @@ final class JavaSeats {
             seat("RAVAGER", 2.2625f, -0.0625f),
             seat("SHEEP", 1.2375f, 0f),
             seat("SILVERFISH", 0.2375f, 0f),
+            seat("SKELETON", 1.99f, 0f),
             seat("SKELETON_HORSE", 1.31875f, 0f),
             seat("SNIFFER", 2.09375f, 0f),
             seat("SPIDER", 0.765f, 0f),
+            seat("STRAY", 1.99f, 0f),
             seat("TRADER_LLAMA", 1.37f, -0.3f),
             seat("TURTLE", 0.55625f, -0.25f),
             seat("VEX", 0.7375f, 0f),
+            seat("VILLAGER", 1.95f, 0f),
             seat("VINDICATOR", 2f, 0f),
+            seat("WANDERING_TRADER", 1.95f, 0f),
             seat("WARDEN", 3.15f, 0f),
             seat("WITCH", 2.2625f, 0f),
             seat("WOLF", 0.81875f, -0.0625f),
@@ -77,7 +85,7 @@ final class JavaSeats {
      * @param height the mob's height now (babies, scale and slime sizes included)
      * @param adultHeight the height of its type
      */
-    static Vector3f of(String type, float height, float adultHeight) {
+    public static Vector3f of(String type, float height, float adultHeight) {
         if (GEYSER.contains(type) || !(height > 0) || !(adultHeight > 0)) return null;
         Vector3f seat = SEATS.get(type);
         return seat == null ? Vector3f.from(0, height, 0) : seat.mul(height / adultHeight);

@@ -42,9 +42,7 @@ public final class TabNameHandler extends ChannelDuplexHandler {
                     LOGGER.log(Level.WARNING, "Could not add the player-list name handler", failure);
                 }
             };
-            // Inline on the event loop so the next write passes the handler.
-            if (channel.eventLoop().inEventLoop()) install.run();
-            else channel.eventLoop().execute(install);
+            BedrockNetwork.install(channel.eventLoop(), install);
             return true;
         } catch (Throwable failure) {
             return false;
@@ -61,7 +59,7 @@ public final class TabNameHandler extends ChannelDuplexHandler {
                 boolean changed = false;
                 for (PlayerListPacket.Entry entry : packet.getEntries()) {
                     String name = names.get(entry.getUuid());
-                    entries.add(name == null ? entry : copy(entry, name));
+                    entries.add(name == null ? entry : copy(entry, name, packet.getAction()));
                     changed |= name != null;
                 }
                 if (changed) {
@@ -86,9 +84,9 @@ public final class TabNameHandler extends ChannelDuplexHandler {
         }
     }
 
-    private static PlayerListPacket.Entry copy(PlayerListPacket.Entry entry, String name) {
+    private static PlayerListPacket.Entry copy(PlayerListPacket.Entry entry, String name, PlayerListPacket.Action action) {
         PlayerListPacket.Entry result = new PlayerListPacket.Entry(entry.getUuid());
-        result.setAction(entry.getAction());
+        result.setAction(entry.getAction() == null ? action : entry.getAction());
         result.setEntityId(entry.getEntityId());
         result.setName(name);
         result.setXuid(entry.getXuid());

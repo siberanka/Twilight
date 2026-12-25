@@ -1,11 +1,18 @@
 /* Copyright (c) 2026 siberanka. Twilight License (PolyForm Noncommercial 1.0.0 + terms), see LICENSE. */
 package com.siberanka.twilight.integration.text;
 
+import com.siberanka.twilight.text.LayerEncoding;
 import com.siberanka.twilight.text.LayeredTextLayout;
 import com.siberanka.twilight.text.TextLayout;
 import com.siberanka.twilight.text.TextLayoutTable;
+import org.cloudburstmc.math.vector.Vector3f;
+import org.geysermc.mcprotocollib.protocol.packet.ingame.clientbound.scoreboard.ClientboundSetObjectivePacket;
+import org.geysermc.mcprotocollib.protocol.data.game.chat.numbers.FixedFormat;
+import org.geysermc.mcprotocollib.protocol.data.game.chat.numbers.BlankFormat;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.EntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataType;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
+import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.IntEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ObjectEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.inventory.ContainerType;
@@ -114,12 +121,61 @@ final class TextSurfaces {
                                                      Function<String, String> translations,
                                                      Function<Integer, TextDisplayState.Settings> textDisplays)
             throws ReflectiveOperationException {
+        return entityData(packet, table, translations, textDisplays, null);
+    }
+
+    /** Shows the layers above a text display's own text, or none; false when this session cannot. */
+    interface DisplayLayers {
+        boolean show(int entity, List<AdventureTextLayout.DisplayLayer> above) throws ReflectiveOperationException;
+    }
+
+    /** @param layers draws further layers of a text display, null when Geyser shows displays as name tags */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static ClientboundSetEntityDataPacket entityData(ClientboundSetEntityDataPacket packet, TextLayoutTable table,
+                                                     Function<String, String> translations,
+                                                     Function<Integer, TextDisplayState.Settings> textDisplays,
+                                                     DisplayLayers layers)
+            throws ReflectiveOperationException {
         TextDisplayState.Settings display = textDisplays.apply(packet.getEntityId());
         if (display == null) return entityData(packet, table, translations);
+        if (layers != null) {
+            EntityMetadata<?, ?>[] own = packet.getMetadata();
+            for (int index = 0; index < own.length; index++) {
+                if (!(own[index] instanceof ObjectEntityMetadata<?> entry) || entry.getId() != TextDisplayState.TEXT
+                        || !AdventureTextLayout.isComponent(entry.getValue())) continue;
+                List<AdventureTextLayout.DisplayLayer> shapes = AdventureTextLayout.displayLayers(table, entry.getValue(),
+                        translations, display.lineWidth());
+                if (shapes == null || !layers.show(packet.getEntityId(), shapes.subList(1, shapes.size()))) {
+                    layers.show(packet.getEntityId(), List.of());
+                    continue;
+                }
+                // The rest of the metadata takes the usual path; the laid out text must not be laid out again.
+                EntityMetadata<?, ?>[] rest = own.clone();
+                rest[index] = new IntEntityMetadata(TextDisplayState.LINE_WIDTH, MetadataTypes.INT, display.lineWidth());
+                EntityMetadata<?, ?>[] done = displayData(packet.withMetadata(rest), table, translations, display).getMetadata().clone();
+                done[index] = new ObjectEntityMetadata(entry.getId(), (MetadataType) entry.getType(), shapes.getFirst().component());
+                return packet.withMetadata(done);
+            }
+        }
+        return displayData(packet, table, translations, display);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static ClientboundSetEntityDataPacket displayData(ClientboundSetEntityDataPacket packet, TextLayoutTable table,
+                                                              Function<String, String> translations,
+                                                              TextDisplayState.Settings display) throws ReflectiveOperationException {
         EntityMetadata<?, ?>[] metadata = packet.getMetadata();
         EntityMetadata<?, ?>[] replaced = null;
         for (int index = 0; index < metadata.length; index++) {
-            if (metadata[index] instanceof ByteEntityMetadata entry && entry.getId() == 15
+            // Java moves a display that faces the viewer in the viewer's direction, Geyser along the world's south:
+            // a chat bubble's text would stand behind its background from one side.
+            if (display.facing() && metadata[index].getId() == TextDisplayState.TRANSLATION
+                    && metadata[index].getValue() instanceof Vector3f moved && moved.getZ() != 0) {
+                if (replaced == null) replaced = metadata.clone();
+                replaced[index] = new ObjectEntityMetadata(TextDisplayState.TRANSLATION, (MetadataType) metadata[index].getType(),
+                        Vector3f.from(moved.getX(), moved.getY(), 0));
+            }
+            if (metadata[index] instanceof ByteEntityMetadata entry && entry.getId() == TextDisplayState.BILLBOARD
                     && (entry.getPrimitiveValue() == 1 || entry.getPrimitiveValue() == 2)) {
                 if (replaced == null) replaced = metadata.clone();
                 replaced[index] = new ByteEntityMetadata(entry.getId(), entry.getType(), (byte) 3);
@@ -205,6 +261,13 @@ final class TextSurfaces {
         return (P) accessor.wither.invoke(packet, AdventureTextLayout.prepend(value, text));
     }
 
+    /** Marks an objective whose numbers Java does not show; the pack's scoreboard then hides them. */
+    static ClientboundSetObjectivePacket hideNumbers(ClientboundSetObjectivePacket packet) throws ReflectiveOperationException {
+        if (get(packet, "DisplayName") == null
+                || !(packet.getNumberFormat() instanceof BlankFormat || packet.getNumberFormat() instanceof FixedFormat)) return packet;
+        return prepend(packet, "DisplayName", TextLayoutTable.SCOREBOARD_NUMBERS_HIDDEN);
+    }
+
     /** One property of the packet by name (Geyser may relocate the property's type). */
     static Object get(Object packet, String property) throws ReflectiveOperationException {
         return accessor(packet.getClass(), property).getter.invoke(packet);
@@ -256,12 +319,25 @@ final class TextSurfaces {
     private static Object layoutComponent(Object component, TextLayoutTable table, TextLayout.Mode mode, Options options)
             throws ReflectiveOperationException {
         if (options.layers() != null && mode != TextLayout.Mode.LEFT) {
-            List<Object> layers = AdventureTextLayout.layered(table, component, mode, options.translations(), options.title(),
-                    options.linesPerUnit(), options.shadows(), options.maxLayers());
-            Object encoded = layers == null ? null : options.layers().apply(layers);
+            Object encoded = encode(component, table, mode, options, LayeredTextLayout.Relaxation.NONE);
             if (encoded != null) return encoded;
+            // Only surfaces with separate shadow labels (action bar, boss bars) can run out of labels or bytes this way.
+            if (options.shadows() && AdventureTextLayout.movesBack(table, component, options.translations(), options.title())) {
+                for (LayeredTextLayout.Relaxation relaxation : List.of(LayeredTextLayout.Relaxation.NEAR,
+                        LayeredTextLayout.Relaxation.PLAIN_IMAGES, LayeredTextLayout.Relaxation.SHARED_SHADOWS)) {
+                    encoded = encode(component, table, mode, options, relaxation);
+                    if (encoded != null) return encoded;
+                }
+            }
         }
         return AdventureTextLayout.layout(table, component, mode, options.translations(), options.title());
+    }
+
+    private static Object encode(Object component, TextLayoutTable table, TextLayout.Mode mode, Options options,
+                                 LayeredTextLayout.Relaxation relaxation) throws ReflectiveOperationException {
+        List<Object> layers = AdventureTextLayout.layered(table, component, mode, options.translations(), options.title(),
+                options.linesPerUnit(), options.shadows(), options.maxLayers(), relaxation);
+        return layers == null ? null : options.layers().apply(layers);
     }
 
     private static Accessor accessor(Class<?> type, String property) throws NoSuchMethodException {
@@ -273,5 +349,17 @@ final class TextSurfaces {
         accessor = new Accessor(getter, wither);
         byName.put(property, accessor);
         return accessor;
+    }
+
+    /**
+     * Zero-width start of a boss bar's name that tells the HUD how to draw the bar: Bedrock's own bar, the packs'
+     * sprites, or nothing. Java still draws the notches of a colour whose sprites are invisible.
+     *
+     * @param colour lower-case Java name
+     */
+    static String bossBarMarker(TextLayoutTable table, String colour, int colourIndex, int overlay) {
+        boolean hidden = table.bossBarHidden(colour);
+        if (table.bossBarStyled(colour) && (!hidden || overlay > 0)) return LayerEncoding.styledBar(colourIndex, Math.min(overlay, 9));
+        return hidden ? LayerEncoding.HIDDEN_BAR : "";
     }
 }

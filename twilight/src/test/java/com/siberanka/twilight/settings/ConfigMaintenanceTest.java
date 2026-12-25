@@ -448,7 +448,10 @@ class ConfigMaintenanceTest {
         assertTrue(report.written());
         String now = Files.readString(file);
         YamlOutline upgraded = YamlOutline.parse(now), wanted = YamlOutline.parse(defaults);
-        for (var entry : wanted.entries) assertNotNull(upgraded.get(entry.path()), "missing " + entry.path());
+        // The owner's list of providers stays as it is; a provider it does not name is read automatically.
+        for (var entry : wanted.entries) {
+            if (!entry.path().equals("sources.providers.magic")) assertNotNull(upgraded.get(entry.path()), "missing " + entry.path());
+        }
         assertEquals("7", upgraded.get("geyser.backups-to-keep").value());
         assertTrue(now.contains("  java-container-layout: false # mine"));
         assertTrue(report.added().contains("bedrock-network.*"), report.added().toString());

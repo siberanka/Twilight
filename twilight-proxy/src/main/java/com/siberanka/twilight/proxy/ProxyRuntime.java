@@ -391,7 +391,7 @@ final class ProxyRuntime implements AutoCloseable {
                 if (layout == null) layout = NONE;
                 layouts.put(pack.get(), layout);
             }
-            return layout == NONE || layout.table() == null ? null : layout;
+            return layout == NONE ? null : layout;
         }
 
         @Override public String describe() {

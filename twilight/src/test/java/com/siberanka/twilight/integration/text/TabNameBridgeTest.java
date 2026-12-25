@@ -22,6 +22,14 @@ class TabNameBridgeTest {
         assertFalse(names.change(uuid, ""));
     }
 
+    @Test void namesHaveNoCodesAndNoPackImages() {
+        assertEquals("[VIP] .Name (0)", TabNames.plain("\u00a7r\u00a78[\u00a7r\u00a7cV\u00a7uIP\u00a78]\u00a7r .Name (0)"));
+        assertEquals("Rank Name", TabNames.plain("\ue0a1 Rank \ue0a2 Name\uf801"));
+        assertEquals("Name", TabNames.plain("Name\u00a7"));
+        assertNull(TabNames.plain("\u00a7a\ue0a1 "));
+        assertNull(TabNames.plain(null));
+    }
+
     @Test void doesNotResendWhenBoundedMapRejectsName() {
         TabNames names = new TabNames();
         for (int i = 0; i < 4096; i++) names.put(new UUID(0, i), "name");

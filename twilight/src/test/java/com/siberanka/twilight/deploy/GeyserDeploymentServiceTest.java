@@ -44,6 +44,10 @@ class GeyserDeploymentServiceTest {
         assertEquals("keep", Files.readString(geyser.resolve("packs/unrelated.zip")));
         assertEquals(3, service.snapshots().size());
 
+        for (int missing : new int[] {0, 4}) {
+            assertThrows(GeyserDeploymentService.UnavailableSnapshotException.class, () -> service.rollback(missing));
+        }
+        assertEquals("pack-5", readTexture(geyser.resolve("packs/twilight.zip")), "a wrong index changes nothing");
         service.rollback(1);
         assertEquals("pack-4", readTexture(geyser.resolve("packs/twilight.zip")));
         assertEquals("mapping-4", Files.readString(geyser.resolve("custom_mappings/twilight_item_mappings.json")));

@@ -4,6 +4,43 @@
 
 All notable changes in Twilight are documented here.
 
+## 1.0.7 - 2026-12-25
+
+Stable release of the 1.0.7 prereleases below (1.0.7-pre.1 to 1.0.7-pre.4), with these changes after 1.0.7-pre.4.
+
+### Fixed
+
+- Name tags, plates and speech bubbles made of several images (CustomNameplates) keep Java's layout on Bedrock: the parts of a plate touch, the text sits on the plate, and backgrounds show their colour.
+- Text displays that ride an entity (name tags of players, villagers, animals and mobs) float at Java's height on Bedrock.
+- Two text displays of one name tag no longer cover each other from some directions on Bedrock; before, the text of a bubble or a plate could be missing.
+- Name tag plates, player list names, renamed items and boss bars that arrive in the first moment after a player joins also get Java's layout. Before, a plate could stay too low and miss parts until it changed.
+- Boss bar names whose background, icon and text are layered stay layered in more cases: a colour that needs no reset costs no space in Bedrock's 256-character limit, and a percent sign no longer turns the layers off.
+- When BetterHud shares Bedrock's eight boss bars with other plugins, a health or food bar is shown whole or not at all, no longer as an empty frame.
+- On Bedrock, a BetterHud bar's fill stays in its frame when other plugins' boss bars are shown; it sat up to six pixels too low.
+- A percent sign in a boss bar name is shown once on Bedrock instead of twice (`80%%`).
+- Boss bars keep Java's order on Bedrock. Geyser creates them again when a player has joined and after every world change, in no particular order.
+- Boss bars no longer disappear now and then when a Bedrock player changes worlds. The client drops them when it closes its loading screen, so they are sent again after that.
+- Bedrock's HUD animations run at full speed again with packs that replace the boss bar sprites, such as BetterHud's. Titles stayed on screen about four times too long there: a five-second title took about 19 seconds. A boss bar name that a plugin repeats without a change is no longer sent again.
+- Bedrock draws the notches of a boss bar whose colour a pack makes invisible, as Java does, for example notched yellow bars with BetterHud's pack.
+- Text displays that get on an entity after they were shown (name plates after a plugin reload, for example) no longer stay about 0.2 blocks too high on Bedrock.
+- With `ui.java-tab-names` (proxy: `bedrock.tab-names`), Bedrock players of current versions no longer lose the connection when a plugin changes a player's tab list name.
+- Bedrock's player list shows these names as plain text. Current versions wrote the colour codes out as letters, for example `§r§8[§r§cV`. The player's own name follows changes too.
+- With `ui.java-chat-sprites`, the head of a player without a skin of their own shows the same default skin as on Java.
+- Icons and text in a boss bar's name are drawn over the bar on Bedrock as on Java, no longer under it (for example Magic's spell icon).
+- Magic's wands, spell icons and sounds reach Bedrock without any setup ([#9](https://github.com/siberanka/Twilight/issues/9)). Magic keeps no copy of its resource pack on the server, it sends players a web address, so Twilight found nothing to convert unless the file was added to `sources.additional` by hand. Twilight now downloads the pack Magic sends, checks it for changes at every build and keeps the last copy when the address cannot be reached. `sources.providers.magic: off` turns this off.
+- Magic's wand GUI shows for Bedrock players without a change in Magic's configuration. Magic draws it only for players who confirmed its pack, which Bedrock players never did; Twilight now tells Magic that they have it.
+- `/oraxen reload all` and `/nexo reload` no longer publish an incomplete pack while the plugin is still writing its own; the build starts when the plugin announces its finished pack.
+- A datapack item whose `item_model` has no namespace no longer stops the build.
+- Behind twilight-proxy, ModelEngine and BetterModel models show for the first Bedrock player of a server a few seconds after the join instead of up to a minute later.
+- `ui.scoreboard-numbers: java` also hides the numbers on Geyser-Spigot and Geyser-BungeeCord; there the scoreboard title was left as it was. It also works on servers without custom fonts, for example with only TAB installed; before, the setting had no effect there.
+- With Geyser 2.12, `ui.nametag-background: auto` no longer removes the background of coloured text displays when CustomNameplates is installed.
+- Twilight creates its operation log on its own thread, so a slow disk no longer holds up the server thread when a build starts.
+- `/twilight rollback` with a number that does not exist answers with the valid range and no longer prints a stack trace, and `/twilight diagnose` names the real reason when the pack host could not start.
+
+### Documentation
+
+- README, wiki and compatibility tables were checked line by line against the code and corrected, including biome colours on twilight-proxy, the proxy configuration example, the blocks custom blocks may use and `/twilight diagnose`.
+
 ## 1.0.7-pre.4 - 2026-12-24
 
 ### Fixed
@@ -756,6 +793,43 @@ First public beta of Twilight and twilight-proxy.
 ### Değişiklik günlüğü
 
 Twilight'taki tüm önemli değişiklikler burada belgelenir.
+
+#### 1.0.7 - 2026-12-25
+
+Aşağıdaki 1.0.7 ön sürümlerinin (1.0.7-pre.1 ile 1.0.7-pre.4 arası) kararlı sürümüdür; 1.0.7-pre.4'ten sonraki değişiklikler şunlardır.
+
+##### Düzeltilenler
+
+- Birden çok görselden oluşan ad etiketleri, ad plakaları ve konuşma balonları (CustomNameplates) Bedrock'ta Java düzenini korur: plakanın parçaları birbirine değer, yazı plakanın üzerinde durur ve arka planlar kendi rengini gösterir.
+- Bir varlığa binen yazı görüntüleri (oyuncuların, köylülerin, hayvanların ve mobların ad etiketleri) Bedrock'ta Java'daki yükseklikte durur.
+- Tek bir ad etiketinin iki yazı görüntüsü Bedrock'ta artık bazı yönlerden birbirini örtmez; önceden balonun veya plakanın yazısı görünmeyebiliyordu.
+- Oyuncu katıldıktan sonraki ilk anda gelen ad plakaları, oyuncu listesi adları, yeniden adlandırılmış eşyalar ve boss çubukları da Java düzenini alır. Önceden bir plaka, değişene kadar fazla aşağıda ve eksik parçalarla kalabiliyordu.
+- Arka planı, simgesi ve yazısı üst üste binen boss çubuğu adları daha çok durumda katmanlı kalır: sıfırlama gerektirmeyen bir renk, Bedrock'un 256 karakterlik sınırında yer harcamaz ve yüzde işareti katmanları artık kapatmaz.
+- BetterHud, Bedrock'un sekiz boss çubuğunu diğer eklentilerle paylaştığında bir can veya açlık çubuğu artık boş bir çerçeve olarak değil, ya bütün olarak gösterilir ya da hiç gösterilmez.
+- Bedrock'ta BetterHud çubuğunun dolgusu, başka eklentilerin boss çubukları gösterilirken çerçevesinin içinde kalır; önceden altı piksele kadar aşağıda duruyordu.
+- Boss çubuğu adındaki yüzde işareti Bedrock'ta iki kez (`80%%`) değil, bir kez gösterilir.
+- Boss çubukları Bedrock'ta Java'daki sırayı korur. Geyser onları oyuncu katıldığında ve her dünya değişiminden sonra gelişigüzel bir sırayla yeniden oluşturur.
+- Bedrock oyuncusu dünya değiştirdiğinde boss çubukları artık ara sıra kaybolmaz. İstemci yükleme ekranını kapatırken onları siliyordu; artık bundan sonra yeniden gönderilirler.
+- Bedrock'un HUD animasyonları, BetterHud'unki gibi boss çubuğu görsellerini değiştiren paketlerle yeniden tam hızda çalışır. Başlıklar orada yaklaşık dört kat uzun kalıyordu: beş saniyelik başlık yaklaşık 19 saniye sürüyordu. Bir eklentinin değiştirmeden tekrarladığı boss çubuğu adı artık yeniden gönderilmez.
+- Bedrock, bir paketin görünmez yaptığı renkteki boss çubuğunun çentiklerini artık Java gibi çizer; örneğin BetterHud paketiyle çentikli sarı çubuklar.
+- Gösterildikten sonra bir varlığa binen yazı görüntüleri (örneğin eklenti yeniden yüklendikten sonra ad plakaları) Bedrock'ta artık yaklaşık 0,2 blok yukarıda kalmaz.
+- `ui.java-tab-names` (proxy: `bedrock.tab-names`) açıkken bir eklenti bir oyuncunun sekme listesi adını değiştirdiğinde güncel sürümdeki Bedrock oyuncularının bağlantısı artık kopmaz.
+- Bedrock'un oyuncu listesi bu adları düz yazıyla gösterir. Güncel sürümler renk kodlarını harf olarak yazıyordu, örneğin `§r§8[§r§cV`. Oyuncunun kendi adı da değişiklikleri izler.
+- `ui.java-chat-sprites` açıkken kendi görünümü olmayan bir oyuncunun kafası, Java'dakiyle aynı varsayılan görünümü gösterir.
+- Boss çubuğu adındaki simge ve yazılar Bedrock'ta da Java'daki gibi çubuğun önünde çizilir, artık arkasında kalmaz (örneğin Magic'in büyü simgesi).
+- Magic'in asaları, büyü simgeleri ve sesleri Bedrock'a hiçbir kurulum gerekmeden ulaşır ([#9](https://github.com/siberanka/Twilight/issues/9)). Magic, kaynak paketinin bir kopyasını sunucuda tutmaz, oyunculara bir web adresi gönderir; bu yüzden dosya `sources.additional` ayarına elle eklenmedikçe Twilight dönüştürecek bir şey bulamıyordu. Twilight artık Magic'in gönderdiği paketi indirir, her derlemede değişip değişmediğine bakar ve adrese ulaşılamadığında son kopyayı kullanır. `sources.providers.magic: off` bunu kapatır.
+- Magic'in asa arayüzü, Magic yapılandırması değiştirilmeden Bedrock oyuncularında görünür. Magic onu yalnızca paketini onaylayan oyunculara çizer, Bedrock oyuncuları ise bunu hiç yapmazdı; Twilight artık pakete sahip olduklarını Magic'e bildirir.
+- `/oraxen reload all` ve `/nexo reload`, eklenti kendi paketini hâlâ yazarken artık eksik bir paket yayımlamaz; derleme, eklenti biten paketini duyurduğunda başlar.
+- `item_model` değerinde ad alanı bulunmayan bir datapack eşyası artık derlemeyi durdurmaz.
+- twilight-proxy arkasında ModelEngine ve BetterModel modelleri, sunucuya giren ilk Bedrock oyuncusuna bir dakikaya kadar gecikmek yerine girişten birkaç saniye sonra görünür.
+- `ui.scoreboard-numbers: java` artık Geyser-Spigot ve Geyser-BungeeCord'da da sayıları gizler; önceden skor tablosu başlığı orada olduğu gibi kalıyordu. Özel fontu olmayan, örneğin yalnızca TAB kurulu sunucularda da çalışır; önceden ayar orada etkisizdi.
+- Geyser 2.12 ile `ui.nametag-background: auto`, CustomNameplates kuruluyken renkli yazı görüntülerinin arka planını artık kaldırmaz.
+- Twilight işlem günlüğünü kendi iş parçacığında oluşturur; yavaş bir disk, derleme başlarken sunucu iş parçacığını artık bekletmez.
+- `/twilight rollback` var olmayan bir numarada geçerli aralığı söyler ve artık hata dökümü yazmaz; `/twilight diagnose` paket sunucusu başlatılamadığında gerçek nedeni gösterir.
+
+##### Belgeler
+
+- README, wiki ve uyumluluk tabloları satır satır kodla karşılaştırılıp düzeltildi; twilight-proxy'deki biyom renkleri, proxy yapılandırma örneği, özel blokların kullanabildiği bloklar ve `/twilight diagnose` buna dahildir.
 
 #### 1.0.7-pre.4 - 2026-12-24
 

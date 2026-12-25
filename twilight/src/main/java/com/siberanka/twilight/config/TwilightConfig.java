@@ -85,7 +85,7 @@ public record TwilightConfig(
     public static final Set<String> SOURCE_MODES = Set.of("auto", "generated", "contents", "off");
     /** Providers whose packs and data Twilight discovers on its own. */
     public static final List<String> PROVIDERS = List.of("itemsadder", "nexo", "craftengine", "oraxen", "bettermodel",
-            "modelengine", "customnameplates", "betterhud", "realisticseasons");
+            "modelengine", "customnameplates", "betterhud", "realisticseasons", "magic");
     /** Bedrock's name-tag background box: kept, hidden, or hidden when a nameplate plugin draws its own. */
     public static final java.util.Set<String> NAMETAG_BACKGROUNDS = java.util.Set.of("auto", "bedrock", "hidden");
 

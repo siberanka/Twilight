@@ -38,6 +38,22 @@ class DatapackItemCollectorTest {
             assertTrue(result.notices().stream().anyMatch(n -> n.startsWith("datapack static analysis: functions=3")));
         }
     }
+    @Test void readsAModelWithoutANamespaceAsMinecraft() throws Exception {
+        write("assets/minecraft/items/cloud.json", "{}");
+        write("data/demo/loot_table/chest.json", """
+                {"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:potion","functions":[
+                {"function":"minecraft:set_components","components":{"minecraft:item_model":"cloud"}}]},
+                {"type":"minecraft:item","name":"minecraft:stick","functions":[
+                {"function":"minecraft:set_components","components":{"minecraft:item_model":"potion"}}]}]}]}
+                """);
+        TwilightConfig config = new TwilightConfig(false,true,false,false,40,100,10_000_000,1000,
+                false,true,List.of(),"auto",false,false,3);
+        try (ResourceIndex index = ResourceIndex.build(List.of(new ContentSource("fixture",
+                ContentSource.Kind.DATAPACK,root,100)),config)) {
+            var result = DatapackItemCollector.collect(index, false, 48);
+            assertEquals(List.of("minecraft:cloud"), result.items().stream().map(i -> i.itemModel().orElse("")).toList());
+        }
+    }
     @Test void staticAnalysisOffKeepsOldResult() throws Exception {
         writeStaticAnalysisFixture();
         TwilightConfig config = new TwilightConfig(false,true,false,false,40,100,10_000_000,1000,

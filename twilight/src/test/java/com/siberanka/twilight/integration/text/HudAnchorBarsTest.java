@@ -172,12 +172,19 @@ class HudAnchorBarsTest {
         var kept = new java.util.HashSet<>(keys.values());
         kept.remove(HudAnchorBars.DROPPED);
         assertEquals(Set.of(2 * HudAnchorBars.LAYERS, 2 * HudAnchorBars.LAYERS + 1, 2 * HudAnchorBars.LAYERS + 2,
-                4 * HudAnchorBars.LAYERS), kept);
+                2 * HudAnchorBars.LAYERS + 3), kept);
+        assertEquals(HudAnchorBars.DROPPED, keys.get(6), "a frame without its fill would show an empty bar");
         assertEquals(HudAnchorBars.DROPPED, keys.get(7));
-        // Too few bars for every anchor: each anchor still keeps its first layer.
+        // An anchor that needs one bar gets it before the others get theirs.
+        glyphs.add(new com.siberanka.twilight.text.TextLayout.Glyph(8, 5, 0, 10));
+        Map<Integer, Integer> three = HudAnchorBars.layers(glyphs, Set.of(2, 4, 5), 3);
+        assertEquals(Set.of(2 * HudAnchorBars.LAYERS, 2 * HudAnchorBars.LAYERS + 1, 5 * HudAnchorBars.LAYERS,
+                HudAnchorBars.DROPPED), new java.util.HashSet<>(three.values()));
+        Map<Integer, Integer> two = HudAnchorBars.layers(glyphs, Set.of(2, 4, 5), 2);
+        assertEquals(Set.of(5 * HudAnchorBars.LAYERS, HudAnchorBars.DROPPED), new java.util.HashSet<>(two.values()));
+        // Something is shown even when other bars take every place.
         Map<Integer, Integer> tight = HudAnchorBars.layers(glyphs, Set.of(2, 4), 0);
-        assertEquals(Set.of(2 * HudAnchorBars.LAYERS, 4 * HudAnchorBars.LAYERS, HudAnchorBars.DROPPED),
-                new java.util.HashSet<>(tight.values()));
+        assertEquals(Set.of(2 * HudAnchorBars.LAYERS, HudAnchorBars.DROPPED), new java.util.HashSet<>(tight.values()));
     }
 
     @Test

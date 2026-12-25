@@ -90,6 +90,9 @@ sources:
     customnameplates: auto
     betterhud: auto
     realisticseasons: auto
+    # Magic sends its pack from a web address: auto downloads that pack into plugins/Twilight/cache and checks
+    # it for changes at every build; off does neither. generated is the same as auto, contents reads nothing.
+    magic: auto
   # Datapacks of the server's worlds (custom biomes, item models and fonts).
   datapacks: true
   # More resource packs or datapacks (folders or ZIPs), relative to the server.
@@ -214,8 +217,8 @@ ui:
   # inventories, menus and held item names. Off by default; needs java-text-layout.
   # Takes effect on restart.
   java-item-text: false
-  # Show Java tab list names (ranks, colours, custom-font icons) in the Bedrock
-  # pause-screen player list. Off by default: Bedrock also suggests these names
+  # Show Java tab list names (with text ranks; no colours or icons, which this
+  # list cannot draw) in the Bedrock pause-screen player list. Off by default: Bedrock also suggests these names
   # when typing commands. Needs java-text-layout. Takes effect on restart.
   java-tab-names: false
   # Show Java chat sprites (object components that draw a block or item
@@ -239,7 +242,9 @@ ui:
   java-text-layers: true
   # Bedrock draws a dark box behind every name tag. Java text displays choose
   # their own background, and nameplate plugins make it transparent and draw
-  # images instead. auto: hide the box when CustomNameplates' name tags are on;
+  # images instead. auto: hide the box when CustomNameplates' name tags are on
+  # and this server's Geyser shows text displays as name tags (2.11; newer ones
+  # draw them with their own background);
   # hidden: always hide it; bedrock: keep it. Changing it requires a rebuild.
   nametag-background: auto
   # Render Java text for Bedrock players with the resource packs' translations:

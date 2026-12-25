@@ -115,9 +115,7 @@ final class JavaHudUi {
         JsonArray barControls = new JsonArray();
         barControls.add(barControl);
         for (String colour : styled) {
-            if (sprites.contains(colour + "_background") || sprites.contains(colour + "_progress")) {
-                barControls.add(styledBar(colour, sprites, bossBinding));
-            }
+            barControls.add(styledBar(colour, sprites, bossBinding));
         }
         JsonObject removeBar = new JsonObject();
         removeBar.addProperty("array_name", "controls");
@@ -131,7 +129,7 @@ final class JavaHudUi {
         root.add("boss_health_panel", health);
         if (!anchors.isEmpty()) {
             // Bedrock ignores collection_index outside grids: a grid gives every boss bar its own item. Items are
-            // HUD_ITEM_HEIGHT percent tall, so they all sit at the top (a bar moves at most a pixel per index),
+            // HUD_ITEM_HEIGHT percent of the screen tall, so they all sit at the top,
             // and each label is placed in percent of the screen scaled to the item.
             JsonArray labels = new JsonArray();
             for (int id : new java.util.TreeSet<>(anchors.keySet())) for (int layer = 0; layer < LayerEncoding.HUD_LAYERS; layer++) {
@@ -156,7 +154,7 @@ final class JavaHudUi {
                 label.addProperty("shadow", false);
                 label.addProperty("localize", false);
                 // In grid items only the substring test works: "contains the marker".
-                label.add("bindings", visibility(bossBinding, "(not ((#bossName - '" + marker + "') = #bossName))"));
+                label.add("bindings", visibility(bossBinding, contains(marker)));
                 JsonObject control = new JsonObject();
                 control.add("twilight_hud_anchor_" + id + "_" + layer, label);
                 labels.add(control);
@@ -165,7 +163,7 @@ final class JavaHudUi {
             item.addProperty("type", "panel");
             JsonArray itemSize = new JsonArray();
             itemSize.add("100%");
-            itemSize.add(percent(HUD_ITEM_HEIGHT));
+            itemSize.add(percent(100.0 / HUD_ITEMS));
             item.add("size", itemSize);
             item.add("controls", labels);
             root.add("twilight_hud_anchor_item", item);
@@ -173,7 +171,7 @@ final class JavaHudUi {
             grid.addProperty("type", "grid");
             JsonArray gridSize = new JsonArray();
             gridSize.add("100%");
-            gridSize.add("100%");
+            gridSize.add(percent(HUD_ITEM_HEIGHT * HUD_ITEMS));
             grid.add("size", gridSize);
             grid.addProperty("anchor_from", "top_left");
             grid.addProperty("anchor_to", "top_left");
@@ -191,6 +189,9 @@ final class JavaHudUi {
         }
         return root;
     }
+
+    /** Above a styled bar's sprites (layers 1 to 4, see {@link #styledBar}), below the HUD anchors (from 40). */
+    static final int BOSS_NAME_LAYER = 5;
 
     /**
      * A boss bar of one colour drawn like Java's {@code BossHealthOverlay}: background sprite, notch
@@ -258,9 +259,17 @@ final class JavaHudUi {
         return control;
     }
 
-    /** Visible when the boss bar name starts with the bar {@code marker} (see {@link #startsWith}). */
+    /**
+     * Visible when the boss bar name has the styled bar {@code marker}. One substring test: Bedrock evaluates the
+     * bindings of hidden controls too, and testing every place the marker can start at, for the 60 sprites of eight
+     * bars, slowed all its UI animations to a quarter of their speed (measured 24 December 2026).
+     */
     private static JsonArray visibleWhen(JsonObject bossBinding, String marker) {
-        return visibility(bossBinding, startsWith(marker));
+        return visibility(bossBinding, contains(marker));
+    }
+
+    static String contains(String marker) {
+        return "(not ((#bossName - '" + marker + "') = #bossName))";
     }
 
     /**
@@ -296,8 +305,13 @@ final class JavaHudUi {
         return "(('%." + LayerEncoding.bytes(prefix) + "s' * #bossName) = '" + prefix + "')";
     }
 
-    /** Height of one HUD anchor grid item, in percent of the screen. */
-    static final double HUD_ITEM_HEIGHT = 0.1;
+    /**
+     * Height of one HUD anchor grid item, in percent of the screen. The items of all bars together must stay well
+     * under a pixel: a bar's fill and its frame are different items, with other plugins' bars between them.
+     * The grid is only as tall as its items: Bedrock works out the rows that fit in a grid, and a full-screen grid
+     * with such items has 100,000 of them, which hangs the client.
+     */
+    static final double HUD_ITEM_HEIGHT = 0.001;
     /** Boss bars whose HUD anchor text is shown: Bedrock draws at most eight boss bars. */
     static final int HUD_ITEMS = 8;
 
@@ -306,8 +320,29 @@ final class JavaHudUi {
     }
 
     /**
+     * For packs without a text layout: no runtime layer handles their names, so the plain boss bar label formats them
+     * as Bedrock's own does ("80%" would read "80%%").
+     */
+    static JsonObject withBedrockNames(JsonObject hud) {
+        localizeNames(hud.get("boss_name_panel"));
+        return hud;
+    }
+
+    private static void localizeNames(JsonElement element) {
+        if (element == null) return;
+        if (element.isJsonArray()) element.getAsJsonArray().forEach(JavaHudUi::localizeNames);
+        else if (element.isJsonObject()) {
+            for (var entry : element.getAsJsonObject().entrySet()) {
+                if (entry.getKey().equals("boss_name")) entry.getValue().getAsJsonObject().addProperty("localize", true);
+                else localizeNames(entry.getValue());
+            }
+        }
+    }
+
+    /**
      * Boss names: a layered name is shown by the block labels (lower layers first, block 0 at the vanilla
      * label's place); any other name, however long, by one label showing it whole.
+     * All of them are drawn above the sprites of the bar, as Java draws a bar first and its name after it.
      */
     private static JsonArray relabelBoss(JsonObject vanilla, JsonObject bossBinding, boolean anchors) {
         int first = LayerEncoding.FIRST_BLOCK_BYTES.get(TextLayoutTable.BOSS_LAYERS);
@@ -353,6 +388,10 @@ final class JavaHudUi {
                 label.getAsJsonArray("bindings").add(visibilityView(bossNameVisibility(layeredProfile(p), anchors)));
             }
             controls.addAll(profileControls);
+        }
+        for (JsonElement control : controls) {
+            control.getAsJsonObject().entrySet().iterator().next().getValue().getAsJsonObject()
+                    .addProperty("layer", BOSS_NAME_LAYER);
         }
 
         JsonObject remove = new JsonObject();

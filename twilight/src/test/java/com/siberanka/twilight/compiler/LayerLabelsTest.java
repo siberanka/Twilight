@@ -74,7 +74,7 @@ class LayerLabelsTest {
         JsonObject red = controls.get(1).getAsJsonObject().getAsJsonObject("twilight_boss_bar_red");
         JsonObject notch = red.getAsJsonArray("controls").get(1).getAsJsonObject()
                 .getAsJsonObject("twilight_boss_notch_background_0");
-        for (JsonObject control : new JsonObject[]{vanilla, red, notch}) {
+        for (JsonObject control : new JsonObject[]{vanilla}) {
             String bindings = control.getAsJsonArray("bindings").toString();
             for (int p = 1; p < LayerEncoding.BOSS_PROFILES.size(); p++) {
                 assertTrue(bindings.contains(LayerEncoding.CLIENT_PREFIX + LayerEncoding.LAYERED
@@ -84,6 +84,12 @@ class LayerLabelsTest {
             assertFalse(bindings.contains(" and "));
         }
         assertEquals(2, occurrences(JavaHudUi.startsWith(""), "= '"));
+        // Bedrock evaluates the bindings of hidden sprites too: one short test each, wherever the marker starts.
+        for (JsonObject sprite : new JsonObject[]{red, notch}) {
+            String bindings = sprite.getAsJsonArray("bindings").toString();
+            assertEquals(1, occurrences(bindings, "' = ") + occurrences(bindings, "') = "), bindings);
+            assertEquals(0, occurrences(bindings, " or "), bindings);
+        }
     }
 
     private static int occurrences(String text, String needle) {
@@ -166,8 +172,7 @@ class LayerLabelsTest {
         assertTrue(barBindings.contains(layeredHidden), "also when the name is layered");
         JsonObject red = inserted.get(1).getAsJsonObject().getAsJsonObject("twilight_boss_bar_red");
         assertEquals("[0,10]", red.get("offset").toString());
-        String colourMarker = com.siberanka.twilight.text.LayerEncoding.CLIENT_PREFIX
-                + com.siberanka.twilight.text.LayerEncoding.styledBarColour(BossBars.COLOURS.indexOf("red"));
+        String colourMarker = com.siberanka.twilight.text.LayerEncoding.styledBarColour(BossBars.COLOURS.indexOf("red"));
         assertTrue(red.getAsJsonArray("bindings").toString().contains(colourMarker));
         JsonArray images = red.getAsJsonArray("controls");
         java.util.List<String> order = new java.util.ArrayList<>();
@@ -179,8 +184,7 @@ class LayerLabelsTest {
         assertEquals("left", progress.get("clip_direction").getAsString());
         assertTrue(progress.getAsJsonArray("bindings").toString().contains("#progress_percentage"));
         JsonObject notch = images.get(4).getAsJsonObject().getAsJsonObject("twilight_boss_notch_progress_3");
-        String notchMarker = com.siberanka.twilight.text.LayerEncoding.CLIENT_PREFIX
-                + com.siberanka.twilight.text.LayerEncoding.styledBar(BossBars.COLOURS.indexOf("red"), 4);
+        String notchMarker = com.siberanka.twilight.text.LayerEncoding.styledBar(BossBars.COLOURS.indexOf("red"), 4);
         assertTrue(notch.getAsJsonArray("bindings").toString().contains(notchMarker), "notched_20 is Java overlay 4");
         assertEquals(2, inserted.size(), "colours without sprites keep Bedrock's bar");
     }

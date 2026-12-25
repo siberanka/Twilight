@@ -233,6 +233,13 @@ class LayerEncodingTest {
                     String prefix = LayerEncoding.CLIENT_PREFIX + LayerEncoding.styledBar(colour, other);
                     assertEquals(other == overlay, block(sent, 0, bytes(prefix)).equals(prefix), overlay + "/" + other);
                 }
+                // The sprites look for the marker anywhere in the name.
+                for (int otherColour = 0; otherColour < 7; otherColour++) {
+                    assertEquals(otherColour == colour, sent.contains(LayerEncoding.styledBarColour(otherColour)));
+                    for (int other = 0; other < 5; other++) {
+                        assertEquals(otherColour == colour && other == overlay, sent.contains(LayerEncoding.styledBar(otherColour, other)));
+                    }
+                }
             }
         }
         // A hidden bar whose name starts with a colour or a reset never selects a styled colour.
@@ -240,6 +247,10 @@ class LayerEncodingTest {
         for (int colour = 0; colour < 7; colour++) {
             String prefix = LayerEncoding.CLIENT_PREFIX + LayerEncoding.styledBarColour(colour);
             assertNotEquals(prefix, block(hiddenName, 0, bytes(prefix)));
+            assertFalse(hiddenName.contains(LayerEncoding.styledBarColour(colour)));
+            for (int id = 0; id < 16; id++) for (int layer = 0; layer < LayerEncoding.HUD_LAYERS; layer++) {
+                assertFalse(LayerEncoding.hudAnchor(id, layer).contains(LayerEncoding.styledBarColour(colour)));
+            }
         }
     }
 
@@ -291,5 +302,18 @@ class LayerEncodingTest {
         if (result.endsWith("\u00a7")) result = result.substring(0, result.length() - 1);
         if (result.endsWith("\u00a7r")) result = result.substring(0, result.length() - 2);
         return result;
+    }
+
+    @Test
+    void compactKeepsWhatIsDrawnWithFewerCodes() {
+        java.util.function.IntPredicate spacer = codePoint -> codePoint >= 0xF800 && codePoint < 0xF820;
+        assertEquals("\u00a76Name", LayerEncoding.compact("\u00a7r\u00a76N\u00a7r\u00a76a\u00a7r\u00a76m\u00a7r\u00a76e", spacer));
+        assertEquals("a\u00a76b\u00a7rc", LayerEncoding.compact("a\u00a7r\u00a76b\u00a7rc", spacer), "back to the default colour");
+        assertEquals("\u00a76a \uf803b", LayerEncoding.compact("\u00a76a\u00a7r \uf803\u00a7r\u00a76b", spacer), "blanks take any colour");
+        assertEquals("\u00a7c\u00a7lab\u00a7r c", LayerEncoding.compact("\u00a7c\u00a7la\u00a7r\u00a7c\u00a7lb\u00a7r c", spacer), "bold widens a blank");
+        assertEquals("\u00a7c\u00a7la\u00a7r\u00a7e\u00a7lb", LayerEncoding.compact("\u00a7r\u00a7c\u00a7la\u00a7r\u00a7e\u00a7lb", spacer));
+        assertEquals("\u00a76a\u00a7r\u00a7eb", LayerEncoding.compact("\u00a76a\u00a7eb", spacer), "as Geyser writes it");
+        assertEquals("a\u00a7cb\u00a7rc", LayerEncoding.compact("\u00a7fa\u00a7cb\u00a7fc", spacer, 'f'), "the surface's own colour");
+        assertEquals("", LayerEncoding.compact("\u00a7r\u00a76", spacer));
     }
 }

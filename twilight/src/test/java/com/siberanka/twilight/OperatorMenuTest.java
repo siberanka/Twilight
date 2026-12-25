@@ -22,8 +22,8 @@ class OperatorMenuTest {
     @Test
     void sourceSlotsFollowProviderOrder() {
         assertEquals(9, OperatorMenu.SOURCE_START);
-        assertEquals(9, OperatorMenu.SOURCE_SLOTS.size());
-        for (int slot = 9; slot <= 17; slot++) {
+        assertEquals(10, OperatorMenu.SOURCE_SLOTS.size());
+        for (int slot = 9; slot <= 18; slot++) {
             assertEquals(SourceSettings.PROVIDERS.get(slot - 9),
                     OperatorMenu.SOURCE_SLOTS.get(slot - OperatorMenu.SOURCE_START));
         }

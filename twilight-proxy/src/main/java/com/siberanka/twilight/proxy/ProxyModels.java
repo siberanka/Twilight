@@ -431,6 +431,23 @@ final class ProxyModels implements AutoCloseable {
         sweep();
     }
 
+    /**
+     * A player plays on {@code server} now. What was sent while the player was still connecting may never have arrived
+     * (nothing answers it), and would only be repeated after {@link #READY_REFRESH_MILLIS}: say it again.
+     */
+    void playing(String server) {
+        synchronized (this) {
+            forget(viewersSent, server.toLowerCase(Locale.ROOT));
+            forget(readySent, server.toLowerCase(Locale.ROOT));
+        }
+        sweep();
+    }
+
+    /** Keeps the time, so the next statement is still newer than the last. */
+    private static void forget(Map<String, Sent> sent, String server) {
+        sent.computeIfPresent(server, (name, last) -> new Sent("", last.time));
+    }
+
     // ---- state for status and tests ----
 
     /** The capability the proxy announces: entity models can be shown. */

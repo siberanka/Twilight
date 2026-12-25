@@ -29,7 +29,7 @@ body:
     attributes:
       label: Twilight version / Twilight sürümü
       description: From `/twilight status` or `/twilightproxy`. Please try the latest version first. / `/twilight status` veya `/twilightproxy` çıktısından. Lütfen önce en son sürümü deneyin.
-      placeholder: 1.0.0-beta.1
+      placeholder: 1.0.7
     validations:
       required: true
   - type: dropdown

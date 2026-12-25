@@ -27,6 +27,9 @@ public final class ProviderCommandClassifier {
             Map.entry("rs", command("RealisticSeasons", "reload"))
     );
 
+    /** Providers that write their pack again on a reload and announce it when it is complete. */
+    private static final Set<String> PACK_EVENTS = Set.of("Oraxen", "Nexo");
+
     private ProviderCommandClassifier() {}
 
     public static Optional<ProviderMutation> classify(String rawCommand) {
@@ -37,12 +40,15 @@ public final class ProviderCommandClassifier {
         String[] parts = normalized.split("\\s+");
         String root = unqualified(parts[0]);
         String direct = DIRECT.get(root);
-        if (direct != null) return Optional.of(new ProviderMutation(direct, root));
+        if (direct != null) return Optional.of(new ProviderMutation(direct, root, false));
         if (parts.length < 2) return Optional.empty();
         ProviderCommand provider = ROOTS.get(root);
         String action = unqualified(parts[1]);
         if (provider == null || !provider.actions().contains(action)) return Optional.empty();
-        return Optional.of(new ProviderMutation(provider.name(), root + ' ' + action));
+        String part = parts.length > 2 ? parts[2] : "all";
+        boolean writesPack = PACK_EVENTS.contains(provider.name()) && action.equals("reload")
+                && (part.equals("all") || part.equals("pack"));
+        return Optional.of(new ProviderMutation(provider.name(), root + ' ' + action, writesPack));
     }
 
     private static String unqualified(String token) {
@@ -54,7 +60,8 @@ public final class ProviderCommandClassifier {
         return new ProviderCommand(name, Set.copyOf(Arrays.asList(actions)));
     }
 
-    public record ProviderMutation(String provider, String command) {
+    /** {@code writesPack}: the provider rewrites its whole pack and announces the finished one. */
+    public record ProviderMutation(String provider, String command, boolean writesPack) {
         @Override public String toString() { return provider + ':' + command; }
     }
 

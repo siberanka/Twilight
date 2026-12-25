@@ -233,4 +233,33 @@ class LayeredTextLayoutTest {
             }
         }
     }
+
+    @Test
+    void imagesGiveUpTheirShadowWhenTheLabelsRunOut() {
+        // A name without shadow on a shadowless background, then a second background and text with shadows
+        // (two of CustomNameplates' backgrounds in one boss bar).
+        List<TextLayout.Segment> line = List.of(
+                new TextLayout.Segment("\ue020\ue001", null, false, false, true),
+                new TextLayout.Segment("\ue021Name ", null, false, false, true),
+                new TextLayout.Segment("\ue004\ue004\ue005\ue020\ue001", null, false, false, false),
+                new TextLayout.Segment("Coins", null, false, false, false));
+        assertNull(LayeredTextLayout.layout(TABLE, line, TextLayout.Mode.CENTERED, 1, true, 3));
+        LayeredTextLayout.Result plain = LayeredTextLayout.layout(TABLE, line, TextLayout.Mode.CENTERED, 1, true, 3,
+                LayeredTextLayout.Relaxation.PLAIN_IMAGES);
+        assertNotNull(plain);
+        assertEquals(3, plain.count());
+        assertFalse(plain.shadowless().getLast(), "the text with a shadow stays on the top label");
+        LayeredTextLayout.Result shared = LayeredTextLayout.layout(TABLE, line, TextLayout.Mode.CENTERED, 1, true, 2,
+                LayeredTextLayout.Relaxation.SHARED_SHADOWS);
+        assertNotNull(shared);
+        assertEquals(2, shared.count());
+    }
+
+    @Test
+    void onlyLinesThatMoveBackNeedLayers() {
+        assertTrue(LayeredTextLayout.movesBack(TABLE, List.of(new TextLayout.Segment("\ue020\ue001Hi", null))));
+        assertFalse(LayeredTextLayout.movesBack(TABLE, List.of(new TextLayout.Segment("\ue020 Hi \ue021", null))));
+        assertEquals(12, LayeredTextLayout.width(TABLE, List.of(new TextLayout.Segment("Hi", null))));
+        assertTrue(Double.isNaN(LayeredTextLayout.width(TABLE, List.of(new TextLayout.Segment("H\ni", null)))));
+    }
 }

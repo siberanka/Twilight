@@ -45,9 +45,9 @@ are in the [reports](docs/); limits per feature are in [docs/COMPATIBILITY.md](d
 | Component | Version |
 |---|---|
 | Java | 21 or newer (Twilight is built with Java 25, release 21) |
-| Backend server | Paper, Folia or Spigot 1.21.4 or newer; newest versions first (tested on Paper 26.2) |
-| Geyser | 2.x with custom content enabled; the runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2. For 1.0.2 model test coverage, see [Geyser deployment](docs/COMPATIBILITY.md#geyser-deployment) |
-| Bedrock clients | The current release (tested with 1.26.5203); older ones as far as Geyser supports them |
+| Backend server | Paper, Folia or Spigot 1.21.4 or newer; newest versions first (tested on Paper 26.3) |
+| Geyser | 2.x with custom content enabled; the runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2. For model test coverage, see [Geyser deployment](docs/COMPATIBILITY.md#geyser-deployment) |
+| Bedrock clients | The current release (tested with 26.71); older ones as far as Geyser supports them |
 | Proxy (optional) | Velocity 3.x/4.x or BungeeCord/Waterfall with Geyser on the proxy (tested on Velocity 4.2.0 and BungeeCord 26.1) |
 
 ## Installation
@@ -226,7 +226,7 @@ Datapack discovery also reads Minecraft 26.x villager and wandering trader trade
 | Key | Default | Meaning |
 |---|---|---|
 | `auto-discover` | `true` | Find providers and world datapacks on their own |
-| `providers.<name>` | `auto` | Per provider (`itemsadder`, `nexo`, `craftengine`, `oraxen`, `bettermodel`, `modelengine`, `customnameplates`, `betterhud`, `realisticseasons`): `auto` / `true`, `generated` (only the generated pack), `contents` (only working folders), `off` / `false` |
+| `providers.<name>` | `auto` | Per provider (`itemsadder`, `nexo`, `craftengine`, `oraxen`, `bettermodel`, `modelengine`, `customnameplates`, `betterhud`, `realisticseasons`, `magic`): `auto` / `true`, `generated` (only the generated pack), `contents` (only working folders), `off` / `false` |
 | `datapacks` | `true` | Read the worlds' datapacks |
 | `additional` | `[]` | More packs or datapacks (folders or ZIPs), relative to the server folder |
 
@@ -272,8 +272,8 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 | Key | Default | Meaning |
 |---|---|---|
 | `java-container-layout` | `true` | Java's chest layout and title position in Bedrock chest screens |
-| `java-text-layout` | `true` | Lay out text with Java font metrics (spaces, negative spaces, images) |
-| `scoreboard-numbers` | `shown` | `shown`, `hidden`, or `java` (hide for blank or fixed number formats); `java` needs Java text layout or falls back to `shown` with a notice. Changes need a rebuild |
+| `java-text-layout` | `true` | Lay out text with Java font metrics (spaces, negative spaces, images). Works when at least one pack has custom font characters; without any, Bedrock's own text and boss bars stay, with Bedrock's colours and no notches |
+| `scoreboard-numbers` | `shown` | `shown`, `hidden`, or `java` (hide for blank or fixed number formats); `java` needs `java-text-layout` and `java-text-surfaces` or falls back to `shown` with a notice. Changes need a rebuild |
 | `sidebar-width` | `bedrock` | `bedrock` keeps the pack unchanged; `java` removes sidebar title and line cuts. Changes need a pack rebuild |
 | `java-text-surfaces` | `true` | Apply the layout to chat, dialogs, action bar, titles, boss bars, scoreboards, names and text displays |
 | `java-item-text` | `false` | Show pack images in item names and lore; requires `java-text-layout` and a restart |
@@ -281,7 +281,7 @@ Twilight contains no Mojang files. The optional switches below are off by defaul
 | `java-chat-sprites` | `false` | Show Java chat block and item sprites inline; requires `java-text-layout` and a restart (Geyser-Spigot or Geyser on twilight-proxy) |
 | `java-glyph-tint` | `true` | Darkened image copies for container titles without a colour, as Java draws them |
 | `java-text-layers` | `true` | Text and images drawn back over earlier ones get one label per layer (up to four) in chest titles, the action bar, titles, subtitles and boss bars. Bedrock's title box stays for ordinary titles and is omitted for layered ones because Java draws no box. |
-| `nametag-background` | `auto` | Bedrock's name tag box: `auto` (hidden when CustomNameplates' name tags are on), `hidden`, `bedrock` |
+| `nametag-background` | `auto` | Bedrock's name tag box: `auto` (hidden when CustomNameplates' name tags are on and this server's Geyser shows text displays as name tags, 2.11), `hidden` (choose it when Geyser 2.11 runs on the proxy), `bedrock`. Hiding the box also makes coloured text display backgrounds look washed out on Geyser 2.12 and newer |
 | `java-translations` | `true` | Use the resource packs' translations for Bedrock players |
 | `pocket-container-layout` | `java` | Chest screens on Bedrock's pocket UI profile (the default on phones and tablets). `java`: the same Java layout as on desktop, so menu art fits its slots; `bedrock`: Bedrock's two-column pocket screens, where the title sits in a header bar and menu art ends up behind the slots. Needs `java-container-layout` and a rebuild |
 | `max-glyph-cell` | `512` | Largest glyph cell in pixels (512, 256, 128, 64). A page is 16 cells wide and as large as its largest cell: a glyph that needs 512 makes its page 8192x8192 (256 MiB in the client), which the build names. With the text layout, glyphs of 256 and more go to pages of their own, so small glyphs stay on small pages. With 256, glyphs Java draws far above or below the line are moved vertically to fit, and menu art then no longer lines up with the slots. Needs a rebuild |
@@ -309,7 +309,7 @@ The setting is opt-in because it is new. Survival and creative inventories, hotb
 
 #### Tab list names
 
-On Paper backends with Geyser-Spigot, enable `ui.java-tab-names` and `ui.java-text-layout`, then restart. On twilight-proxy (Velocity or BungeeCord), enable `bedrock.tab-names` and `bedrock.text-layout` in `proxy-config.yml`. The tab name settings default to `false`. When enabled, plugin-set Java tab list names, including ranks, colours and custom-font icons, appear as Bedrock player-list names on the pause screen, including above the player's own entry. Otherwise Geyser ignores them and shows plain usernames.
+On Paper backends with Geyser-Spigot, enable `ui.java-tab-names` and `ui.java-text-layout`, then restart. On twilight-proxy (Velocity or BungeeCord), enable `bedrock.tab-names` and `bedrock.text-layout` in `proxy-config.yml`. The tab name settings default to `false`. When enabled, plugin-set Java tab list names, including text ranks, appear as Bedrock player-list names on the pause screen, including above the player's own character. They appear as plain text: Bedrock's player list writes colour codes out as letters and has no pack images, so colours and custom-font icons are left out. Otherwise Geyser ignores them and shows plain usernames.
 
 Changes are resent; a cleared name returns to the username. On failure the list stays as Geyser shows it. The setting is opt-in because Bedrock also suggests player-list names when typing commands, so suggestions show tab names instead of usernames. Bedrock's player list has no header or footer; ping and names built only from scoreboard team prefixes and suffixes without a tab list name are not covered.
 
@@ -317,7 +317,7 @@ Changes are resent; a cleared name returns to the username. On failure the list 
 
 On Paper backends with Geyser-Spigot, or behind twilight-proxy with Geyser on the proxy, enable `ui.java-chat-sprites` and `ui.java-text-layout` on the backend, then restart. The setting defaults to `false`; when off, no file or extra pack content is created and chat stays as before. Java 26.1+ chat can include block and item objects, for example `{"type":"object","atlas":"minecraft:blocks","sprite":"block/stone"}` in tellraw or plugin messages. Geyser shows a name such as `[block/stone]`.
 
-Twilight remembers up to 1024 used sprites in `plugins/Twilight/chat-sprites.txt` and schedules a pack build about a minute after a new one appears. The next pack draws up to 512 sprites inline at Java size in Bedrock chat and other text surfaces using the text layout. Until that pack is built and the player has it, sprites show as names. Textures come from server resource packs or official vanilla assets downloaded when `generation.download-vanilla-assets` is on (default); animated, non-square and missing textures are skipped and keep their names.
+Twilight remembers up to 1024 used sprites in `plugins/Twilight/chat-sprites.txt` and schedules a pack build about a minute after a new one appears. The next pack draws up to 512 sprites inline at Java size in Bedrock chat and other text surfaces using the text layout. Bedrock draws them with 8x8 pixels, so 16x16 textures show less detail than on Java. Until that pack is built and the player has it, sprites show as names. Textures come from server resource packs or official vanilla assets downloaded when `generation.download-vanilla-assets` is on (default); animated, non-square and missing textures are skipped and keep their names.
 
 Player head objects (`"object":"player"`) are drawn the same way as an 8x8 face, with the hat layer when `hat` is on. Since 1.0.6-pre.17 the skin comes from the object's `textures` property, from players who joined the server, from the Mojang profile service (by name or UUID, when `generation.download-vanilla-assets` is on; results are cached in `plugins/Twilight/cache/chat-head-profiles.txt`) or else Java's default skin for that UUID or offline name, as Java chooses it. Chat click and hover events are not shown because Bedrock chat has no clickable text, and `fallback` is not used. Since 1.0.6-pre.17 servers whose packs have no custom fonts also learn sprites; before, the first sprite was only learned after a pack with a text layout existed. When Geyser runs on twilight-proxy, chat is laid out on the proxy: it reports the sprites it meets to the backend the player is on over the signed pack channel (about every 5 seconds), and that backend learns them as described above. This needs Twilight and twilight-proxy 1.0.6-pre.16 or newer and a working `proxy.secret` or forwarding secret.
 
@@ -420,8 +420,11 @@ bedrock:                 # see "Bedrock runtime on the proxy"
   translations: true
   loading-protection-seconds: 300
   custom-blocks: true
-  elytra-override: false
-  elytra-per-player: false
+item-mappings:           # see "Item mappings on a proxy"
+  retire-stale-files: true
+  restart: notify
+  runtime-refresh: auto
+  runtime-refresh-players: notify
 ```
 
 | Key | Meaning |
@@ -639,7 +642,7 @@ when plugins send them only as packets):
 | Brightness override | The display ignores the world's light and is drawn at Java's light level |
 | Translation, rotations, scale, interpolation | As Java (see above) |
 | Dropped item (item entity) of a custom item with a 3D model | Its model in Java's ground pose, bobbing and spinning like Java; flat and vanilla items stay Bedrock's own dropped items |
-| Text display | Geyser 2.12.x uses text entities; left and right multiline alignment uses Java widths, with unknown-width lines centred. Shadows are absent, non-uniform scale appears uniform, and long lines wrap using Geyser's widths. Background colour, opacity, see-through, uniform scale and rotation match Java. Geyser 2.11.3 uses name tags. Follows `ui.java-text-surfaces` (default `true`). |
+| Text display | Geyser 2.12.x uses text entities; images that touch or overlap in one text (a nameplate made of tiles, text on a chat bubble) are drawn as up to six labels, and a display that rides an entity sits at Java's height. Left and right multiline alignment uses Java widths, with unknown-width lines centred. Shadows are absent, non-uniform scale appears uniform, and long lines wrap using Geyser's widths. Background colour, opacity, see-through, uniform scale and rotation match Java. Geyser 2.11.3 uses name tags. Follows `ui.java-text-surfaces` (default `true`). |
 | Glow outline, shadow, glow colour | Not drawn (no Bedrock counterpart for a model) |
 
 Items and block states get their models the same way custom items do: once a display shows them
@@ -864,8 +867,9 @@ CraftEngine's blocks are note block, mushroom block or tripwire states whose mod
 - Geyser registers blocks when it starts. twilight-proxy subscribes in the proxy's plugin load phase, so this
   also works on BungeeCord forks that start Geyser before enabling other plugins (FlameCord). After a build that changes blocks, the log and admins are told to
   restart (`restart-for-item-changes` and twilight-proxy's `item-mappings.restart` apply).
-- Not converted: multipart blockstates, chorus plants and blocks other than note blocks, mushroom blocks and
-  tripwire; block light of content plugins other than CraftEngine. Animated block textures play as
+- Custom blocks may use note blocks, mushroom blocks, tripwire, cactus, sugar cane, oak saplings and oak leaves;
+  chorus plants and other multipart models need `generation.multipart-blocks`. Not converted: other vanilla
+  blocks (doors, trapdoors, stairs, slabs, anvils and pressure plates); block light of content plugins other than CraftEngine. Animated block textures play as
   flipbooks (see [Animated textures](#animated-textures)). Shapes that reach past Bedrock's block bounds (2 pixels less than Java on each side)
   are pulled in.
 
@@ -1096,12 +1100,19 @@ AuraSkills, Magic and BetterHud, with their default configurations and with edit
 background, another boss bar colour, Magic's GUI moved to the boss bar), through `/nameplates reload`,
 `/tab reload`, `/skills reload` and server restarts. Notes for these plugins:
 - CustomFishing 2.3.29 with its resource pack and EcoItems 2026.50 free edition with eco 2026.50 were tested on Paper 26.3, Geyser 2.12.2 and a Bedrock client: CustomFishing's minigame title and subtitle bars were at Java's positions; competition messages, items and the market menu were checked. EcoItems showed item names; its free edition has no custom textures to convert. Emoji missing from Bedrock's font, such as the fishing rod in CustomFishing's competition messages, show as a missing-character box.
-- Magic sends its wand GUI only to players it knows have its pack. When `server.properties` or another plugin sends
-  the pack, set `assume_resource_pack_downloaded: true` in Magic's `config.yml`.
+- Magic keeps no resource pack on the server; it sends players a web address. Since 1.0.7 Twilight downloads the pack
+  behind that address (or the one `server.properties` sends in its place) to `plugins/Twilight/cache/sent-packs/`, checks it for changes
+  at every build and uses the last copy when the address cannot be reached. Restart once after the first build, as for any
+  new items. On a server without internet access, add the file to `sources.additional`; `sources.providers.magic: off`
+  stops the download.
+- Magic sends its wand GUI only to players it knows have its pack. Twilight tells Magic so for Bedrock players a few seconds
+  after they join. For Java players, when `server.properties` or another plugin sends the pack, set
+  `assume_resource_pack_downloaded: true` in Magic's `config.yml`.
 - After `/magic load`, boss bars that are added later do not show for Bedrock players, also without Twilight
   (Magic and Geyser behaviour). Set Magic's GUI in its configuration before the server starts.
 - BetterHud's `config.yml` setting `disable-to-bedrock-player` defaults to `true`; with `false`, Twilight shows its HUD on Bedrock at Java's positions. Rebuild the Twilight pack with BetterHud's pack among the sources; no Twilight setting is needed. Twilight reads the core text shader, including its Minecraft 26.2 file name, to compile encoded-ascent glyphs with their real ascent and position, and adds HUD panels. Each screen position uses its own hidden boss bar, overlapping glyphs use separate layers in Java's order, and the rest of the line keeps the usual layout.
-  Bedrock's eight boss bars are shared with other bars: other plugins' bars keep their places and HUD layers that do not fit are omitted while those bars are shown. Where BetterHud's HUD overlaps another plugin's line on Java (its compass over CustomNameplates' info line), it overlaps the same way on Bedrock. With BetterHud's default nothing changes for these plugins.
+  Bedrock's eight boss bars are shared with other bars: other plugins' bars keep their places, and HUD parts that do not fit whole are omitted while those bars are shown. Where BetterHud's HUD overlaps another plugin's line on Java (its compass over CustomNameplates' info line), it overlaps the same way on Bedrock. BetterHud's `merge-boss-bar: true` draws another plugin's boss bar name with BetterHud's own font, so a name made of images (CustomNameplates) loses them; set it to `false` when you use both. With BetterHud's default nothing changes for these plugins.
+- Bedrock can draw a whole line in its thinner, smaller second font when the line has a symbol its pixel font lacks; AuraSkills' default action bar therefore looks smaller than on Java. The text keeps its normal size when the plugin's message only uses common characters.
 
 `-Dtwilight.textDump=<file>` on the server's Java command line records the text packets Twilight lays out (before
 and after) for a support report; remove it afterwards.
@@ -1264,6 +1275,7 @@ by hand once. `/twilight status` and `/twilightproxy` show the result of the las
 | `displayed-items.txt` | Items, blocks and heads this server showed in displays (one key per line, at most 20000) |
 | `player-heads.txt` | Player head skins (hashes) and user names this server showed or its plugins name (at most 4096) |
 | `player-skins.txt` | Skin hashes of the players who joined, with the time each was last seen (at most 20000) |
+| `cache/sent-packs/` | The resource pack Magic sends players, downloaded from its web address |
 | `cache/skins/` | Skins of heads shown in item displays, downloaded from Mojang's texture server |
 | `proxy-features.properties` | What the twilight-proxy in front of this server last said it shows; expires after 30 days without a repeat |
 | `reports/diagnostics.txt` | The last `/twilight diagnose` report |
@@ -1524,9 +1536,9 @@ Bu sayfa yöneticiler ve eklenti geliştiricileri için başvuru kaynağıdır. 
 | Bileşen | Sürüm |
 |---|---|
 | Java | 21 veya üstü (Twilight Java 25 ile, release 21 olarak derlenir) |
-| Arka uç sunucu | Paper, Folia veya Spigot 1.21.4 veya üstü; önce en yeni sürümler (Paper 26.2 üzerinde test edildi) |
-| Geyser | Özel içeriği açık 2.x; çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler. 1.0.2 model testlerinin kapsamı için [Geyser dağıtımına](docs/COMPATIBILITY.md#geyser-dağıtımı) bakın |
-| Bedrock istemcileri | Güncel sürüm (1.26.5203 ile test edildi); eskileri Geyser'ın desteklediği kadar |
+| Arka uç sunucu | Paper, Folia veya Spigot 1.21.4 veya üstü; önce en yeni sürümler (Paper 26.3 üzerinde test edildi) |
+| Geyser | Özel içeriği açık 2.x; çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler. Model testlerinin kapsamı için [Geyser dağıtımına](docs/COMPATIBILITY.md#geyser-dağıtımı) bakın |
+| Bedrock istemcileri | Güncel sürüm (26.71 ile test edildi); eskileri Geyser'ın desteklediği kadar |
 | Proxy (isteğe bağlı) | Proxy'de Geyser bulunan Velocity 3.x/4.x veya BungeeCord/Waterfall (Velocity 4.2.0 ve BungeeCord 26.1 üzerinde test edildi) |
 
 #### Kurulum
@@ -1709,7 +1721,7 @@ Veri paketi keşfi Minecraft 26.x köylü ve gezgin tüccar ticaretlerinin girdi
 | Anahtar | Varsayılan | Anlamı |
 |---|---|---|
 | `auto-discover` | `true` | Sağlayıcıları ve dünya datapack'lerini kendiliğinden bulur |
-| `providers.<ad>` | `auto` | Sağlayıcı başına (`itemsadder`, `nexo`, `craftengine`, `oraxen`, `bettermodel`, `modelengine`, `customnameplates`, `betterhud`, `realisticseasons`): `auto` / `true`, `generated` (yalnızca üretilmiş paket), `contents` (yalnızca çalışma klasörleri), `off` / `false` |
+| `providers.<ad>` | `auto` | Sağlayıcı başına (`itemsadder`, `nexo`, `craftengine`, `oraxen`, `bettermodel`, `modelengine`, `customnameplates`, `betterhud`, `realisticseasons`, `magic`): `auto` / `true`, `generated` (yalnızca üretilmiş paket), `contents` (yalnızca çalışma klasörleri), `off` / `false` |
 | `datapacks` | `true` | Dünyaların datapack'lerini okur |
 | `additional` | `[]` | Ek paketler veya datapack'ler (klasörler veya ZIP'ler), sunucu klasörüne göreli |
 
@@ -1755,8 +1767,8 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 | Anahtar | Varsayılan | Anlamı |
 |---|---|---|
 | `java-container-layout` | `true` | Bedrock sandık ekranlarında Java'nın sandık yerleşimi ve başlık konumu |
-| `java-text-layout` | `true` | Yazıyı Java font ölçüleriyle yerleştirir (boşluklar, negatif boşluklar, görseller) |
-| `scoreboard-numbers` | `shown` | `shown`, `hidden` veya `java` (boş ya da sabit sayı biçimlerinde gizle); `java` Java yazı yerleşimi gerektirir, yoksa bildirimle `shown` kullanır. Değişiklik yeniden derleme gerektirir |
+| `java-text-layout` | `true` | Yazıyı Java font ölçüleriyle yerleştirir (boşluklar, negatif boşluklar, görseller). En az bir pakette özel font karakteri varsa çalışır; hiç yoksa Bedrock'un kendi yazısı ve boss çubukları kalır; çubuklar Bedrock'un renkleriyle ve çentiksiz görünür |
+| `scoreboard-numbers` | `shown` | `shown`, `hidden` veya `java` (boş ya da sabit sayı biçimlerinde gizle); `java`, `java-text-layout` ve `java-text-surfaces` gerektirir, yoksa bildirimle `shown` kullanır. Değişiklik yeniden derleme gerektirir |
 | `sidebar-width` | `bedrock` | `bedrock` paketi değiştirmez; `java` yan tablo başlığı ve satırlarındaki kırpmaları kaldırır. Değişiklik paket yeniden derlemesi gerektirir |
 | `java-text-surfaces` | `true` | Yerleşimi sohbete, diyaloglara, aksiyon çubuğuna, başlıklara, boss çubuklarına, skor tablolarına, adlara ve yazı görüntülerine uygular |
 | `java-item-text` | `false` | Eşya adlarında ve açıklamalarında paket görsellerini gösterir; `java-text-layout` ve yeniden başlatma gerektirir |
@@ -1764,7 +1776,7 @@ Twilight Mojang'a ait hiçbir dosya içermez. Aşağıdaki isteğe bağlı anaht
 | `java-chat-sprites` | `false` | Java sohbetindeki blok ve eşya sprite'larını satır içinde gösterir; `java-text-layout` ve yeniden başlatma gerektirir (Geyser-Spigot veya twilight-proxy'de Geyser) |
 | `java-glyph-tint` | `true` | Renksiz konteyner başlıkları için Java'nın çizdiği gibi koyulaştırılmış görsel kopyaları |
 | `java-text-layers` | `true` | Öncekilerin üzerine geri çizilen yazı ve görseller sandık başlıklarında, aksiyon çubuğunda, başlıklarda, alt başlıklarda ve boss çubuklarında katman başına bir etiket alır (en fazla dört). Bedrock'un başlık kutusu normal başlıklarda kalır, Java kutu çizmediği için katmanlılarda çıkarılır. |
-| `nametag-background` | `auto` | Bedrock'un ad etiketi kutusu: `auto` (CustomNameplates'in ad etiketleri açıkken gizli), `hidden`, `bedrock` |
+| `nametag-background` | `auto` | Bedrock'un ad etiketi kutusu: `auto` (CustomNameplates'in ad etiketleri açıksa ve bu sunucunun Geyser'ı yazı görüntülerini ad etiketi olarak gösteriyorsa, 2.11, gizli), `hidden` (Geyser 2.11 proxy'de çalışıyorsa bunu seçin), `bedrock`. Kutuyu gizlemek, Geyser 2.12 ve sonrasında yazı görüntülerinin renkli arka planlarını da soluk gösterir |
 | `java-translations` | `true` | Bedrock oyuncuları için kaynak paketlerinin çevirilerini kullanır |
 | `pocket-container-layout` | `java` | Bedrock'un pocket arayüz profilindeki (telefon ve tabletlerde varsayılan) sandık ekranları. `java`: masaüstündekiyle aynı Java yerleşimi, menü görselleri yuvalarına oturur; `bedrock`: Bedrock'un iki sütunlu pocket ekranları, başlık bir başlık çubuğunda durur ve menü görselleri yuvaların arkasında kalır. `java-container-layout` ve yeniden derleme gerektirir |
 | `max-glyph-cell` | `512` | Piksel olarak en büyük glif hücresi (512, 256, 128, 64). Bir sayfa 16 hücre genişliğinde ve en büyük hücresi kadar büyüktür: 512 gerektiren bir glif sayfasını 8192x8192 yapar (istemcide 256 MiB); derleme bu sayfaları adlarıyla bildirir. Yazı yerleşimiyle 256 ve daha büyük glifler kendi sayfalarına yerleşir; küçük glifler küçük sayfalarda kalır. 256 ile Java'nın satırın çok üstüne veya altına çizdiği glifler sığmaları için dikeyde kaydırılır ve menü görselleri artık yuvalarla hizalanmaz. Yeniden derleme gerektirir |
@@ -1792,7 +1804,7 @@ Ayar yeni olduğu için isteğe bağlıdır. Survival ve yaratıcı mod envanter
 
 ###### Sekme listesi adları
 
-Geyser-Spigot'lu Paper arka uçlarında `ui.java-tab-names` ve `ui.java-text-layout` seçeneklerini açıp yeniden başlatın. twilight-proxy'de (Velocity veya BungeeCord) `proxy-config.yml` içinde `bedrock.tab-names` ve `bedrock.text-layout` seçeneklerini açın. Sekme adı ayarları varsayılan olarak `false` değerindedir. Açıldığında eklentilerin belirlediği, rütbe, renk ve özel font simgeleri içerebilen Java sekme listesi adları, Bedrock'un duraklatma ekranında, oyuncunun kendi kaydının üstünde de oyuncu listesi adı olarak görünür. Aksi hâlde Geyser bunları yok sayar ve düz kullanıcı adlarını gösterir.
+Geyser-Spigot'lu Paper arka uçlarında `ui.java-tab-names` ve `ui.java-text-layout` seçeneklerini açıp yeniden başlatın. twilight-proxy'de (Velocity veya BungeeCord) `proxy-config.yml` içinde `bedrock.tab-names` ve `bedrock.text-layout` seçeneklerini açın. Sekme adı ayarları varsayılan olarak `false` değerindedir. Açıldığında eklentilerin belirlediği, yazılı rütbeler de içerebilen Java sekme listesi adları, Bedrock'un duraklatma ekranında, oyuncunun kendi karakterinin üstünde de oyuncu listesi adı olarak görünür. Adlar düz yazıyla görünür: Bedrock'un oyuncu listesi renk kodlarını harf olarak yazar ve paket görsellerini çizmez; bu yüzden renkler ve özel font simgeleri çıkarılır. Aksi hâlde Geyser bunları yok sayar ve düz kullanıcı adlarını gösterir.
 
 Değişiklikler yeniden gönderilir; temizlenen ad kullanıcı adına döner. Hata durumunda liste Geyser'in gösterdiği gibi kalır. Ayar isteğe bağlıdır, çünkü Bedrock komut yazarken oyuncu listesi adlarını da önerir; böylece öneriler kullanıcı adları yerine sekme adlarını gösterir. Bedrock oyuncu listesinde üst veya alt bilgi yoktur; ping ve sekme listesi adı olmadan yalnızca skor tablosu takım önekleri ve soneklerinden oluşan adlar kapsanmaz.
 
@@ -1800,7 +1812,7 @@ Değişiklikler yeniden gönderilir; temizlenen ad kullanıcı adına döner. Ha
 
 Geyser-Spigot'lu Paper arka uçlarında veya Geyser'in proxy'de çalıştığı twilight-proxy arkasında, arka uçta `ui.java-chat-sprites` ve `ui.java-text-layout` seçeneklerini açıp yeniden başlatın. Ayarın varsayılanı `false` değeridir; kapalıyken dosya veya ek paket içeriği oluşmaz ve sohbet eskisi gibi kalır. Java 26.1+ sohbeti, örneğin tellraw veya eklenti mesajlarında `{"type":"object","atlas":"minecraft:blocks","sprite":"block/stone"}` gibi blok ve eşya nesneleri içerebilir. Geyser bunları `[block/stone]` gibi adlarla gösterir.
 
-Twilight kullanılan en fazla 1024 sprite'ı `plugins/Twilight/chat-sprites.txt` dosyasında hatırlar ve yeni bir sprite görüldükten yaklaşık bir dakika sonra paket oluşturmayı planlar. Sonraki paket en fazla 512 sprite'ı Bedrock sohbetinde ve yazı yerleşimini kullanan diğer yazı yüzeylerinde Java boyutunda satır içinde gösterir. Paket oluşturulup oyuncuya ulaşana kadar sprite'lar adlarıyla görünür. Dokular sunucu kaynak paketlerinden veya `generation.download-vanilla-assets` açıkken (varsayılan) indirilen resmî vanilla varlıklarından alınır; animasyonlu, kare olmayan ve eksik dokular atlanır ve adlarıyla görünmeye devam eder.
+Twilight kullanılan en fazla 1024 sprite'ı `plugins/Twilight/chat-sprites.txt` dosyasında hatırlar ve yeni bir sprite görüldükten yaklaşık bir dakika sonra paket oluşturmayı planlar. Sonraki paket en fazla 512 sprite'ı Bedrock sohbetinde ve yazı yerleşimini kullanan diğer yazı yüzeylerinde Java boyutunda satır içinde gösterir. Bedrock bunları 8x8 pikselle çizer; bu yüzden 16x16 dokular Java'dakinden daha az ayrıntı gösterir. Paket oluşturulup oyuncuya ulaşana kadar sprite'lar adlarıyla görünür. Dokular sunucu kaynak paketlerinden veya `generation.download-vanilla-assets` açıkken (varsayılan) indirilen resmî vanilla varlıklarından alınır; animasyonlu, kare olmayan ve eksik dokular atlanır ve adlarıyla görünmeye devam eder.
 
 Oyuncu kafası nesneleri (`"object":"player"`) de aynı şekilde 8x8 yüz olarak, `hat` açıksa şapka katmanıyla çizilir. 1.0.6-pre.17'den beri skin nesnenin `textures` özelliğinden, sunucuya katılmış oyunculardan, Mojang profil hizmetinden (ada veya UUID'ye göre, `generation.download-vanilla-assets` açıkken; sonuçlar `plugins/Twilight/cache/chat-head-profiles.txt` dosyasında önbelleğe alınır) ya da bunlar yoksa Java'nın o UUID veya çevrimdışı ad için seçtiği varsayılan skin'den alınır. Bedrock sohbetinde tıklanabilir yazı olmadığından sohbetin tıklama ve üzerine gelme olayları gösterilmez ve `fallback` kullanılmaz. 1.0.6-pre.17'den beri paketinde özel font olmayan sunucular da sprite'ları öğrenir; önceden ilk sprite ancak yazı yerleşimli bir paket oluştuktan sonra öğreniliyordu. Geyser twilight-proxy üzerinde çalışırken sohbet proxy'de yerleştirilir: proxy karşılaştığı sprite'ları imzalı paket kanalı üzerinden oyuncunun bulunduğu arka uca bildirir (yaklaşık 5 saniyede bir) ve o arka uç bunları yukarıda anlatıldığı gibi öğrenir. Bunun için Twilight ve twilight-proxy 1.0.6-pre.16 veya daha yenisi ile çalışan bir `proxy.secret` ya da yönlendirme gizli anahtarı gerekir.
 
@@ -1903,8 +1915,11 @@ bedrock:                 # "Proxy'de Bedrock çalışma zamanı" bölümüne bak
   translations: true
   loading-protection-seconds: 300
   custom-blocks: true
-  elytra-override: false
-  elytra-per-player: false
+item-mappings:           # "Proxy'de eşya eşlemeleri" bölümüne bakın
+  retire-stale-files: true
+  restart: notify
+  runtime-refresh: auto
+  runtime-refresh-players: notify
 ```
 
 | Anahtar | Anlamı |
@@ -2122,7 +2137,7 @@ yapıları; eklentiler onları yalnızca paket olarak gönderdiğinde de):
 | Parlaklık geçersiz kılma | Görüntü dünyanın ışığını yok sayar ve Java'nın ışık seviyesinde çizilir |
 | Öteleme, döndürmeler, ölçek, ara geçiş | Java'daki gibi (yukarıya bakın) |
 | 3B modeli olan özel bir eşyanın düşen eşyası (eşya varlığı) | Java'nın yer pozunda modeli; Java gibi zıplayıp döner. Düz ve vanilla eşyalar Bedrock'un kendi düşen eşyaları olarak kalır |
-| Yazı görüntüsü | Geyser 2.12.x yazı varlıkları kullanır; sola ve sağa çok satırlı hizalamada Java genişlikleri kullanılır, genişliği bilinmeyen satırlar ortalı kalır. Gölge yoktur, eşit olmayan ölçek eşit görünür ve uzun satırlar Geyser'ın genişlikleriyle bölünür. Arka plan rengi, opaklık, içinden görünme, eşit ölçek ve döndürme Java ile eşleşir. Geyser 2.11.3 ad etiketleri kullanır. `ui.java-text-surfaces` ayarını (varsayılan `true`) izler. |
+| Yazı görüntüsü | Geyser 2.12.x yazı varlıkları kullanır; tek yazıda birbirine değen veya üst üste binen görseller (parçalardan oluşan ad plakası, konuşma balonunun üstündeki yazı) en çok altı etiketle çizilir ve bir varlığa binen görüntü Java'nın yüksekliğinde durur. Sola ve sağa çok satırlı hizalamada Java genişlikleri kullanılır, genişliği bilinmeyen satırlar ortalı kalır. Gölge yoktur, eşit olmayan ölçek eşit görünür ve uzun satırlar Geyser'ın genişlikleriyle bölünür. Arka plan rengi, opaklık, içinden görünme, eşit ölçek ve döndürme Java ile eşleşir. Geyser 2.11.3 ad etiketleri kullanır. `ui.java-text-surfaces` ayarını (varsayılan `true`) izler. |
 | Parlama çerçevesi, gölge, parlama rengi | Çizilmez (bir model için Bedrock karşılığı yok) |
 
 Eşyalar ve blok durumları modellerini özel eşyalar gibi alır: bir görüntü onları gösterdiğinde
@@ -2355,8 +2370,9 @@ bloğu veya tuzak teli durumlarıdır. Dönüştürülmezlerse Bedrock vanilla n
   Geyser'ı diğer eklentileri etkinleştirmeden önce başlatan BungeeCord türevlerinde (FlameCord) de çalışır. Blokları değiştiren bir derlemeden sonra günlük ve yöneticiler yeniden
   başlatmaları için bilgilendirilir (`restart-for-item-changes` ve twilight-proxy'nin `item-mappings.restart`
   ayarı geçerlidir).
-- Dönüştürülmeyenler: multipart blok durumları, chorus bitkileri ve nota bloğu, mantar bloğu ve tuzak teli dışındaki
-  bloklar; CraftEngine dışındaki içerik eklentilerinin blok ışığı. Animasyonlu blok dokuları flipbook olarak oynar
+- Özel bloklar nota bloğu, mantar bloğu, tuzak teli, kaktüs, şeker kamışı, meşe fidanı ve meşe yaprağı kullanabilir;
+  chorus bitkileri ve diğer multipart modeller `generation.multipart-blocks` ister. Dönüştürülmeyenler: diğer vanilla
+  bloklar (kapılar, tuzak kapıları, merdivenler, basamaklar, örsler ve basınç plakaları); CraftEngine dışındaki içerik eklentilerinin blok ışığı. Animasyonlu blok dokuları flipbook olarak oynar
   (bkz. [Animasyonlu dokular](#animasyonlu-dokular)). Bedrock'un blok sınırlarını aşan şekiller (Java'dan her yanda 2 piksel daha az) içeri çekilir.
 
 Derleme raporu bunları sayar (`custom_blocks`, `block_items`); sunucu veya proxy günlüğü "Registered N
@@ -2578,12 +2594,19 @@ TAB, AuraSkills, Magic ve BetterHud; varsayılan ve düzenlenmiş yapılandırma
 başka boss çubuğu rengi, Magic arayüzünün boss çubuğuna taşınması), `/nameplates reload`, `/tab reload`,
 `/skills reload` ve sunucu yeniden başlatmalarıyla. Bu eklentiler için notlar:
 - CustomFishing 2.3.29 kaynak paketiyle ve EcoItems 2026.50 ücretsiz sürümü eco 2026.50 ile Paper 26.3, Geyser 2.12.2 ve bir Bedrock istemcisinde test edildi: CustomFishing mini oyun başlık ve alt başlık çubukları Java'daki konumlarındaydı; yarışma mesajları, eşyalar ve pazar menüsü kontrol edildi. EcoItems eşya adlarını gösterdi; ücretsiz sürümünde dönüştürülecek özel doku yoktur. Bedrock fontunda bulunmayan emojiler, örneğin CustomFishing yarışma mesajlarındaki olta, eksik karakter kutusu olarak görünür.
-- Magic asa arayüzünü yalnızca paketine sahip olduğunu bildiği oyunculara gönderir. Paketi `server.properties` ya da
-  başka bir eklenti gönderiyorsa Magic'in `config.yml` dosyasında `assume_resource_pack_downloaded: true` ayarlayın.
+- Magic sunucuda kaynak paketi tutmaz; oyunculara bir web adresi gönderir. 1.0.7'den beri Twilight bu adresteki paketi
+  (ya da onun yerine `server.properties` ile gönderileni) `plugins/Twilight/cache/sent-packs/` içine indirir, her derlemede
+  değişip değişmediğine bakar ve adrese ulaşılamadığında son kopyayı kullanır. Her yeni eşyada olduğu gibi ilk derlemeden
+  sonra sunucuyu bir kez yeniden başlatın. İnternet erişimi olmayan bir sunucuda dosyayı `sources.additional` ayarına
+  ekleyin; `sources.providers.magic: off` indirmeyi durdurur.
+- Magic asa arayüzünü yalnızca paketine sahip olduğunu bildiği oyunculara gönderir. Twilight bunu Bedrock oyuncuları için
+  girişlerinden birkaç saniye sonra Magic'e bildirir. Paketi `server.properties` ya da başka bir eklenti gönderiyorsa Java
+  oyuncuları için Magic'in `config.yml` dosyasında `assume_resource_pack_downloaded: true` ayarlayın.
 - `/magic load` sonrasında eklenen boss çubukları Bedrock oyuncularına görünmez; bu Twilight olmadan da olur (Magic
   ve Geyser davranışı). Magic arayüzünü sunucu başlamadan önce yapılandırmada ayarlayın.
 - BetterHud'ın `config.yml` dosyasındaki `disable-to-bedrock-player` ayarı varsayılan olarak `true` değerindedir; `false` ile Twilight HUD'u Bedrock'ta Java'daki konumlarında gösterir. Kaynaklar arasında BetterHud paketiyle Twilight paketini yeniden derleyin; Twilight ayarı gerekmez. Twilight, kodlanmış yükselimli glifleri gerçek yükselim ve konumlarıyla derlemek için çekirdek yazı shader'ını Minecraft 26.2 dosya adı dahil okur ve HUD panelleri ekler. Her ekran konumu kendi gizli boss çubuğunu kullanır, üst üste gelen glifler Java sırasındaki ayrı katmanları kullanır ve satırın kalanı normal yerleşimi korur.
-  Bedrock'un sekiz boss çubuğu diğer çubuklarla paylaşılır: diğer eklentilerin çubukları yerlerini korur ve sığmayan HUD katmanları bu çubuklar gösterilirken çıkarılır. BetterHud'ın HUD'u Java'da başka bir eklentinin satırıyla çakıştığında (pusulası CustomNameplates'in bilgi satırının üstünde), Bedrock'ta da aynı şekilde çakışır. BetterHud'ın varsayılanıyla bu eklentiler için hiçbir şey değişmez.
+  Bedrock'un sekiz boss çubuğu diğer çubuklarla paylaşılır: diğer eklentilerin çubukları yerlerini korur ve tamamı sığmayan HUD parçaları bu çubuklar gösterilirken çıkarılır. BetterHud'ın HUD'u Java'da başka bir eklentinin satırıyla çakıştığında (pusulası CustomNameplates'in bilgi satırının üstünde), Bedrock'ta da aynı şekilde çakışır. BetterHud'ın `merge-boss-bar: true` ayarı başka bir eklentinin boss çubuğu adını BetterHud'ın kendi fontuyla çizer; bu yüzden görsellerden oluşan bir ad (CustomNameplates) görsellerini kaybeder; ikisini birlikte kullanıyorsanız `false` yapın. BetterHud'ın varsayılanıyla bu eklentiler için hiçbir şey değişmez.
+- Bedrock, içinde kendi piksel fontunda bulunmayan bir sembol olan satırın tamamını daha ince ve küçük ikinci fontuyla çizebilir; AuraSkills'in varsayılan aksiyon çubuğu bu yüzden Java'dakinden küçük görünür. Eklentinin metninde yalnızca bilinen semboller kullanılırsa yazı normal boyutta kalır.
 
 Sunucunun Java komut satırındaki `-Dtwilight.textDump=<dosya>`, destek bildirimi için Twilight'ın yerleştirdiği yazı
 paketlerini (önce ve sonra) kaydeder; sonra kaldırın.
@@ -2746,6 +2769,7 @@ izler. Önceki geliştirme derlemeleri 1.0.0-beta.1'i duyurmaz: onları bir kez 
 | `displayed-items.txt` | Bu sunucunun görüntülerde gösterdiği eşyalar, bloklar ve kafalar (satır başına bir anahtar, en fazla 20000) |
 | `player-heads.txt` | Bu sunucunun gösterdiği veya eklentilerinin adını verdiği oyuncu kafası skinleri (hash'ler) ve kullanıcı adları (en fazla 4096) |
 | `player-skins.txt` | Katılan oyuncuların skin hash'leri ve her birinin en son görüldüğü zaman (en fazla 20000) |
+| `cache/sent-packs/` | Magic'in oyunculara gönderdiği, web adresinden indirilen kaynak paketi |
 | `cache/skins/` | Eşya görüntülerinde gösterilen kafaların Mojang'ın doku sunucusundan indirilen skinleri |
 | `proxy-features.properties` | Bu sunucunun önündeki twilight-proxy'nin en son neyi gösterdiğini söylediği; 30 gün tekrarlanmazsa geçersizleşir |
 | `reports/diagnostics.txt` | Son `/twilight diagnose` raporu |
@@ -2919,7 +2943,8 @@ içinde olmalıdır; 30128 bayttan büyük mesajlar okunmadan atılır.
 | Arka uç: "Geyser is not on this server (normal when it runs on the proxy)" | Proxy'li ağda beklenir; paketin twilight-proxy ile paylaşılıp paylaşılmadığını söyler. "pack sharing ... is off" paylaşılan bir gizli anahtar bulunmadığı anlamına gelir: `proxy.secret` (ve proxy'de `secret`) ayarlayın veya BungeeGuard / Velocity yönlendirmesi kullanın |
 | Geyser çalıştığı hâlde "Geyser not attached" | Nedeni `/twilightproxy` ve günlükte okuyun ([Geyser'a bağlanma](#geysera-bağlanma)) |
 | Güncellemeden sonra bozuk özel eşya simgeleri | Geyser'da eski Twilight eşleme dosyaları veya paketleri (eski bir sürüm ya da eşitleme aracı) ve eşyalar değiştiğinden beri yeniden başlamamış bir Geyser. Twilight eski dosyaları kendiliğinden taşır; günlük veya yönetici mesajı istediğinde bir kez yeniden başlatın |
-| Bedrock'ta ikinci elde tutulan özel 3B eşya sahibine birinci şahıs görünümde görünmüyor (düz eşyalar, meşaleler ve kalkanlar görünür; diğer oyuncular ve üçüncü şahıs görünümü gösterir) | Bedrock sınırlaması: birinci şahıs görünümü sol kolu ve ikinci el modellerini tutan kemiği gizler; bunu değiştirmek oyuncunun kendi render denetleyicisini değiştirmeyi gerektirir ve diğer paketleri bozar. Bu eşyaları ana elde tutun | Geyser'ın blokları kaydetmesi için bir kez yeniden başlatın; günlük "Registered N custom block(s)" yazar ([özel bloklar](#özel-bloklar)) |
+| Bedrock'ta ikinci elde tutulan özel 3B eşya sahibine birinci şahıs görünümde görünmüyor (düz eşyalar, meşaleler ve kalkanlar görünür; diğer oyuncular ve üçüncü şahıs görünümü gösterir) | Bedrock sınırlaması: birinci şahıs görünümü sol kolu ve ikinci el modellerini tutan kemiği gizler; bunu değiştirmek oyuncunun kendi render denetleyicisini değiştirmeyi gerektirir ve diğer paketleri bozar. Bu eşyaları ana elde tutun |
+| Özel cevherler ve bloklar Bedrock'ta nota bloğu (veya mantar bloğu) olarak görünüyor, düşürdükleri düz | Geyser'ın blokları kaydetmesi için bir kez yeniden başlatın; günlük "Registered N custom block(s)" yazar ([özel bloklar](#özel-bloklar)) |
 | Proxy'li ağda özel eşyalar temel eşya olarak görünüyor | "Item mappings for Geyser changed" satırından sonra proxy'yi yeniden başlatın; dil uyarısını ve listelenen seçici çakışmalarını denetleyin ([proxy'de eşya eşlemeleri](#proxyde-eşya-eşlemeleri)) |
 | Bedrock oyuncuları her sunucu geçişinde yeniden bağlanıyor | Sunucular farklı paketler kullandığında beklenir; aynı paketler asla yeniden bağlanmaz |
 | Aktarılan oyuncular yanlış sunucuya düşüyor | `transfer-address`/`transfer-port` aynı proxy'ye ulaşmalı |

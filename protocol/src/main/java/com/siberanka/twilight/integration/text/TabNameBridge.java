@@ -89,7 +89,7 @@ public final class TabNameBridge implements AutoCloseable {
                 if (layout != null && layout.table() != null) {
                     component = AdventureTextLayout.layout(layout.table(), component, TextLayout.Mode.LEFT, translations);
                 }
-                name = convert(component, locale);
+                name = TabNames.plain(convert(component, locale));
             }
             // Geyser lists the own player under the Bedrock client's uuid (PlayerEntity#getTabListUuid).
             UUID key = entry.getProfileId().equals(self) ? session.getAuthData().uuid() : entry.getProfileId();
@@ -104,8 +104,14 @@ public final class TabNameBridge implements AutoCloseable {
                 || PlayerListUtils.shouldLimitPlayerListEntries(session)) return;
         List<PlayerListPacket.Entry> entries = new java.util.ArrayList<>();
         for (UUID id : changed) {
-            var entity = session.getEntityCache().getPlayerEntity(id);
-            if (entity != null && entity.isListed()) entries.add(SkinManager.buildEntryFromCachedSkin(session, entity));
+            // Geyser keeps the own player out of this cache; it lists it itself.
+            boolean self = id.equals(session.getPlayerEntity().uuid());
+            var entity = self ? session.getPlayerEntity() : session.getEntityCache().getPlayerEntity(id);
+            if (entity == null || !self && !entity.isListed()) continue;
+            PlayerListPacket.Entry entry = SkinManager.buildEntryFromCachedSkin(session, entity);
+            // Newer Bedrock versions read the action per entry; without it the session ends.
+            entry.setAction(PlayerListPacket.Action.ADD);
+            entries.add(entry);
         }
         if (!entries.isEmpty()) PlayerListUtils.batchSendPlayerList(session, entries, PlayerListPacket.Action.ADD);
     }

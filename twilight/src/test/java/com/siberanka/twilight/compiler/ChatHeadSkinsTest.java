@@ -86,7 +86,7 @@ class ChatHeadSkinsTest {
         ImageIO.write(source, "PNG", skinsDirectory.resolve("0123456789abcdef0123456789abcdef.png").toFile());
         SkinCache cache = new SkinCache(skinsDirectory, false);
         ChatHeadSkins resolver = new ChatHeadSkins(cache,
-                Map.of("n/notch", "0123456789abcdef0123456789abcdef"), null, null);
+                Map.of("n/notch", "0123456789abcdef0123456789abcdef"), Map.of(), null, null);
         BufferedImage texture = resolver.apply("t/0123456789abcdef0123456789abcdef");
         BufferedImage profile = resolver.apply("n/notch");
         assertNotNull(texture);
@@ -94,6 +94,12 @@ class ChatHeadSkinsTest {
         assertEquals(0xff123456, texture.getRGB(8, 8));
         assertEquals(0xff123456, profile.getRGB(8, 8));
         assertNull(resolver.apply("n/nobody"));
+    }
+
+    @Test
+    void anOfflineNamesDefaultSkinDependsOnItsCase() {
+        assertEquals("entity/player/wide/zuri", ChatHeadSkins.defaultSkin(ChatHeadSkins.offlineId("PoseReview")));
+        assertEquals("entity/player/slim/ari", ChatHeadSkins.defaultSkin(ChatHeadSkins.offlineId("posereview")));
     }
 
     @Test

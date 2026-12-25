@@ -270,8 +270,7 @@ public final class LivePacks implements AutoCloseable {
 
             @Override public String describe() {
                 Snapshot snapshot = current;
-                GeyserTextLayoutBridge.Layout layout = snapshot == null ? null : snapshot.layout();
-                return layout == null ? "idle: the served pack has no layout table" : layout.table().entryCount() + " font entries";
+                return GeyserTextLayoutBridge.Layout.describe(snapshot == null ? null : snapshot.layout());
             }
         };
     }

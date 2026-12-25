@@ -261,6 +261,53 @@ public final class LayerEncoding {
         return ITALIC + (RESET + ITALIC).repeat((bytes / 3 - 1) / 2);
     }
 
+    /**
+     * The same legacy text with only the formatting codes that change what is drawn: a name coloured letter by
+     * letter (a gradient) repeats a colour and a reset for every letter, which fills a boss bar's 256 characters.
+     *
+     * @param blank characters that draw nothing (spacers); their colour does not matter, their boldness does
+     */
+    public static String compact(String text, java.util.function.IntPredicate blank) {
+        return compact(text, blank, (char) 0);
+    }
+
+    /** @param plain the colour code that the surface's text has without any code, or 0 when unknown */
+    public static String compact(String text, java.util.function.IntPredicate blank, char plain) {
+        StringBuilder out = new StringBuilder(text.length());
+        char colour = 0, sentColour = 0;
+        String formats = "", sentFormats = "";
+        int length;
+        for (int index = 0; index < text.length(); index += length) {
+            int codePoint = text.codePointAt(index);
+            length = Character.charCount(codePoint);
+            if (codePoint == '\u00a7' && index + 1 < text.length()) {
+                char code = Character.toLowerCase(text.charAt(index + 1));
+                length = 2;
+                if (code == 'r') {
+                    colour = 0;
+                    formats = "";
+                } else if (code >= 'k' && code <= 'o') {
+                    if (formats.indexOf(code) < 0) formats += code;
+                } else {
+                    colour = code == plain ? 0 : code;
+                }
+                continue;
+            }
+            boolean colourless = codePoint == ' ' || codePoint == '\n' || blank.test(codePoint);
+            boolean sameFormats = formats.equals(sentFormats);
+            if (!sameFormats || colour != sentColour && !colourless) {
+                // Geyser puts a reset before every change of a colour or format, so a change without one would lengthen the text later.
+                if (sentColour != 0 || !sentFormats.isEmpty()) out.append(RESET);
+                if (colour != 0) out.append('\u00a7').append(colour);
+                for (int at = 0; at < formats.length(); at++) out.append('\u00a7').append(formats.charAt(at));
+                sentColour = colour;
+                sentFormats = formats;
+            }
+            out.appendCodePoint(codePoint);
+        }
+        return out.toString();
+    }
+
     /** {@code count} zero-width codes ending with a reset, never two resets in a row. */
     static String padding(int count) {
         StringBuilder out = new StringBuilder();

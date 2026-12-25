@@ -55,17 +55,20 @@ public final class BedrockPackCompiler {
     private boolean nameplatePlugin;
     private Set<String> chatSprites = Set.of();
     private Map<String, String> chatHeadsKnown = Map.of();
+    private Map<String, String> chatHeadNames = Map.of();
     private Path chatHeadSkinCache;
     private Path chatHeadProfileCache;
     private boolean chatHeadDownload;
     private boolean chatHeadsConfigured;
 
     /**
-     * Skins for chat player heads (with {@code withChatSprites}): learned players' skins by head, the skin cache and a
-     * profile lookup cache; {@code download} allows asking Mojang's profile and texture services.
+     * Skins for chat player heads (with {@code withChatSprites}): learned players' skins by head, the players' names as
+     * they are written by head ({@code n/<lower case name>}), the skin cache and a profile lookup cache; {@code download} allows asking Mojang's profile and texture services.
      */
-    public BedrockPackCompiler withChatHeads(Map<String, String> known, Path skinCache, Path profileCache, boolean download) {
+    public BedrockPackCompiler withChatHeads(Map<String, String> known, Map<String, String> names, Path skinCache,
+                                             Path profileCache, boolean download) {
         chatHeadsKnown = known == null ? Map.of() : Map.copyOf(known);
+        chatHeadNames = names == null ? Map.of() : Map.copyOf(names);
         chatHeadSkinCache = skinCache;
         chatHeadProfileCache = profileCache;
         chatHeadDownload = download;
@@ -850,7 +853,7 @@ public final class BedrockPackCompiler {
         ChatHeadSkins chatHeads = null;
         if (chatHeadsConfigured && chatSprites.stream().anyMatch(key -> key.startsWith("twilight:heads|"))) {
             chatHeadLookup = new ProfileLookup(chatHeadProfileCache, chatHeadDownload);
-            chatHeads = new ChatHeadSkins(new SkinCache(chatHeadSkinCache, chatHeadDownload), chatHeadsKnown,
+            chatHeads = new ChatHeadSkins(new SkinCache(chatHeadSkinCache, chatHeadDownload), chatHeadsKnown, chatHeadNames,
                     chatHeadLookup, vanillaAssets);
         }
         if (craftEngineYield.surfaces()) {
@@ -911,8 +914,9 @@ public final class BedrockPackCompiler {
             // Bedrock tints one white texture with its own palette; Java's sprites (the pack's, else vanilla)
             // give every visible colour Java's exact look.
             styledBars = vanillaAssets == null ? BossBars.styled(resources) : BossBars.visible(resources);
-            barSprites = BossBars.writeSprites(resources, vanillaAssets, styledBars, packFiles);
-            styledBars = BossBars.drawn(styledBars, barSprites);
+            java.util.Set<String> hiddenBars = BossBars.hidden(resources);
+            barSprites = BossBars.writeSprites(resources, vanillaAssets, styledBars, hiddenBars, packFiles);
+            styledBars = BossBars.drawn(styledBars, hiddenBars, barSprites);
         }
         if (fonts.layout() != null) {
             TextLayoutTable table = fonts.layout();
@@ -935,16 +939,20 @@ public final class BedrockPackCompiler {
             }
         }
         if (layerSurfaces.contains(TextLayoutTable.BOSS_LAYERS) || (config.javaTextLayers() && config.javaTextSurfaces())) {
-            packFiles.put(JavaHudUi.PATH, jsonBytes(JavaHudUi.hudScreen(styledBars, barSprites,
-                    fonts.layout() == null ? java.util.Map.of() : fonts.layout().hudScreen())));
+            packFiles.put(JavaHudUi.PATH, jsonBytes(fonts.layout() == null
+                    ? JavaHudUi.withBedrockNames(JavaHudUi.hudScreen(styledBars, barSprites))
+                    : JavaHudUi.hudScreen(styledBars, barSprites, fonts.layout().hudScreen())));
             packFiles.put(JavaHudUi.CLEAR_TEXTURE + ".png", TextureSet.png(
                     new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB)));
         }
 
         String scoreboardMode = scoreboardNumbers;
-        if ("java".equals(scoreboardMode) && fonts.layout() == null) {
-            notices.add("ui.scoreboard-numbers: java needs ui.java-text-layout");
+        if ("java".equals(scoreboardMode) && !(textLayout && config.javaTextSurfaces())) {
+            notices.add("ui.scoreboard-numbers: java needs ui.java-text-layout and ui.java-text-surfaces");
             scoreboardMode = "shown";
+        } else if ("java".equals(scoreboardMode) && fonts.layout() == null) {
+            // Without custom fonts there is no table to carry the setting.
+            packFiles.put(TextLayoutTable.NUMBERS_PATH, "{\"scoreboard_numbers\":\"java\"}".getBytes(StandardCharsets.UTF_8));
         }
         JsonObject scoreboardUi = ScoreboardUi.build(scoreboardMode, "java".equals(sidebarWidth));
         if (scoreboardUi != null) packFiles.put("ui/scoreboards.json", jsonBytes(scoreboardUi));

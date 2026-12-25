@@ -1,6 +1,42 @@
-# Twilight 1.0.7-pre.4 - prerelease
+# Twilight 1.0.7 - stable
 
 > Türkçe: [aşağıda](#türkçe)
+
+2026-12-25.
+
+Twilight 1.0.7 collects the four 1.0.7 prereleases and corrects how name plates and boss bars look on Bedrock. Existing configurations keep working.
+
+**Name plates and speech bubbles.** Plates built from several images (CustomNameplates) keep Java's layout on Bedrock: the parts touch, the text sits on the plate, coloured backgrounds keep their colour, and a bubble's or plate's text is no longer hidden behind its image. Text displays that ride a player, villager, animal or mob float at Java's height, also when they get on it after they were shown.
+
+**Boss bars.** Bars keep Java's order; before, Bedrock players could see them in a different order after joining or changing worlds. They no longer disappear now and then after a world change. With packs that replace the boss bar sprites, such as BetterHud's, titles no longer stay about four times too long, and a BetterHud bar's fill stays in its frame next to other plugins' bars. Layered bars stay layered with more colours and with percent signs, and `80%` no longer reads `80%%`.
+
+**ModelEngine and BetterModel.** With `models.render: auto`, animations of models saved with Blockbench 4.x or older play in the right direction, ModelEngine models stay on their seat and on the ground, models that ride a mob sit at Java's height, and models with inverse kinematics use display mode. `/twilight diagnose` shows whether each model plugin is attached.
+
+**Networks.** twilight-proxy no longer stays on an older pack when a server builds twice within 30 seconds, and furniture or model bones are no longer missing after a player joined while the proxy's Geyser was still starting.
+
+**New content without a restart, where Geyser supports it.** If the running Geyser offers a content refresh for plugins, new items, blocks, heads, models and mob skins reach players who join afterwards. **Geyser's official builds do not offer it**; with them new content still needs a restart.
+
+**Magic.** Magic's pack is converted without any setup. Magic only sends players a web address, so before, its wands and icons were missing on Bedrock unless the file was added by hand. Its wand GUI shows for Bedrock players too, with Magic's own default settings. After the first build, restart once.
+
+**Builds.** `/oraxen reload all` and `/nexo reload` no longer publish an incomplete pack in between, a datapack `item_model` without a namespace no longer stops the build, and items a menu gives are learned right after the click with `geyser.learn-inventory-items`.
+
+**Known.** Bedrock draws a whole line in its smaller Unicode font when the line contains one character its main font lacks, such as `✦`, `❤`, `★` or Chinese, Japanese and Korean letters. It shows at most eight boss bars and does not tint pack images with the text colour.
+
+**Upgrade.** Replace both JARs with 1.0.7 and restart. After the next build, restart once more so Geyser loads the corrected models. If automatic builds are off, run `/twilight build` first.
+
+**Credit.** Provider diagnostics ([#6](https://github.com/siberanka/Twilight/pull/6)), inventory learning after clicks ([#7](https://github.com/siberanka/Twilight/pull/7)) and the runtime refresh ([#8](https://github.com/siberanka/Twilight/issues/8)) were proposed by [ege-kilavuz](https://github.com/ege-kilavuz). siberanka designed and wrote them independently.
+
+**Tested.** 1467 automated tests passed. Restarts, pack updates, rejoining and server switches passed on Paper 1.21.4, 26.3 and 26.4, Folia, and behind Velocity and BungeeCord. CustomNameplates, TAB, AuraSkills, Magic and BetterHud were compared side by side on Java 26.3 and the current Bedrock client, each alone, in pairs and all together with edited configurations, and all together with the default ones. BetterModel, ModelEngine and the opt-in text settings were checked on real clients too.
+
+The [JARs and SHA-256 files](artifacts/) were built locally under siberanka using Java 25. Both JARs carry `LICENSE` and `NOTICE` in `META-INF`. No hosted CI was run.
+
+Runtime requirements: Java 21+, Paper/Folia/Spigot 1.21.4+, Geyser with custom content enabled; for twilight-proxy, Velocity or BungeeCord with Geyser on the proxy. Entity models need Geyser 2.11.3 or newer. The runtime bridges target Geyser 2.11.3, 2.12.0, 2.12.1 and 2.12.2; other Geyser core versions require validation.
+
+The notes below describe the 1.0.7 prereleases and earlier releases.
+
+---
+
+## Twilight 1.0.7-pre.4 - prerelease
 
 2026-12-24.
 
@@ -268,7 +304,7 @@ The notes below describe the 1.0.6 prereleases and earlier releases.
 
 2026-12-18.
 
-**Tab list names.** When enabled, names set by plugins for the Java tab list, including ranks, colours and custom-font icons, become Bedrock player-list names shown on the pause screen, including above the player's own entry. Geyser otherwise ignores Java tab list names and shows plain usernames. Changes are resent, cleared names return to usernames, and on failure the list remains as Geyser shows it.
+**Tab list names.** When enabled, names set by plugins for the Java tab list, including text ranks, become Bedrock player-list names shown on the pause screen, including above the player's own character. They appear as plain text: Bedrock's player list writes colour codes out as letters and has no pack images, so colours and custom-font icons are left out. Geyser otherwise ignores Java tab list names and shows plain usernames. Changes are resent, cleared names return to usernames, and on failure the list remains as Geyser shows it.
 
 **Known limits.** The setting is opt-in because Bedrock also offers player-list names as command suggestions, so suggestions show tab names instead of usernames. Bedrock's player list has no header or footer; ping and names built only from scoreboard team prefixes and suffixes without a tab list name are not covered.
 
@@ -1029,6 +1065,42 @@ Geyser 2.11.3; other Geyser core versions require validation.
 
 ## Türkçe
 
+### Twilight 1.0.7 - kararlı sürüm
+
+2026-12-25.
+
+Twilight 1.0.7, dört 1.0.7 ön sürümünü bir araya getirir ve ad plakaları ile boss çubuklarının Bedrock'taki görünümünü düzeltir. Mevcut yapılandırmalar çalışmaya devam eder.
+
+**Ad plakaları ve konuşma balonları.** Birden çok görselden oluşan plakalar (CustomNameplates) Bedrock'ta Java düzenini korur: parçalar birbirine değer, yazı plakanın üzerinde durur, renkli arka planlar rengini korur ve balonun veya plakanın yazısı artık görselinin arkasında kalmaz. Bir oyuncuya, köylüye, hayvana veya moba binen yazı görüntüleri, gösterildikten sonra binseler de, Java'daki yükseklikte durur.
+
+**Boss çubukları.** Çubuklar Java'daki sırayı korur; önceden Bedrock oyuncuları, katıldıktan veya dünya değiştirdikten sonra onları başka bir sırada görebiliyordu. Dünya değişiminden sonra da artık ara sıra kaybolmazlar. BetterHud'unki gibi boss çubuğu görsellerini değiştiren paketlerle başlıklar artık yaklaşık dört kat uzun kalmaz, BetterHud çubuğunun dolgusu da başka eklentilerin çubuklarının yanında çerçevesinin içinde kalır. Katmanlı çubuklar daha çok renkle ve yüzde işaretiyle de katmanlı kalır; `80%` artık `80%%` olarak görünmez.
+
+**ModelEngine ve BetterModel.** `models.render: auto` iken Blockbench 4.x veya daha eski sürümle kaydedilmiş modellerin animasyonları doğru yönde oynar, ModelEngine modelleri koltuğunda ve zeminde durur, moba binen modeller Java'daki yükseklikte durur ve ters kinematik kullanan modeller görüntü modunda gösterilir. `/twilight diagnose` her model eklentisinin bağlı olup olmadığını gösterir.
+
+**Ağlar.** Bir sunucu 30 saniye içinde iki kez derleme yaptığında twilight-proxy artık eski pakette kalmaz; proxy'deki Geyser hâlâ açılırken bir oyuncu katıldığında mobilyalar veya model kemikleri artık eksik kalmaz.
+
+**Geyser destekliyorsa yeniden başlatmadan yeni içerik.** Çalışan Geyser eklentiler için içerik yenilemesi sunuyorsa yeni eşyalar, bloklar, kafalar, modeller ve mob görünümleri sonradan katılan oyunculara ulaşır. **Resmî Geyser derlemeleri bunu sunmaz**; onlarla yeni içerik yine yeniden başlatma gerektirir.
+
+**Magic.** Magic'in paketi hiçbir kurulum gerekmeden dönüştürülür. Magic oyunculara yalnızca bir web adresi gönderir; bu yüzden dosya elle eklenmedikçe asaları ve simgeleri Bedrock'ta eksikti. Asa arayüzü de Magic'in varsayılan ayarlarıyla Bedrock oyuncularında görünür. İlk derlemeden sonra sunucuyu bir kez yeniden başlatın.
+
+**Derlemeler.** `/oraxen reload all` ve `/nexo reload` artık arada eksik bir paket yayımlamaz, ad alanı bulunmayan bir datapack `item_model` değeri derlemeyi durdurmaz ve `geyser.learn-inventory-items` açıkken bir menünün verdiği eşyalar tıklamanın hemen ardından öğrenilir.
+
+**Bilinenler.** Bir satırda ana fontunda bulunmayan tek bir karakter varsa (`✦`, `❤`, `★` veya Çince, Japonca ve Korece harfler gibi) Bedrock satırın tamamını daha küçük Unicode fontuyla çizer. En çok sekiz boss çubuğu gösterir ve paket görsellerini yazı rengiyle renklendirmez.
+
+**Yükseltme.** İki JAR'ı da 1.0.7 ile değiştirip yeniden başlatın. Sonraki derlemeden sonra Geyser'in düzeltilmiş modelleri yüklemesi için bir kez daha yeniden başlatın. Otomatik derlemeler kapalıysa önce `/twilight build` çalıştırın.
+
+**Katkı.** Sağlayıcı tanılamasını ([#6](https://github.com/siberanka/Twilight/pull/6)), tıklamadan sonra envanter öğrenimini ([#7](https://github.com/siberanka/Twilight/pull/7)) ve çalışırken yenilemeyi ([#8](https://github.com/siberanka/Twilight/issues/8)) [ege-kilavuz](https://github.com/ege-kilavuz) önerdi. siberanka bunları bağımsız olarak tasarlayıp yazdı.
+
+**Testler.** 1467 otomatik test geçti. Yeniden başlatmalar, paket güncellemeleri, yeniden bağlanma ve sunucu değiştirme Paper 1.21.4, 26.3 ve 26.4'te, Folia'da, Velocity ve BungeeCord arkasında geçti. CustomNameplates, TAB, AuraSkills, Magic ve BetterHud; düzenlenmiş yapılandırmalarla tek tek, ikişerli ve hep birlikte, varsayılan yapılandırmalarla da hep birlikte Java 26.3 ile güncel Bedrock istemcisinde yan yana karşılaştırıldı. BetterModel, ModelEngine ve isteğe bağlı yazı ayarları da gerçek istemcilerde denetlendi.
+
+[JAR'lar ve SHA-256 dosyaları](artifacts/) siberanka adıyla Java 25 kullanılarak yerelde derlendi. İki JAR da `META-INF` içinde `LICENSE` ve `NOTICE` taşır. Barındırılan CI çalıştırılmadı.
+
+Çalışma gereksinimleri: Java 21+, Paper/Folia/Spigot 1.21.4+, özel içeriği açık Geyser; twilight-proxy için proxy'de Geyser bulunan Velocity veya BungeeCord. Varlık modelleri Geyser 2.11.3 veya daha yenisini gerektirir. Çalışma zamanı köprüleri Geyser 2.11.3, 2.12.0, 2.12.1 ve 2.12.2'yi hedefler; diğer Geyser çekirdek sürümleri doğrulama gerektirir.
+
+Aşağıdaki notlar 1.0.7 ön sürümlerini ve önceki sürümleri anlatır.
+
+---
+
 ### Twilight 1.0.7-pre.4 - ön sürüm
 
 2026-12-24.
@@ -1287,7 +1359,7 @@ Aşağıdaki notlar 1.0.6 ön sürümlerini ve önceki sürümleri anlatır.
 
 2026-12-18.
 
-**Sekme listesi adları.** Açıldığında eklentilerin Java sekme listesi için belirlediği rütbe, renk ve özel font simgeleri içerebilen adlar, Bedrock'un duraklatma ekranında, oyuncunun kendi kaydının üstünde de gösterdiği oyuncu listesi adları olur. Aksi hâlde Geyser Java sekme listesi adlarını yok sayar ve düz kullanıcı adlarını gösterir. Değişiklikler yeniden gönderilir, temizlenen adlar kullanıcı adına döner ve hata durumunda liste Geyser'in gösterdiği gibi kalır.
+**Sekme listesi adları.** Açıldığında eklentilerin Java sekme listesi için belirlediği, yazılı rütbeler de içerebilen adlar, Bedrock'un duraklatma ekranında, oyuncunun kendi karakterinin üstünde de gösterdiği oyuncu listesi adları olur. Adlar düz yazıyla görünür: Bedrock'un oyuncu listesi renk kodlarını harf olarak yazar ve paket görsellerini çizmez; bu yüzden renkler ve özel font simgeleri çıkarılır. Aksi hâlde Geyser Java sekme listesi adlarını yok sayar ve düz kullanıcı adlarını gösterir. Değişiklikler yeniden gönderilir, temizlenen adlar kullanıcı adına döner ve hata durumunda liste Geyser'in gösterdiği gibi kalır.
 
 **Bilinen sınırlar.** Ayar isteğe bağlıdır, çünkü Bedrock oyuncu listesi adlarını komut önerilerinde de sunar; böylece öneriler kullanıcı adları yerine sekme adlarını gösterir. Bedrock oyuncu listesinde üst veya alt bilgi yoktur; ping ve sekme listesi adı olmadan yalnızca skor tablosu takım önekleri ve soneklerinden oluşan adlar kapsanmaz.
 

@@ -25,6 +25,8 @@ import java.util.TreeMap;
 public final class TextLayoutTable {
     /** Pack path of the serialized table. */
     public static final String PATH = "twilight/text-layout.json";
+    /** In a pack without a table: its scoreboard hides the numbers of marked objectives. */
+    public static final String NUMBERS_PATH = "twilight/scoreboard-numbers.json";
     /** Marker for objectives whose sidebar numbers are hidden. */
     public static final String SCOREBOARD_NUMBERS_HIDDEN = "\u00a7o\u00a7k\u00a7r";
     /** With Twilight's chest UI, the Bedrock title label starts this many GUI units left of Java's title origin. */

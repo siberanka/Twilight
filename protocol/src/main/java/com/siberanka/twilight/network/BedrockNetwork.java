@@ -6,6 +6,7 @@ package com.siberanka.twilight.network;
 
 import com.siberanka.twilight.geyser.GeyserEvents;
 import io.netty.channel.Channel;
+import io.netty.channel.EventLoop;
 import org.cloudburstmc.protocol.bedrock.BedrockPeer;
 import org.cloudburstmc.protocol.bedrock.data.PacketCompressionAlgorithm;
 import org.cloudburstmc.protocol.bedrock.netty.codec.compression.BatchCompression;
@@ -111,6 +112,28 @@ public final class BedrockNetwork implements AutoCloseable {
             return (Channel) PEER_CHANNEL.get(session.getUpstream().getSession().getPeer());
         } catch (Exception | LinkageError failure) {
             return null;
+        }
+    }
+
+    /** Longest wait for a busy connection; its next packets then pass before the handler is in place. */
+    private static final long INSTALL_MILLIS = 2000;
+
+    /**
+     * Adds a handler to a connection before this returns. Geyser's packets wait in a queue that the connection's
+     * thread may be sending at this very moment: with a task left behind for it, packets sent right after this call
+     * would still pass without the handler.
+     */
+    public static void install(EventLoop loop, Runnable install) {
+        if (loop.inEventLoop()) {
+            install.run();
+            return;
+        }
+        try {
+            loop.submit(install).await(INSTALL_MILLIS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.RejectedExecutionException closing) {
+            // The connection is going away.
         }
     }
 

@@ -165,7 +165,7 @@ public final class VelocityPlugin {
         proxy.getScheduler().buildTask(this, () -> player.getCurrentServer()
                 .filter(current -> current.getServerInfo().getName().equals(server))
                 .ifPresent(current -> {
-                    if (core != null) for (byte[] statement : core.capabilitiesStatement(server)) {
+                    if (core != null) for (byte[] statement : core.playing(server)) {
                         current.sendPluginMessage(CHANNEL, statement);
                     }
                 })).delay(3, java.util.concurrent.TimeUnit.SECONDS).schedule();

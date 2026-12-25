@@ -55,9 +55,7 @@ public final class ItemTextHandler extends ChannelDuplexHandler {
                     LOGGER.log(Level.WARNING, "Could not add the item text handler", failure);
                 }
             };
-            // Inline when already on the channel's loop, so the next write passes the handler.
-            if (channel.eventLoop().inEventLoop()) install.run();
-            else channel.eventLoop().execute(install);
+            BedrockNetwork.install(channel.eventLoop(), install);
             return true;
         } catch (Throwable failure) {
             return false;

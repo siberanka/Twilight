@@ -62,6 +62,20 @@ class TabNameHandlerTest {
     }
 
     @Test
+    void anEntryWithoutAnActionTakesThePackets() {
+        UUID id = new UUID(1, 2);
+        TabNames names = new TabNames();
+        names.put(id, "Bedrock");
+        EmbeddedChannel channel = new EmbeddedChannel(new TabNameHandler(names));
+        channel.writeOutbound(BedrockPacketWrapper.create(0, 0, 0,
+                packet(PlayerListPacket.Action.ADD, new PlayerListPacket.Entry(id)), null));
+        BedrockPacketWrapper output = channel.readOutbound();
+        assertEquals(PlayerListPacket.Action.ADD, ((PlayerListPacket) output.getPacket()).getEntries().getFirst().getAction());
+        output.release();
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
     void addWithoutMatchingNamePassesSamePacket() {
         PlayerListPacket packet = packet(PlayerListPacket.Action.ADD, new PlayerListPacket.Entry(new UUID(1, 2)));
         EmbeddedChannel channel = new EmbeddedChannel(new TabNameHandler(new TabNames()));

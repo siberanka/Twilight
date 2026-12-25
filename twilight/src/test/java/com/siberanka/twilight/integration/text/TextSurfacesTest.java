@@ -7,6 +7,9 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
+import org.geysermc.mcprotocollib.protocol.data.game.chat.numbers.BlankFormat;
+import org.geysermc.mcprotocollib.protocol.data.game.chat.numbers.FixedFormat;
+import org.geysermc.mcprotocollib.protocol.data.game.chat.numbers.NumberFormat;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.EntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataType;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ObjectEntityMetadata;
@@ -163,6 +166,30 @@ class TextSurfacesTest {
 
         var boss = new ClientboundBossEventPacket(UUID.randomUUID(), Component.text("\u1F03"));
         assertNotSame(boss, TextSurfaces.rewrite(boss, TABLE, TextLayout.Mode.CENTERED, "Title"));
+    }
+
+    @Test
+    void onlyObjectivesWhoseNumbersJavaHidesAreMarked() throws Exception {
+        for (NumberFormat format : new NumberFormat[]{BlankFormat.INSTANCE, new FixedFormat(Component.empty())}) {
+            var objective = new ClientboundSetObjectivePacket("side", ObjectiveAction.ADD, Component.text("Stats"), ScoreType.INTEGER, format);
+            assertEquals(TextLayoutTable.SCOREBOARD_NUMBERS_HIDDEN + "Stats", plain(TextSurfaces.hideNumbers(objective).getDisplayName()));
+        }
+        var numbers = new ClientboundSetObjectivePacket("side", ObjectiveAction.ADD, Component.text("Stats"), ScoreType.INTEGER, null);
+        assertSame(numbers, TextSurfaces.hideNumbers(numbers));
+        var removed = new ClientboundSetObjectivePacket("side", ObjectiveAction.REMOVE, null, ScoreType.INTEGER, BlankFormat.INSTANCE);
+        assertSame(removed, TextSurfaces.hideNumbers(removed));
+    }
+
+    @Test
+    void bossBarMarkerKeepsTheNotchesOfAnInvisibleColour() {
+        TextLayoutTable table = new TextLayoutTable(Map.of(), 0xE000, 0)
+                .withHiddenBossBars(java.util.Set.of("yellow", "white")).withStyledBossBars(java.util.Set.of("red", "yellow"));
+        String hidden = com.siberanka.twilight.text.LayerEncoding.HIDDEN_BAR;
+        assertEquals(hidden, TextSurfaces.bossBarMarker(table, "yellow", 4, 0), "no notches: the short marker");
+        assertEquals(com.siberanka.twilight.text.LayerEncoding.styledBar(4, 1), TextSurfaces.bossBarMarker(table, "yellow", 4, 1));
+        assertEquals(hidden, TextSurfaces.bossBarMarker(table, "white", 6, 2), "a pack without notch sprites");
+        assertEquals(com.siberanka.twilight.text.LayerEncoding.styledBar(2, 0), TextSurfaces.bossBarMarker(table, "red", 2, 0));
+        assertEquals("", TextSurfaces.bossBarMarker(table, "blue", 1, 3), "Bedrock's own bar");
     }
 
     private static final MetadataType<Optional<Component>> OPTIONAL_COMPONENT = new MetadataType<>(6, null, null, null) {};

@@ -36,14 +36,14 @@ class BossBarsTest {
             Set<String> styled = BossBars.styled(index);
             assertEquals(Set.of("red"), styled, "a pack that redraws only the progress sprite styles the colour");
             Map<String, byte[]> files = new HashMap<>();
-            Set<String> written = BossBars.writeSprites(index, null, styled, files);
+            Set<String> written = BossBars.writeSprites(index, null, styled, Set.of(), files);
             assertEquals(Set.of("red_progress", "notched_6_progress"), written,
                     "without the vanilla client only the pack's sprites can be drawn");
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(files.get(BossBars.BEDROCK_FOLDER + "red_progress.png")));
             assertEquals(182, image.getWidth());
             assertEquals(0xFFC81E1E, image.getRGB(90, 2));
-            assertEquals(Set.of("red"), BossBars.drawn(styled, written));
-            assertEquals(Set.of(), BossBars.drawn(Set.of("blue"), written), "no sprite, no styled bar");
+            assertEquals(Set.of("red"), BossBars.drawn(styled, Set.of(), written));
+            assertEquals(Set.of(), BossBars.drawn(Set.of("blue"), Set.of(), written), "no sprite, no styled bar");
         }
     }
 
@@ -53,8 +53,26 @@ class BossBarsTest {
         try (ResourceIndex index = index()) {
             assertEquals(Set.of(), BossBars.styled(index), "notches alone do not replace Bedrock's bar");
             Map<String, byte[]> files = new HashMap<>();
-            assertTrue(BossBars.writeSprites(index, null, Set.of(), files).isEmpty());
+            assertTrue(BossBars.writeSprites(index, null, Set.of(), Set.of(), files).isEmpty());
             assertTrue(files.isEmpty());
+        }
+    }
+
+    @Test
+    void notchesOfAnInvisibleColourAreDrawn() throws Exception {
+        sprite("yellow_background", 0);
+        sprite("yellow_progress", 0);
+        sprite("notched_6_background", 0xFF202020);
+        sprite("notched_10_background", 0);
+        try (ResourceIndex index = index()) {
+            Map<String, byte[]> files = new HashMap<>();
+            Set<String> written = BossBars.writeSprites(index, null, Set.of(), BossBars.hidden(index), files);
+            assertEquals(Set.of("notched_6_background"), written, "invisible notches are left out");
+            assertEquals(Set.of("yellow"), BossBars.drawn(Set.of(), Set.of("yellow"), written));
+            assertEquals(Set.of(), BossBars.drawn(Set.of(), Set.of("yellow"), Set.of()), "nothing to draw");
+            String hud = JavaHudUi.hudScreen(Set.of("yellow"), written).toString();
+            assertTrue(hud.contains("twilight_boss_bar_yellow") && hud.contains(BossBars.BEDROCK_FOLDER + "notched_6_background"));
+            assertFalse(hud.contains(BossBars.BEDROCK_FOLDER + "yellow_"));
         }
     }
 

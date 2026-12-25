@@ -4,6 +4,7 @@ package com.siberanka.twilight.integration.text;
 import com.siberanka.twilight.text.TextLayout;
 import com.siberanka.twilight.text.TextLayoutTable;
 import net.kyori.adventure.text.Component;
+import org.cloudburstmc.math.vector.Vector3f;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.EntityMetadata;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.MetadataTypes;
 import org.geysermc.mcprotocollib.protocol.data.game.entity.metadata.type.ByteEntityMetadata;
@@ -36,6 +37,34 @@ class TextDisplayAlignmentTest {
         assertNotEquals(centred.getMetadata()[0].getValue(), aligned.getMetadata()[0].getValue());
         assertEquals(centred.getMetadata()[0].getValue(),
                 TextSurfaces.entityData(packet, GLYPHS, null, id -> null).getMetadata()[0].getValue());
+    }
+
+    @Test
+    void displaysThatFaceTheViewerKeepNoWorldDepth() throws Exception {
+        var moved = new ObjectEntityMetadata<>(11, MetadataTypes.VECTOR3, Vector3f.from(0.02, 1.1, 0.02));
+        var facing = new ByteEntityMetadata(15, MetadataTypes.BYTE, (byte) 3);
+        var state = new TextDisplayState();
+        var fixedPacket = new ClientboundSetEntityDataPacket(7, new EntityMetadata<?, ?>[]{moved});
+        assertSame(fixedPacket, TextSurfaces.entityData(fixedPacket, TABLE, null, id -> state.update(id, fixedPacket.getMetadata())));
+        var packet = new ClientboundSetEntityDataPacket(7, new EntityMetadata<?, ?>[]{moved, facing});
+        var sent = TextSurfaces.entityData(packet, TABLE, null, id -> state.update(id, packet.getMetadata()));
+        assertEquals(Vector3f.from(0.02, 1.1, 0), sent.getMetadata()[0].getValue());
+        assertEquals(Vector3f.from(0.02, 1.1, 0), TextSurfaces.entityData(fixedPacket, TABLE, null,
+                id -> state.update(id, fixedPacket.getMetadata())).getMetadata()[0].getValue(), "the billboard is remembered");
+    }
+
+    @Test
+    void theLaidOutTextOfLayersIsNotLaidOutAgain() throws Exception {
+        // Two tiles that touch need two labels; the text between them must keep its spacers.
+        Component text = Component.text("\uE010\uE010\uE010");
+        var packet = new ClientboundSetEntityDataPacket(7, new EntityMetadata<?, ?>[]{
+                new ObjectEntityMetadata<>(23, MetadataTypes.COMPONENT, text)});
+        TextLayoutTable tiles = new TextLayoutTable(Map.of(TextLayoutTable.DEFAULT_FONT,
+                Map.of(0xE010, new TextLayoutTable.Entry(0xE010, 0xF010, 0, 8, 8))), 0xF800, 32);
+        var expected = AdventureTextLayout.displayLayers(tiles, text, null, 200);
+        assertEquals(2, expected.size());
+        var sent = TextSurfaces.entityData(packet, tiles, null, id -> CENTRED, (id, above) -> true);
+        assertEquals(expected.getFirst().component(), sent.getMetadata()[0].getValue());
     }
 
     @Test

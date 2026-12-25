@@ -44,8 +44,8 @@ connects. twilight-proxy runs the text layout (custom glyphs, moved characters,
 named fonts, spacing), the packs' translations and the loading protection in the proxy's Geyser, with
 each player's pack ([field report](FIELD_REPORT_2026-10-10.md)). It also shows item
 displays (furniture, ModelEngine, BetterModel and MythicMobs mobs and NPCs, also when plugins send them
-only as packets) and applies the rule that hides the name of ridden entities. Custom biome colours still
-need Geyser on the same server as Twilight. See the [proxy test](PROXY_2026-10-05.md).
+only as packets) and applies the rule that hides the name of ridden entities. Custom biome colours
+work there too. See the [proxy test](PROXY_2026-10-05.md).
 
 ## Pack hosting
 
@@ -72,6 +72,7 @@ Datapack discovery reads Minecraft 26.x villager and wandering trader trade inpu
 |---|---|---|
 | ItemsAdder contents/data/cache/generated packs/API | Implemented | The generated output pack (what Java players download) outranks authored roots and data/cache, which fill gaps. A leftover folder without the plugin, or a pack the settings do not send while another provider sends one, only fills gaps. First-load, load-data, and pack-compressed events are observed. Incorrect ZIP entry sizes in `output/generated.zip` are tolerated within the actual expanded-byte limits. |
 | CraftEngine resources/cache/generated packs/API | Implemented | `generated/resource_pack.zip` (which also merges CustomNameplates and BetterModel output) outranks the working folders when CraftEngine sends it. `loadedItems`, reload, and pack-generation events are supported; richer component mapping remains in progress. |
+| Magic | Implemented | The pack Magic sends players is downloaded from its web address and converted: wands and other items, spell icons, sounds (`sources.providers.magic`). |
 | CustomNameplates and BetterHUD packs | Implemented | Discovered as resource packs; their font images take part in the text layout. Layered boss bar backgrounds and shifted text match Java; ridden players hide their own Bedrock name and the name tag box is hidden (`ui.nametag-background: auto`). Hex colours use Bedrock's 28 text colours. When BetterHud sends its HUD to Bedrock, Twilight shows it at Java's positions after a rebuild with BetterHud's pack among the sources. Bedrock's eight boss bars are shared with other bars, so HUD layers that do not fit are omitted while other plugins' bars keep their places. |
 | CustomFishing and EcoItems | Tested live | Paper 26.3, Geyser 2.12.2 and Bedrock: CustomFishing 2.3.29 with its pack showed minigame title and subtitle bars at Java's positions; competition messages, items and market menu were checked. EcoItems 2026.50 free with eco 2026.50 showed item names and has no custom textures to convert. Emoji absent from Bedrock's font show as missing-character boxes. |
 | Nexo/Oraxen packs/API | Implemented | Standard item assets implemented; Nexo's vanilla asset cache is ignored and its delivery settings are read. Oraxen array registries and item-load/pack events are supported, while version-specific API failures fall back to files and are logged. Nexo was verified from files; no test server runs the plugin. Oraxen 1.220 is verified live on Leaf 26.3 and 1.21.4: items, display-entity furniture, custom blocks and worn equipment. |
@@ -103,7 +104,8 @@ Implemented:
 - Modern Java item model roots and Geyser-compatible condition, range, and select predicates.
 - Static composites retain separate child geometry and authored display poses
   in item displays, attachables and static inventory previews; generated sprite
-  children are retained alongside cuboids. Dynamic composites remain unsupported.
+  children are retained alongside cuboids. Composites whose layers depend on the item's
+  state are exported as variants with `generation.dynamic-composite-items`.
 - Legacy numeric custom model data.
 - Layered 2D PNG composition and deterministic item atlas entries.
 - Java cuboids, default and explicit per-face UVs, face UV rotations, element rotations, texture atlases, Bedrock geometry and attachables.
@@ -138,7 +140,7 @@ Layered Java `sounds.json` files are merged with `replace` semantics and convert
 
 Desktop chest screens use a generated Java container layout by default (`ui.java-container-layout`). Titles are unwrapped and unclipped, title and inventory labels use Java's positions and drawing order, and chest, player-inventory and hotbar rows keep Java's spacing for 1 to 6 chest rows. Partial UI definitions are merged into Bedrock's vanilla UI. The pocket UI profile (phones, tablets) uses the same layout (`ui.pocket-container-layout: java`); Bedrock's own pocket screens put the title in a header bar and menu art behind the slots. Measured with the pocket profile on Windows: two real Survival menus land exactly on Java's position, and chat, action bar, boss bars, sidebar, titles and nameplates match as on desktop. Other containers keep the vanilla Bedrock layout. See the [container layout review](CONTAINER_LAYOUT_2026-10-03.md).
 
-Text is laid out for Bedrock players with Java font metrics by default (`ui.java-text-layout`). Font definitions from all packs are combined like Java; space providers, negative-height bitmaps, off-screen spacing bitmaps and empty TrueType glyphs become exact advances through invisible spacer glyphs; glyph bearings are corrected; characters that Java remaps in `minecraft:default` or named fonts receive private-use aliases instead of replacing Bedrock's glyphs. Chest titles use the Java container origin (see the [text layout review](TEXT_LAYOUT_2026-10-03.md)). With `ui.java-text-surfaces` (default), chat, the action bar, titles, boss bars, scoreboards, entity names, text displays and other container titles are laid out too: left-aligned lines keep Java's relative positions, centred lines are padded to Java's integer centring. Measured offsets were zero on every tested surface; see the [text surface review](TEXT_SURFACES_2026-10-04.md). With opt-in `ui.java-item-text` or proxy `bedrock.item-text`, custom-font characters in item names and lore show as pack images; Twilight changes only text sent by Geyser and never server items. On Geyser 2.12.x, vertical and horizontal text display billboards face the camera fully, and left or right multiline alignment uses Java widths where known. Container titles without a colour use pre-darkened glyph copies, because Java draws them at `0x404040` and Bedrock never tints resource-pack glyphs (`ui.java-glyph-tint`). Resource-pack translations are merged like Java and used for Java text and Bedrock's inventory label (`ui.java-translations`). Text and images moved back over earlier ones are drawn with one label per layer (up to four) in chest titles, the action bar and boss bars (`ui.java-text-layers`); see [stacked images, nameplates and exact biomes](LAYERS_BIOMES_2026-10-04.md). A glyph directly after text differs by a unit. See the [UI campaign](UI_CAMPAIGN_2026-10-04.md): 104 real menus, every window and 97 title bands exact. Boss bars whose sprites a pack redraws (`boss_bar/<colour>_background`, `_progress`, `notched_*`) are drawn with those sprites in Java's order; long boss bar names that are not layered are shown whole, and CustomNameplates' default boss bar fits Bedrock's 256-character name limit (see [custom boss bars, CustomNameplates' boss bar and an animated model](BOSSBARS_MODELS_2026-10-05.md)). Several boss bars stack about one unit further apart per bar on Bedrock.
+Text is laid out for Bedrock players with Java font metrics by default (`ui.java-text-layout`). Font definitions from all packs are combined like Java; space providers, negative-height bitmaps, off-screen spacing bitmaps and empty TrueType glyphs become exact advances through invisible spacer glyphs; glyph bearings are corrected; characters that Java remaps in `minecraft:default` or named fonts receive private-use aliases instead of replacing Bedrock's glyphs. Chest titles use the Java container origin (see the [text layout review](TEXT_LAYOUT_2026-10-03.md)). With `ui.java-text-surfaces` (default), chat, the action bar, titles, boss bars, scoreboards, entity names, text displays and other container titles are laid out too: left-aligned lines keep Java's relative positions, centred lines are padded to Java's integer centring. Measured offsets were zero on every tested surface; see the [text surface review](TEXT_SURFACES_2026-10-04.md). With opt-in `ui.java-item-text` or proxy `bedrock.item-text`, custom-font characters in item names and lore show as pack images; Twilight changes only text sent by Geyser and never server items. On Geyser 2.12.x, vertical and horizontal text display billboards face the camera fully, and left or right multiline alignment uses Java widths where known. Container titles without a colour use pre-darkened glyph copies, because Java draws them at `0x404040` and Bedrock never tints resource-pack glyphs (`ui.java-glyph-tint`). In other places an image that Java colours with its text colour keeps the texture's own colour, for example Magic's spell bar in the colour of the wand. Resource-pack translations are merged like Java and used for Java text and Bedrock's inventory label (`ui.java-translations`). Text and images moved back over earlier ones are drawn with one label per layer (up to four) in chest titles, the action bar and boss bars (`ui.java-text-layers`); see [stacked images, nameplates and exact biomes](LAYERS_BIOMES_2026-10-04.md). A glyph directly after text differs by a unit. See the [UI campaign](UI_CAMPAIGN_2026-10-04.md): 104 real menus, every window and 97 title bands exact. Boss bars whose sprites a pack redraws (`boss_bar/<colour>_background`, `_progress`, `notched_*`) are drawn with those sprites in Java's order; long boss bar names that are not layered are shown whole, and CustomNameplates' default boss bar fits Bedrock's 256-character name limit (see [custom boss bars, CustomNameplates' boss bar and an animated model](BOSSBARS_MODELS_2026-10-05.md)). Several boss bars stack about one unit further apart per bar on Bedrock. Bedrock draws a whole line in its smaller Unicode font when the line contains one character its main font lacks, such as `✦`, `❤`, `★` or Chinese, Japanese and Korean letters; the letters beside it are then smaller than on Java.
 
 With `ui.sidebar-width: java` and a rebuilt Twilight pack, long sidebar lines and wide titles show in full wherever the pack is used, while the default `bedrock` keeps the pack unchanged; wide image and negative-space background panels may misplace text, and sidebar background colour and the tab list scoreboard are unchanged.
 
@@ -164,10 +166,10 @@ Discovery counters also cover sounds, blockstates, `.bbmodel` files, and datapac
 
 - shader menus and dynamic HUD state;
 - furniture, mobs, bones, animations, hitboxes, and equipment;
-- custom blocks beyond those vanilla states (multipart, chorus, doors, trapdoors, stairs, slabs, anvils and pressure plates);
+- custom blocks beyond those vanilla states and `generation.multipart-blocks` (doors, trapdoors, stairs, slabs, anvils and pressure plates);
 - live Bedrock playback acceptance for provider-triggered custom sound events;
 - more than 25 distinct custom biome looks at once (the rest share the closest look);
-- custom skulls and waypoint icons.
+- waypoint icons.
 
 ## Vanilla preservation
 
@@ -241,7 +243,7 @@ adlandırılmış fontlar, boşluklar), paketlerin çevirilerini ve yükleme kor
 oyuncunun paketiyle çalıştırır ([saha raporu](FIELD_REPORT_2026-10-10.md)). Eşya
 görüntülerini de gösterir (mobilyalar, ModelEngine, BetterModel ve MythicMobs mobları ve NPC'leri; eklentiler
 onları yalnızca paket olarak gönderse de) ve binilen varlıkların adını gizleyen kuralı uygular. Özel biyom
-renkleri hâlâ Geyser'ın Twilight ile aynı sunucuda olmasını gerektirir. [Proxy testine](PROXY_2026-10-05.md) bakın.
+renkleri de orada çalışır. [Proxy testine](PROXY_2026-10-05.md) bakın.
 
 #### Paket sunucusu
 
@@ -268,6 +270,7 @@ Veri paketi keşfi Minecraft 26.x köylü ve gezgin tüccar ticaretlerinin girdi
 |---|---|---|
 | ItemsAdder contents/data/cache/üretilmiş paketler/API | Uygulandı | Üretilen çıktı paketi (Java oyuncularının indirdiği) yazarın kök dizinlerinin ve data/cache'in önüne geçer; onlar boşlukları doldurur. Eklentisi olmayan kalıntı bir klasör veya başka bir sağlayıcı paket gönderirken ayarların göndermediği bir paket yalnızca boşlukları doldurur. İlk yükleme, veri yükleme ve paket sıkıştırma olayları izlenir. `output/generated.zip` dosyasındaki yanlış ZIP girdi boyutları, açılan gerçek bayt sayısı sınırlar içinde kaldığında derlemeyi durdurmaz. |
 | CraftEngine resources/cache/üretilmiş paketler/API | Uygulandı | CraftEngine gönderdiğinde `generated/resource_pack.zip` (CustomNameplates ve BetterModel çıktısını da birleştirir) çalışma klasörlerinin önüne geçer. `loadedItems`, yeniden yükleme ve paket üretim olayları desteklenir; daha zengin bileşen eşlemesi sürüyor. |
+| Magic | Uygulandı | Magic'in oyunculara gönderdiği paket web adresinden indirilir ve dönüştürülür: asalar ve diğer eşyalar, büyü simgeleri, sesler (`sources.providers.magic`). |
 | CustomNameplates ve BetterHUD paketleri | Uygulandı | Kaynak paketi olarak keşfedilir; font görselleri yazı yerleşimine katılır. Katmanlı boss çubuğu arka planları ve kaydırılmış yazı Java ile eşleşir; binilen oyuncular kendi Bedrock adlarını gizler ve ad etiketi kutusu gizlenir (`ui.nametag-background: auto`). Hex renkler Bedrock'un 28 yazı rengini kullanır. BetterHud HUD'unu Bedrock'a gönderdiğinde Twilight, kaynaklar arasında BetterHud paketiyle yeniden derlemeden sonra onu Java'daki konumlarında gösterir. Bedrock'un sekiz boss çubuğu diğer çubuklarla paylaşılır; bu yüzden diğer eklentilerin çubukları yerlerini korurken sığmayan HUD katmanları çıkarılır. |
 | CustomFishing ve EcoItems | Canlı test edildi | Paper 26.3, Geyser 2.12.2 ve Bedrock'ta kaynak paketiyle CustomFishing 2.3.29 mini oyun başlık ve alt başlık çubuklarını Java'daki konumlarında gösterdi; yarışma mesajları, eşyalar ve pazar menüsü kontrol edildi. EcoItems 2026.50 ücretsiz sürümü eco 2026.50 ile eşya adlarını gösterdi ve dönüştürülecek özel dokusu yoktur. Bedrock fontunda bulunmayan emojiler eksik karakter kutusu olarak görünür. |
 | Nexo/Oraxen paketleri/API | Uygulandı | Standart eşya varlıkları uygulandı; Nexo'nun vanilla varlık önbelleği yok sayılır ve teslim ayarları okunur. Oraxen dizi kayıtları ve eşya yükleme/paket olayları desteklenir; sürüme özgü API hataları dosyalara geri düşer ve günlüğe yazılır. Nexo dosyalardan doğrulandı; hiçbir test sunucusu eklentiyi çalıştırmıyor. Oraxen 1.220, Leaf 26.3 ve 1.21.4 üzerinde canlı doğrulandı: eşyalar, görüntü varlığı mobilyalar, özel bloklar ve giyilen ekipman. |
@@ -300,7 +303,8 @@ Uygulananlar:
 - Modern Java eşya modeli kökleri ve Geyser uyumlu koşul, aralık ve seçim belirteçleri.
 - Durağan bileşikler eşya görüntülerinde, eklentilerde (attachable) ve durağan envanter önizlemelerinde ayrı
   alt geometriyi ve yazarın verdiği görüntü pozlarını korur; üretilmiş sprite alt modelleri küboidlerle
-  birlikte korunur. Dinamik bileşikler desteklenmiyor.
+  birlikte korunur. Katmanları eşyanın durumuna bağlı bileşikler
+  `generation.dynamic-composite-items` ile varyant olarak üretilir.
 - Eski sayısal custom model data.
 - Katmanlı 2B PNG birleştirme ve belirlenimci eşya atlası girdileri.
 - Java küboidleri, varsayılan ve açık yüz başına UV'ler, yüz UV dönüşleri, öğe dönüşleri, doku atlasları,
@@ -389,7 +393,8 @@ satırlar Java'nın göreli konumlarını korur, ortalı satırlar Java'nın tam
 Ölçülen kaymalar test edilen her yüzeyde sıfırdı; [yazı yüzeyi incelemesine](TEXT_SURFACES_2026-10-04.md)
 bakın. İsteğe bağlı `ui.java-item-text` veya proxy'de `bedrock.item-text` açıldığında eşya adları ve açıklamalarındaki özel font karakterleri paket görselleri olarak görünür; Twilight yalnızca Geyser'in gönderdiği yazıyı değiştirir, sunucu eşyalarını hiç değiştirmez. Geyser 2.12.x üzerinde dikey ve yatay yazı görüntüsü billboard'ları tamamen kameraya döner; sola veya sağa çok satırlı hizalamada bilinen Java genişlikleri kullanılır. Renksiz konteyner başlıkları önceden koyulaştırılmış glif kopyaları
 kullanır, çünkü Java onları `0x404040` ile çizer ve Bedrock kaynak paketi gliflerini asla renklendirmez
-(`ui.java-glyph-tint`). Kaynak paketi çevirileri Java gibi birleştirilir ve Java yazısı ile Bedrock'un
+(`ui.java-glyph-tint`). Başka yerlerde Java'nın yazı rengiyle boyadığı bir görsel, dokusunun kendi rengini
+korur; örneğin Magic'in asanın rengindeki büyü çubuğu. Kaynak paketi çevirileri Java gibi birleştirilir ve Java yazısı ile Bedrock'un
 envanter etiketi için kullanılır (`ui.java-translations`). Öncekilerin üzerine geri alınan yazı ve görseller
 sandık başlıklarında, aksiyon çubuğunda ve boss çubuklarında katman başına bir etiketle (en fazla dört)
 çizilir (`ui.java-text-layers`); [üst üste görseller, ad etiketleri ve birebir biyomlar](LAYERS_BIOMES_2026-10-04.md)
@@ -399,7 +404,7 @@ bakın: 104 gerçek menü, her pencere ve 97 başlık bandı birebir. Sprite'lar
 katmanlı olmayan uzun boss çubuğu adları tamamen gösterilir ve CustomNameplates'in varsayılan boss çubuğu
 Bedrock'un 256 karakterlik ad sınırına sığar ([özel boss çubukları, CustomNameplates boss çubuğu ve animasyonlu
 bir model](BOSSBARS_MODELS_2026-10-05.md) belgesine bakın). Birden çok boss çubuğu Bedrock'ta çubuk başına yaklaşık
-bir birim daha aralıklı dizilir. İsteğe bağlı `ui.java-tab-names` veya proxy'de `bedrock.tab-names` açıldığında eklentilerin belirlediği Java sekme listesi adları Bedrock oyuncu listesinde görünür; üst ve alt bilgiler, ping ve sekme listesi adı olmadan yalnızca skor tablosu takım önekleri ve soneklerinden oluşan adlar kapsanmaz. Geyser-Spigot'lu Paper'da veya Geyser'in proxy'de çalıştığı twilight-proxy arkasında isteğe bağlı `ui.java-chat-sprites` Java 26.1+ sohbetindeki blok ve eşya sprite'larını ve oyuncu kafalarını sonraki pakette Java boyutunda satır içinde gösterir; tıklama ve üzerine gelme olayları gösterilmez, `fallback` kullanılmaz; Geyser twilight-proxy'deyken proxy yerleştirdiği sprite'ları oyuncunun arka uç sunucusuna bildirir. Java diyalogları sohbetin yazı yerleşimini, özel font simgeleri için paket görsellerini ve çözümlenmiş çeviri anahtarlarını kullanır; düz yazı, eski renkler ve Türkçe harfler değişmez, datapack'lerin kaydettiği ve sunucunun kimlikle gösterdiği diyaloglar ile özel sunucu bağlantısı etiketleri de yerleştirilir; Geyser düğme ipuçlarını göstermez ve yazılan metin, varsayılanlar, eylem kimlikleri, komutlar, URL'ler ve seçenek kimlikleri hiç değişmez.
+bir birim daha aralıklı dizilir. Bir satırda ana fontunda bulunmayan tek bir karakter varsa (`✦`, `❤`, `★` veya Çince, Japonca ve Korece harfler gibi) Bedrock satırın tamamını daha küçük Unicode fontuyla çizer; yanındaki harfler o zaman Java'dakinden küçüktür. İsteğe bağlı `ui.java-tab-names` veya proxy'de `bedrock.tab-names` açıldığında eklentilerin belirlediği Java sekme listesi adları Bedrock oyuncu listesinde görünür; üst ve alt bilgiler, ping ve sekme listesi adı olmadan yalnızca skor tablosu takım önekleri ve soneklerinden oluşan adlar kapsanmaz. Geyser-Spigot'lu Paper'da veya Geyser'in proxy'de çalıştığı twilight-proxy arkasında isteğe bağlı `ui.java-chat-sprites` Java 26.1+ sohbetindeki blok ve eşya sprite'larını ve oyuncu kafalarını sonraki pakette Java boyutunda satır içinde gösterir; tıklama ve üzerine gelme olayları gösterilmez, `fallback` kullanılmaz; Geyser twilight-proxy'deyken proxy yerleştirdiği sprite'ları oyuncunun arka uç sunucusuna bildirir. Java diyalogları sohbetin yazı yerleşimini, özel font simgeleri için paket görsellerini ve çözümlenmiş çeviri anahtarlarını kullanır; düz yazı, eski renkler ve Türkçe harfler değişmez, datapack'lerin kaydettiği ve sunucunun kimlikle gösterdiği diyaloglar ile özel sunucu bağlantısı etiketleri de yerleştirilir; Geyser düğme ipuçlarını göstermez ve yazılan metin, varsayılanlar, eylem kimlikleri, komutlar, URL'ler ve seçenek kimlikleri hiç değişmez.
 
 `ui.sidebar-width: java` ve yeniden derlenmiş Twilight paketiyle uzun yan tablo satırları ve geniş başlıklar paketin kullanıldığı her yerde tam görünür; varsayılan `bedrock` paketi değiştirmez, geniş görsel ve negatif boşluklarla yapılan arka plan panelleri yazıyı yanlış yerleştirebilir ve yan tablonun arka plan rengi ile sekme listesindeki skor tablosu değişmez.
 
@@ -440,10 +445,10 @@ kadar kapılı kalır:
 
 - shader menüleri ve dinamik HUD durumu;
 - mobilya, moblar, kemikler, animasyonlar, çarpışma kutuları ve ekipman;
-- nota bloğu, mantar bloğu ve tuzak teli dışındaki özel bloklar (multipart ve chorus durumları);
+- bu vanilla durumlar ve `generation.multipart-blocks` dışındaki özel bloklar (kapılar, tuzak kapıları, merdivenler, basamaklar, örsler ve basınç plakaları);
 - sağlayıcının tetiklediği özel ses olayları için canlı Bedrock oynatım kabulü;
 - aynı anda 25'ten fazla farklı özel biyom görünümü (geri kalanlar en yakın görünümü paylaşır);
-- özel kafatasları ve yol noktası simgeleri.
+- yol noktası simgeleri.
 
 #### Vanilla koruma
 

@@ -132,11 +132,19 @@ public final class GeyserDeploymentService {
         }
     }
 
+    /** The requested snapshot does not exist: a wrong request, not a failure of the deployment. */
+    public static final class UnavailableSnapshotException extends IOException {
+        UnavailableSnapshotException(String message) { super(message); }
+    }
+
     public DeploymentResult rollback(int index) throws IOException {
         lock.lock();
         try {
             List<Path> snapshots = snapshots();
-            if (index < 1 || index > snapshots.size()) throw new IOException("Rollback index must be between 1 and " + snapshots.size());
+            if (snapshots.isEmpty()) throw new UnavailableSnapshotException("There is no earlier deployment to roll back to");
+            if (index < 1 || index > snapshots.size()) {
+                throw new UnavailableSnapshotException("Rollback index must be between 1 and " + snapshots.size());
+            }
             Path geyser = resolveGeyserDirectory();
             captureStartupMappings(geyser);
             Path selected = snapshots.get(index - 1);

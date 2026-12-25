@@ -55,6 +55,8 @@ public final class LayeredTextLayout {
     private final List<Item> items = new ArrayList<>();
     private final List<StringBuilder> codes = new ArrayList<>();
     private double javaWidth;
+    private boolean plainImages;
+    private boolean near;
 
     private LayeredTextLayout(TextLayoutTable table, int linesPerUnit, boolean shadows, int maxLayers) {
         this.table = table;
@@ -92,10 +94,31 @@ public final class LayeredTextLayout {
     /** Lays out a line with the label limit provided by the pack. */
     public static Result layout(TextLayoutTable table, List<TextLayout.Segment> segments, TextLayout.Mode mode,
                                 int linesPerUnit, boolean shadows, int maxLayers) {
+        return layout(table, segments, mode, linesPerUnit, shadows, maxLayers, Relaxation.NONE);
+    }
+
+    /** What a line may give up when its exact layers do not fit the surface's labels or bytes. */
+    public enum Relaxation {
+        /** Exact, or with characters one unit right. */
+        NONE,
+        /** Characters may also sit one unit left. */
+        NEAR,
+        /** Images join the labels without a shadow, whatever Java draws; text keeps its shadow. */
+        PLAIN_IMAGES,
+        /** Shadowless and shadowed characters share labels: the surface's top label decides. */
+        SHARED_SHADOWS
+    }
+
+    /** Lays out a line like {@link #layout(TextLayoutTable, List, TextLayout.Mode, int, boolean, int)}, relaxed. */
+    public static Result layout(TextLayoutTable table, List<TextLayout.Segment> segments, TextLayout.Mode mode,
+                                int linesPerUnit, boolean shadows, int maxLayers, Relaxation relaxation) {
         if (mode == TextLayout.Mode.LEFT) return null;
         if (mode == TextLayout.Mode.CONTAINER && table.containerOrigin() == 0) return null;
         TextLayout.checkInput(segments);
-        LayeredTextLayout layout = new LayeredTextLayout(table, linesPerUnit, shadows, maxLayers);
+        LayeredTextLayout layout = new LayeredTextLayout(table, linesPerUnit,
+                shadows && relaxation != Relaxation.SHARED_SHADOWS, maxLayers);
+        layout.plainImages = relaxation == Relaxation.PLAIN_IMAGES;
+        layout.near = relaxation != Relaxation.NONE;
         if (!layout.measure(segments)) return null;
         if (mode == TextLayout.Mode.CONTAINER) {
             Placement placement = layout.place(table.containerOrigin(), -1, false);
@@ -115,6 +138,27 @@ public final class LayeredTextLayout {
             }
         }
         return null;
+    }
+
+    /** Whether Java draws a character left of where one Bedrock label's pen stands after the characters before it. */
+    public static boolean movesBack(TextLayoutTable table, List<TextLayout.Segment> segments) {
+        TextLayout.checkInput(segments);
+        LayeredTextLayout layout = new LayeredTextLayout(table, 1, false, MAX_LAYERS);
+        if (!layout.measure(segments)) return false;
+        double pen = Double.NEGATIVE_INFINITY;
+        for (Item item : layout.items) {
+            if (item.code) continue;
+            if (item.required < pen - 1e-6) return true;
+            pen = item.required + item.bedrockAdvance;
+        }
+        return false;
+    }
+
+    /** Java's width of the line, or NaN when a character's width is unknown or the text has several lines. */
+    public static double width(TextLayoutTable table, List<TextLayout.Segment> segments) {
+        TextLayout.checkInput(segments);
+        LayeredTextLayout layout = new LayeredTextLayout(table, 1, false, MAX_LAYERS);
+        return layout.measure(segments) ? layout.javaWidth : Double.NaN;
     }
 
     private boolean measure(List<TextLayout.Segment> segments) {
@@ -163,7 +207,7 @@ public final class LayeredTextLayout {
                     String text = Character.toString(bedrock);
                     double ink = pen + entry.left();
                     items.add(new Item(index, text, pen, ink, ink + entry.width(), ink - 1, entry.width() + 1,
-                            wide, false, utf8(text), false, 0, shadows && segment.shadowless()));
+                            wide, false, utf8(text), false, 0, shadows && (plainImages || segment.shadowless())));
                     pen += entry.advance();
                 }
             }
@@ -283,6 +327,13 @@ public final class LayeredTextLayout {
         }
     }
 
+    /** Units a character may move on this layer when it cannot sit exactly: 1 right, -1 left (near only) or 0. */
+    private int shift(Layer layer, double target, double inkStart, boolean tolerant) {
+        if (!tolerant || layer.right > inkStart) return 0;
+        if (layer.pen == target + 1) return 1;
+        return near && layer.pen == target - 1 && layer.widenCode < 0 && layer.right <= inkStart - 1 ? -1 : 0;
+    }
+
     /**
      * @param origin Bedrock label position of Java x = 0
      * @param width  common Bedrock width of every layer (centred surfaces), or -1
@@ -303,12 +354,12 @@ public final class LayeredTextLayout {
             Layer chosen = null;
             for (int index = 0; index < placement.layers.size() && chosen == null; index++) {
                 Layer layer = placement.layers.get(index);
-                boolean shifted = tolerant && layer.pen == target + 1 && layer.right <= inkStart;
+                int move = shift(layer, target, inkStart, tolerant);
                 if (layer.shift != item.shift || layer.shadowless != item.shadowless
-                        || !layer.reachable(target) && !shifted) continue;
+                        || move == 0 && !layer.reachable(target)) continue;
                 boolean covered = false;
                 for (int above = index + 1; above < placement.layers.size(); above++) {
-                    covered |= placement.layers.get(above).right > inkStart + (shifted ? 1 : 0) + 1e-9;
+                    covered |= placement.layers.get(above).right > inkStart + move + 1e-9;
                 }
                 if (!covered) chosen = layer;
             }
@@ -323,10 +374,10 @@ public final class LayeredTextLayout {
                 if (!chosen.reachable(target)) return null;
                 placement.layers.add(chosen);
             }
-            boolean shifted = tolerant && chosen.pen == target + 1 && chosen.right <= inkStart;
-            if (shifted) chosen.shifted = true;
-            chosen.place(new Item(item.segment, item.text, item.javaX, inkStart + (shifted ? 1 : 0),
-                    item.inkEnd + origin + (shifted ? 1 : 0), target + (shifted ? 1 : 0),
+            int move = shift(chosen, target, inkStart, tolerant);
+            if (move != 0) chosen.shifted = true;
+            chosen.place(new Item(item.segment, item.text, item.javaX, inkStart + move,
+                    item.inkEnd + origin + move, target + move,
                     item.bedrockAdvance, item.wide, false, item.bytes, item.bold, item.shift, item.shadowless));
         }
         for (Layer layer : placement.layers) {
@@ -336,6 +387,8 @@ public final class LayeredTextLayout {
                 double end = width - 4 * spaces;
                 if (tolerant && layer.shifted && layer.pen == end + 1) {
                     // A shifted glyph can consume the final unit beyond the common width.
+                } else if (tolerant && near && layer.pen == end - 1 && !layer.reachable(end)) {
+                    // One unit short: the label sits half a unit right of the others.
                 } else {
                     if (!layer.reachable(end)) return null;
                     layer.moveTo(end, -1, false);

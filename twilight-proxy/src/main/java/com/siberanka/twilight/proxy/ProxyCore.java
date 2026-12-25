@@ -1128,6 +1128,13 @@ public final class ProxyCore implements TwilightProxyApi {
         return transfers.capabilities(server, capabilities());
     }
 
+    /** {@link #capabilitiesStatement} for a server a player has just begun to play on; also repeats what is known about entity models. */
+    public List<byte[]> playing(String server) {
+        ProxyModels shown = models;
+        if (shown != null) shown.playing(server);
+        return capabilitiesStatement(server);
+    }
+
     private boolean statementReady() {
         ProxyRuntime running = runtime;
         return statementReady(enabled, realGeyser, runtimeSettled)

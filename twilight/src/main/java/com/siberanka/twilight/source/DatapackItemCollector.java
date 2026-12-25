@@ -483,6 +483,8 @@ public final class DatapackItemCollector {
     }
 
     private void add(String base, String model, JsonObject equipment, String path, boolean fromLoot) {
+        // Java reads an id without a namespace as minecraft:id.
+        model = qualify(model);
         if (base == null || model == null || !base.startsWith("minecraft:") || base.equals("minecraft:air")) return;
         String[] parts = model.split(":", 2);
         if (resources.find("assets/" + parts[0] + "/items/" + parts[1] + ".json").isEmpty()) return;

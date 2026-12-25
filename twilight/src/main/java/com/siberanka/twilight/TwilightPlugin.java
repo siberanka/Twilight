@@ -70,6 +70,7 @@ public final class TwilightPlugin extends JavaPlugin {
     private final AtomicBoolean automaticBuildPending = new AtomicBoolean();
     private ExecutorService worker;
     private ServerScheduler scheduler;
+    private volatile boolean magicPackSent;
     private Path serverRoot;
     private TwilightConfig config;
     private GeyserDeploymentService deployment;
@@ -105,6 +106,8 @@ public final class TwilightPlugin extends JavaPlugin {
     private volatile com.siberanka.twilight.integration.proxy.ProxyFeatures proxyFeatures;
     private com.siberanka.twilight.integration.text.GeyserLanguageBridge languageBridge;
     private com.siberanka.twilight.integration.pack.GeyserPackHosting packHosting;
+    /** Why there is no {@link #packHosting}, for {@code /twilight diagnose}. */
+    private volatile String packHostOff = "off (pack-host.enabled: false) or Geyser absent";
     private com.siberanka.twilight.geyser.LoadingGuard loadingGuard;
     private com.siberanka.twilight.network.BedrockNetwork bedrockNetwork;
     private volatile com.siberanka.twilight.network.NetworkSettings networkSettings =
@@ -339,6 +342,44 @@ public final class TwilightPlugin extends JavaPlugin {
         };
     }
 
+    /** Magic draws its wand GUI only for players who confirmed its pack; for Bedrock players it is part of Twilight's pack. */
+    private void confirmMagicPack(org.bukkit.entity.Player player) {
+        var magic = getServer().getPluginManager().getPlugin("Magic");
+        if (!magicPackSent || magic == null || !magic.isEnabled() || !player.isOnline() || !bedrockPlayer(player)) return;
+        try {
+            com.siberanka.twilight.integration.pack.MagicPack.confirm(magic, player);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unsupported) {
+            magicPackSent = false;
+            getLogger().warning("This Magic version does not accept Bedrock players' resource pack state (" + rootMessage(unsupported)
+                    + "). Set assume_resource_pack_downloaded: true in Magic's config.yml to show its wand GUI on Bedrock.");
+        }
+    }
+
+    /** With Geyser on a proxy, Floodgate's player ids have no upper half. */
+    private boolean bedrockPlayer(org.bukkit.entity.Player player) {
+        return localGeyserEnabled() ? org.geysermc.geyser.api.GeyserApi.api().connectionByUuid(player.getUniqueId()) != null
+                : player.getUniqueId().getMostSignificantBits() == 0L;
+    }
+
+    /** The pack Magic sends Java players; read on the server thread, downloaded by the build. */
+    private com.siberanka.twilight.integration.pack.MagicPack.Address magicPackAddress(OperationLog operationLog) {
+        var none = com.siberanka.twilight.integration.pack.MagicPack.Address.NONE;
+        String mode = config.sourceMode(com.siberanka.twilight.integration.pack.MagicPack.PROVIDER);
+        if (!config.autoDiscoverSources() || mode.equals("off") || mode.equals("contents")) return none;
+        var magic = getServer().getPluginManager().getPlugin("Magic");
+        if (magic == null || !magic.isEnabled()) return none;
+        try {
+            var address = com.siberanka.twilight.integration.pack.MagicPack.address(magic, getServer().getResourcePack());
+            magicPackSent = address.sends();
+            operationLog.info("magic-pack", address);
+            return address;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unsupported) {
+            operationLog.warn("magic-pack", "This Magic version does not tell its resource pack address: " + rootMessage(unsupported)
+                    + ". Add the pack's file to sources.additional.");
+            return none;
+        }
+    }
+
     private boolean entityProviderEnabled(String provider) {
         return !config.sourceMode(provider).equals("off");
     }
@@ -424,7 +465,7 @@ public final class TwilightPlugin extends JavaPlugin {
         layers.add(layer("loading protection", loadingGuard != null, "keeps clients alive while packs load", geyser ? "off or unavailable" : none));
         layers.add(layer("custom blocks", customBlocks != null, "note block / tripwire / mushroom blocks", geyser ? "off (geyser.custom-blocks) or unavailable" : none));
         layers.add(layer("Bedrock network layer", bedrockNetwork != null, "held-back updates, per-connection limits", geyser ? "off (bedrock-network.enabled) or unavailable" : none));
-        layers.add(layer("pack hosting", packHosting != null, "Twilight's own pack download host", "off (pack-host.enabled: false) or Geyser absent"));
+        layers.add(layer("pack hosting", packHosting != null, "Twilight's own pack download host", packHostOff));
         layers.add(layer("twilight-proxy pack sharing", proxyChannel != null, "pack shared with the proxy's Geyser",
                 getConfig().getBoolean("proxy.share-pack", true) ? "no proxy secret, Velocity forwarding secret or BungeeGuard token found" : "proxy.share-pack is false"));
         return layers;
@@ -802,6 +843,7 @@ public final class TwilightPlugin extends JavaPlugin {
     /** Content plugins that regenerate their pack at every start (asynchronously, after enabling). */
     private static final java.util.List<String> PACK_AT_START = java.util.List.of("Oraxen", "Nexo");
     private static final long PACK_AT_START_TICKS = 3600L;
+    private static final long PACK_ON_RELOAD_TICKS = 1200L;
     private final java.util.Set<String> packPending = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
@@ -1007,14 +1049,7 @@ public final class TwilightPlugin extends JavaPlugin {
             return;
         }
         String operation = buildRequested ? "convert" : "scan";
-        OperationLog operationLog;
-        try {
-            operationLog = OperationLog.create(getDataFolder().toPath(), operation);
-        } catch (Exception failure) {
-            operationRunning.set(false);
-            send(sender, "Could not create operation log: " + rootMessage(failure));
-            return;
-        }
+        OperationLog operationLog = OperationLog.deferred(getDataFolder().toPath(), operation);
         Set<Path> runtimeWorlds = Bukkit.getWorlds().stream().map(World::getWorldFolder).map(java.io.File::toPath)
                 .collect(Collectors.toUnmodifiableSet());
         BukkitItemCollector.CollectionResult runtimeCollection = collectRuntimeItems();
@@ -1026,6 +1061,7 @@ public final class TwilightPlugin extends JavaPlugin {
             // build, and /twilight convert still reports the failure in full.
             for (String issue : runtimeCollection.issues()) operationLog.warn("provider-api", issue);
             operationLog.info("operation-complete", "deferred until the provider reports its items");
+            worker.execute(() -> closeLog(operationLog));
             operationRunning.set(false);
             getLogger().info("Automatic build waits until a content plugin lists its items (" + runtimeCollection.issues().getFirst()
                     + "); its next load or reload starts the build, and /twilight convert shows the details.");
@@ -1046,6 +1082,13 @@ public final class TwilightPlugin extends JavaPlugin {
         java.util.Map<String, String> chatHeadsKnown = chatSprites == null || playerSkins == null ? java.util.Map.of()
                 : playerSkins.heads().entrySet().stream().filter(entry -> usedChatHeads.contains(entry.getKey()))
                         .collect(java.util.stream.Collectors.toUnmodifiableMap(java.util.Map.Entry::getKey, java.util.Map.Entry::getValue));
+        // Java picks the default skin of a name without a profile by the name as it is written.
+        java.util.Map<String, String> chatHeadNames = new java.util.TreeMap<>();
+        for (String head : usedChatHeads) {
+            if (!head.startsWith("n/")) continue;
+            var cached = getServer().getOfflinePlayerIfCached(head.substring(2));
+            if (cached != null && cached.getName() != null) chatHeadNames.put(head, cached.getName());
+        }
         var heads = playerHeads;
         java.util.Set<String> headSkins = heads == null || !playerHeadsEnabled() ? java.util.Set.of() : heads.skins();
         java.util.Set<String> headNames = heads == null || !playerHeadsEnabled() ? java.util.Set.of() : heads.names();
@@ -1079,6 +1122,7 @@ public final class TwilightPlugin extends JavaPlugin {
         boolean elytraOverride = getConfig().getBoolean("geyser.elytra-override", false);
         boolean elytraPerPlayer = getConfig().getBoolean("geyser.elytra-per-player", false);
         boolean hasLocalGeyser = localGeyser();
+        var magicPack = magicPackAddress(operationLog);
         operationLog.info("runtime-items", liveItems.size());
         for (String issue : runtimeCollection.issues()) operationLog.warn("provider-api", issue);
         for (String notice : runtimeCollection.notices()) {
@@ -1095,6 +1139,7 @@ public final class TwilightPlugin extends JavaPlugin {
         send(sender, (buildRequested ? "Build" : "Scan") + " started off the server thread.");
         CompletableFuture.supplyAsync(() -> {
             try {
+                openLog(operationLog);
                 // Strict publication keeps the last good pack; with none deployed yet, a first pack that leaves
                 // out the reported content serves Bedrock players better than no pack at all.
                 boolean firstPack = buildRequested && config.strict() && config.deployAfterBuild()
@@ -1108,6 +1153,12 @@ public final class TwilightPlugin extends JavaPlugin {
                 operationLog.info("world-discovery", worlds);
                 List<ContentSource> sources = new SourceDiscovery(serverRoot, config,
                         features.contains(ExperimentalFeature.PROVIDER_WEARABLES)).discover(worlds);
+                sources = com.siberanka.twilight.integration.pack.MagicPack.with(sources,
+                        new com.siberanka.twilight.integration.pack.MagicPack(getDataFolder().toPath().resolve("cache/sent-packs"),
+                                config.maximumSourceBytes()).refresh(magicPack, text -> {
+                            operationLog.warn("magic-pack", text);
+                            getLogger().warning(text);
+                        }));
                 operationLog.info("source-discovery", sources);
                 WorldInputs world = buildRequested ? worldInputs(operationLog) : WorldInputs.NONE;
                 // Build options that change the pack without changing its sources.
@@ -1117,7 +1168,8 @@ public final class TwilightPlugin extends JavaPlugin {
                                 : Integer.toHexString(new java.util.TreeSet<>(shownItems).hashCode()))
                         + "|own=" + Integer.toHexString(new java.util.TreeSet<>(shownOwn).hashCode())
                         + "|sprites=" + Integer.toHexString(new java.util.TreeSet<>(chatSpriteKeys).hashCode())
-                        + (chatSprites == null ? "" : "|chat-heads=" + Integer.toHexString(new java.util.TreeMap<>(chatHeadsKnown).hashCode()))
+                        + (chatSprites == null ? "" : "|chat-heads=" + Integer.toHexString(new java.util.TreeMap<>(chatHeadsKnown).hashCode())
+                                + "|chat-head-names=" + Integer.toHexString(chatHeadNames.hashCode()))
                         + "|heads=" + Integer.toHexString(java.util.Objects.hash(headSkins, headNames)) + "|pocket=" + pocketContainerLayout()
                         + "|scoreboard=" + scoreboardNumbers()
                         + "|sidebar=" + sidebarWidth()
@@ -1162,7 +1214,7 @@ public final class TwilightPlugin extends JavaPlugin {
                                 .withCraftEngineYield(conflictAssessment.craftEngine())
                                 .withServerBiomes(world.biomes(), world.current())
                                 .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withChatSprites(chatSpriteKeys)
-                                .withChatHeads(chatHeadsKnown, getDataFolder().toPath().resolve("cache/skins"),
+                                .withChatHeads(chatHeadsKnown, chatHeadNames, getDataFolder().toPath().resolve("cache/skins"),
                                         getDataFolder().toPath().resolve("cache/chat-head-profiles.txt"), getConfig().getBoolean("generation.download-vanilla-assets", true))
                                 .withDisplayedOwnModels(shownOwn)
                                 .withPlayerHeads(headSkins, headNames, getDataFolder().toPath().resolve("cache/skins"), playerHeadsEnabled())
@@ -1193,7 +1245,7 @@ public final class TwilightPlugin extends JavaPlugin {
                                 .withCraftEngineYield(conflictAssessment.craftEngine())
                                 .withServerBiomes(world.biomes(), world.current())
                                 .withNameplatePlugin(world.nameplates()).withItemDisplays(displays).withDisplayedItems(shownItems).withChatSprites(chatSpriteKeys)
-                                .withChatHeads(chatHeadsKnown, getDataFolder().toPath().resolve("cache/skins"),
+                                .withChatHeads(chatHeadsKnown, chatHeadNames, getDataFolder().toPath().resolve("cache/skins"),
                                         getDataFolder().toPath().resolve("cache/chat-head-profiles.txt"), getConfig().getBoolean("generation.download-vanilla-assets", true))
                                 .withDisplayedOwnModels(shownOwn)
                                 .withPlayerHeads(headSkins, headNames, getDataFolder().toPath().resolve("cache/skins"), playerHeadsEnabled())
@@ -1290,7 +1342,7 @@ public final class TwilightPlugin extends JavaPlugin {
                     if (outcome.deployment() != null) Bukkit.getPluginManager().callEvent(new TwilightDeployCompleteEvent(outcome.deployment()));
                 });
             }
-            try { operationLog.close(); } catch (Exception closeFailure) { getLogger().log(Level.WARNING, "Could not close operation log", closeFailure); }
+            closeLog(operationLog);
         });
     }
 
@@ -1304,6 +1356,7 @@ public final class TwilightPlugin extends JavaPlugin {
         try {
             settings = com.siberanka.twilight.host.HostSettings.parse(key -> getConfig().get("pack-host." + key));
         } catch (IllegalArgumentException invalid) {
+            packHostOff = "invalid settings: " + invalid.getMessage();
             getLogger().severe("pack-host is disabled: " + invalid.getMessage());
             return;
         }
@@ -1315,6 +1368,7 @@ public final class TwilightPlugin extends JavaPlugin {
             packHosting = com.siberanka.twilight.integration.pack.GeyserPackHosting.start(this, settings,
                     getDataFolder().toPath().resolve("pack-host"), getLogger());
         } catch (java.io.IOException | RuntimeException | LinkageError failure) {
+            packHostOff = "could not start: " + failure.getMessage();
             getLogger().log(Level.SEVERE, "pack-host could not start; Geyser sends the packs itself: " + failure.getMessage());
         }
     }
@@ -1464,8 +1518,12 @@ public final class TwilightPlugin extends JavaPlugin {
         }
     }
 
-    /** CustomNameplates draws name tags from text displays with their own (transparent) backgrounds. */
+    /**
+     * CustomNameplates draws name tags from text displays with their own (transparent) backgrounds. Only a Geyser that
+     * shows text displays as name tags needs Bedrock's box hidden for them: text shapes have Java's background.
+     */
     private boolean nameplatePlugin() {
+        if (!com.siberanka.twilight.integration.text.GeyserTextDisplays.nameTags()) return false;
         org.bukkit.plugin.Plugin plugin = getServer().getPluginManager().getPlugin("CustomNameplates");
         if (plugin == null) return false;
         java.io.File file = new java.io.File(plugin.getDataFolder(), "config.yml");
@@ -1529,28 +1587,42 @@ public final class TwilightPlugin extends JavaPlugin {
         });
     }
 
+    /** Creates the operation's log file; called on the worker, because a busy disk can take seconds. */
+    private static void openLog(OperationLog operationLog) throws java.io.IOException {
+        try { operationLog.open(); }
+        catch (java.io.IOException failure) {
+            throw new java.io.IOException("Could not create operation log: " + rootMessage(failure));
+        }
+    }
+
+    private void closeLog(OperationLog operationLog) {
+        try { operationLog.close(); }
+        catch (Exception failure) { getLogger().log(Level.WARNING, "Could not close operation log", failure); }
+    }
+
     private void runExclusive(CommandSender sender, String label, Operation operation) {
         if (!operationRunning.compareAndSet(false, true)) {
             send(sender, "Another Twilight operation is already running.");
             return;
         }
-        OperationLog operationLog;
-        try { operationLog = OperationLog.create(getDataFolder().toPath(), label); }
-        catch (Exception failure) {
-            operationRunning.set(false);
-            send(sender, "Could not create operation log: " + rootMessage(failure));
-            return;
-        }
+        OperationLog operationLog = OperationLog.deferred(getDataFolder().toPath(), label);
         send(sender, label + " started.");
         CompletableFuture.supplyAsync(() -> {
-            try { return operation.run(operationLog); }
+            try {
+                openLog(operationLog);
+                return operation.run(operationLog);
+            }
             catch (Exception exception) { throw new java.util.concurrent.CompletionException(exception); }
         }, worker).whenComplete((result, failure) -> {
             operationRunning.set(false);
             if (failure != null) {
                 Throwable root = rootCause(failure);
                 operationLog.failure("operation-failed", root);
-                getLogger().log(Level.SEVERE, label + " failed", failure);
+                if (root instanceof com.siberanka.twilight.deploy.GeyserDeploymentService.UnavailableSnapshotException) {
+                    getLogger().warning(label + " failed: " + rootMessage(failure));
+                } else {
+                    getLogger().log(Level.SEVERE, label + " failed", failure);
+                }
                 send(sender, label + " failed: " + rootMessage(failure) + ". Log: " + operationLog.path());
                 scheduler.execute(() -> Bukkit.getPluginManager().callEvent(
                         new TwilightOperationFailedEvent(label, operationLog.path(), root)));
@@ -1561,7 +1633,7 @@ public final class TwilightPlugin extends JavaPlugin {
                     scheduler.execute(() -> Bukkit.getPluginManager().callEvent(new TwilightDeployCompleteEvent(result)));
                 }
             }
-            try { operationLog.close(); } catch (Exception closeFailure) { getLogger().log(Level.WARNING, "Could not close operation log", closeFailure); }
+            closeLog(operationLog);
         });
     }
 
@@ -2191,6 +2263,9 @@ public final class TwilightPlugin extends JavaPlugin {
         @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
         public void onPlayerJoin(org.bukkit.event.player.PlayerJoinEvent event) {
             org.bukkit.entity.Player joined = event.getPlayer();
+            // After Magic has sent its pack and Geyser has answered; a second time for a slow login.
+            scheduler.delayed(() -> confirmMagicPack(joined), 60L);
+            scheduler.delayed(() -> confirmMagicPack(joined), 200L);
             if (restartRequest.since() != 0 && joined.hasPermission("twilight.admin")) {
                 scheduler.delayed(() -> {
                     if (restartRequest.since() != 0 && joined.isOnline()) joined.sendMessage("\u00a75[Twilight] \u00a7f" + restartNotice());
@@ -2224,6 +2299,15 @@ public final class TwilightPlugin extends JavaPlugin {
                 if (provider == null || !provider.isEnabled()) return;
                 getLogger().info("Observed content-changing provider command " + mutation + " from " + actor);
                 String reason = "provider command " + mutation;
+                if (mutation.writesPack() && config.syncProviderChanges()) {
+                    // The provider empties its pack and writes it again; a build in between would publish half of it.
+                    // Its "pack generated" event starts the build, or this timer when the command wrote none.
+                    packPending.add(mutation.provider());
+                    scheduler.delayed(() -> {
+                        if (packPending.remove(mutation.provider())) scheduleProviderBuild(reason, 1L);
+                    }, PACK_ON_RELOAD_TICKS);
+                    return;
+                }
                 long delay = config.providerCommandDelayTicks();
                 scheduleProviderBuild(reason, delay);
                 scheduler.delayed(() -> scheduleProviderBuild(reason + " settle check", 1L), delay * 4L);
